@@ -10,6 +10,9 @@ extends CanvasLayer
 ##   {line, value, color}              a line of the ledger.
 ##   {say}                             a paragraph.   {rule: true} a divider.
 ##
+## {screen: Control, keys: Callable(event) -> bool} shows that control instead of the paper, and
+## offers it every key first. The card still looks after pausing, the mouse and closing.
+##
 ## Keys 1-9 pick a choice, arrows or D-pad move, Enter or Cross press, E, Esc or Circle close.
 
 const Pad = preload("res://scripts/core/gamepad.gd")
@@ -32,6 +35,9 @@ var _root: Control
 var _frame: PanelContainer
 var _box: VBoxContainer
 var _scroll: ScrollContainer
+var _shade: Control
+var _centre: Control
+var _screen: Control              # a whole screen shown in place of the paper card (the workbench)
 var _choices: Array = []          # buttons the number keys press
 var _opened_ms := 0
 var _tip: PanelContainer
@@ -49,10 +55,12 @@ func _ready() -> void:
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(shade)
+	_shade = shade
 	var centre := CenterContainer.new()
 	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(centre)
+	_centre = centre
 	_frame = PanelContainer.new()
 	centre.add_child(_frame)
 	_frame.resized.connect(func(): _frame.pivot_offset = _frame.size * 0.5)
@@ -136,6 +144,7 @@ func close() -> void:
 	if not is_open:
 		return
 	is_open = false
+	_swap_screen(null)
 	_root.hide()
 	_provider = Callable()
 	get_tree().paused = pause_on_close.is_valid() and pause_on_close.call()
@@ -180,7 +189,19 @@ func _act(action) -> void:
 		action.call()
 	refresh()
 
+func _swap_screen(to: Control) -> void:
+	if _screen != to and is_instance_valid(_screen): _root.remove_child(_screen)
+	_shade.visible = to == null
+	_centre.visible = to == null
+	if to and to != _screen: _root.add_child(to)
+	_screen = to
+
 func _show() -> void:
+	_swap_screen(spec.get("screen"))
+	if _screen:
+		_choices.clear()
+		_tip.hide()
+		return
 	for child in _box.get_children():
 		_box.remove_child(child)
 		child.queue_free()
@@ -447,6 +468,9 @@ func _line(item: Dictionary) -> void:
 
 func _input(event: InputEvent) -> void:
 	if not is_open:
+		return
+	if spec.has("keys") and spec.keys.call(event):
+		get_viewport().set_input_as_handled()
 		return
 	# Pages with tabs (the K menu) flip with left/right or the shoulder buttons.
 	if spec.has("flip") and event.is_pressed() and not event.is_echo():

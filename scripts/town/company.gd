@@ -96,7 +96,7 @@ func add_arrival(who:String) -> void:
 	world.add_child(body)
 	bodies.append(body)
 
-func restore(save: Dictionary) -> void:
+func restore(save: Dictionary, defer_league:=false) -> void:
 	while bodies.size()>6: bodies.pop_back().queue_free()
 	if riding: mount(false)
 	s = {"invited":false,"discovered":false,"met":false,"signed":false,"quests":{},"food":0,
@@ -146,12 +146,13 @@ func restore(save: Dictionary) -> void:
 	last_notice = ""
 	if loaded:
 		front.restore()
-		competition.restore()
+		if not defer_league: competition.restore()
 		sync_grid()
 		scene.refresh()
 	loaded = true
 
 func unlocked() -> bool:
+	if main.story.has("raid_1") and home.civic.get("first_signed",false): return true   # your first contract opens the road
 	for k in ["grove","church","home","pump"]:
 		if not home.civic.projects.has(k): return false
 	return main.story.has("raid_1") and (s.invited or (home.civic.get("briefed",false) and main.campaign.staffed()))
@@ -172,7 +173,7 @@ func change(key: String,delta: int) -> void:
 
 func purchase(remote:=false) -> void:
 	if s.horse or not home.civic.accepted or (not remote and not near(VL.RL.CENTER+VL.ELDER,5.)): return
-	if home.money<Town.price("donkey")+home.wages_due(): return
+	if home.money<Town.price("donkey")+home.wages_due() or not home.wage_ok(Town.price("donkey"),"donkey"): return
 	home.book(-Town.price("donkey"),"civic","Canela the donkey")
 	s.horse=true
 	card.close()
@@ -185,7 +186,7 @@ func invite() -> void:
 	s.invited = true
 	competition.launch()
 	card.close()
-	main.story.say("EXPLORE   /   Discover other villages\nG calls Canela. Ride north to the gold flags. K opens heroes, M the map, L → Lab the banana lab.",8.)
+	main.story.say("EXPLORE   /   Discover other villages\nG calls Canela. Ride north to the gold flags. K opens specialists, M the map, L → Lab the banana lab.",8.)
 
 func mount(on: bool) -> void:
 	var p: Node = main.survivor
@@ -196,10 +197,10 @@ func mount(on: bool) -> void:
 	p.riding = on
 	scene.mount(on)
 	if on: note("Canela  •  WASD ride  •  G dismount")
-	
+
 func _physics_process(dt: float) -> void:
 	if not main.exploring: return
-	var store: Node = stock if at_north() else Inventory
+	var store: Node = Inventory
 	if main.hud.stock!=store:
 		main.hud.stock=store
 		main.hud._refresh_resource_bar()
@@ -207,16 +208,6 @@ func _physics_process(dt: float) -> void:
 		mount(false)
 	if riding: scene.ride(dt)
 	if not s.invited: return
-	if not s.discovered and at_north() and not main.management.active:
-		s.discovered = true
-		main.campaign.community.earn("village_ridge",10)
-		main.story.say("SAN PLÁTANO   /   Six families, one broken sawmill\nFind Doña Luz by the flag in the plaza.",7)
-	if s.discovered:
-		survey += dt
-		if survey>.14:
-			scene.display(survey)
-			survey = 0.
-		work(dt)
 
 func meet() -> void:
 	if not s.discovered or not near(Road.CENTER+Road.LEADER): return
@@ -468,25 +459,7 @@ func track() -> Vector2:
 func objective() -> Array:
 	var target := track()
 	var text := "Chapter 2 • Talk to Remedios in the plaza about her sister."
-	if s.invited: text="Explore for villages and specialists • G ride • K heroes • M map"
-	if s.discovered: text="E • Meet Doña Luz beside the flag in San Plátano"
-	if s.met:
-		text="K • Earn trust with local requests  %d / 60" % s.trust if s.trust<60 else "E • Negotiate the charter with Doña Luz by the flag"
-		if s.trust<60 and s.track=="food" and s.food<3: text="K at the capital warehouse • Pack 3 harvested crates"
-	if s.signed:
-		text="K • Staff the mill and send your first red harvest to the capital"
-		if not s.quests.has("bridge"): text="K • Council • Repair the crossing to open the freight route"
-		elif count_job("shipper")==0: text="K • Crew • Hire a San Plátano shipper to drive the mountain cart"
-		elif home.with_job("shipper").is_empty(): text="K • Capital crew • Hire a shipper to take red bananas to the dock"
-		elif not home.auto_cart: text="Enable capital delivery or take the red crates to the dock yourself"
-		elif s.first_sale: text="Two towns trading   •   Red sales $%d   •   M → Map to explore" % s.revenue
-		if s.deadline>0 and not s.built_clinic: text="K • Build the promised clinic by Day %d at 6 pm" % s.deadline
-		if s.strike: text="K • Settle the strike in San Plátano"
-	if not s.signed and s.discovered and not at_north() and (s.track!="food" or s.food>=3) and s.track!="bridge":
-		target=Road.CENTER+Road.LEADER
-	if front.occupied:
-		text="San Plátano occupied   •   E at its flag to reclaim it"
-		target=Road.CENTER
+	if s.invited: text="Explore for villages and specialists • G ride • K specialists • M map"
 	if competition.won: text="Victory • The republic is free. K for trade and recruiting."
 	if main.day.imminent():
 		text="%d min   •   "%ceili(main.day.next_march()-clock.minute)+front.warning(front.day_plan())
@@ -496,24 +469,6 @@ func objective() -> Array:
 func interactions(add: Callable) -> void:
 	front.interactions(add)
 	competition.interactions(add)
-	if front.occupied or not s.invited: return
-	if not s.discovered: return
-	add.call("luz","Speak to Doña Luz",ORIGIN+Road.LEADER,3.5,0.,meet,-2.)
-	add.call("north_store","San Plátano depot",ORIGIN+Road.DEPOT,4.2,0.,ui.show.bind(ui.stores),-1.)
-	add.call("mill","Visit the sawmill",ORIGIN+Road.MILL,6.,0.,ui.show.bind(ui.council),-1.)
-	if s.met and not s.quests.has("bridge"):
-		add.call("cut","Repair the crossing",Road.trail(Road.CUT)-VL.RL.CENTER,8.,0.,ui.show.bind(ui.council))
-	for i in bodies.size():
-		var p: Dictionary=north.people[i]
-		if p.has("away"): continue
-		add.call(p.id,"Talk to "+p.name,p.pos,2.6,0.,ui.show.bind(ui.person.bind(i)))
-	if not s.signed or front.state.sites.ridge.evac>=0: return
-	for key in north.towers:
-		if s.tower_crop.get(str(key),0.)<=now(): add.call("ridge_tree"+str(key),"Pick 10 bananas",north.towers[key].tree,2.3,.4,pick_post.bind(key,true))
-	for i in 12:
-		var pos:=ORIGIN+Road.plot(i)
-		if ripe(i): add.call("red"+str(i),"Harvest red bananas for the depot",pos,2.4,.8,harvest.bind(i))
-		elif s.grove[i]<0 and (s.wild or s.fruit>0): add.call("cutting"+str(i),"Plant a red cutting",pos,2.,.9,plant.bind(i))
 
 func ripe(i: int) -> bool:
 	return s.grove[i]>=0 and s.grove[i]<=now()
@@ -648,7 +603,7 @@ func work(dt: float) -> void:
 			var kind:="idle"
 			var tree:=-1
 			if p.job=="guard" and not s.strike:
-				dest=north.post_at(p) if north.rally.is_finite() or north.towers.has(p.post) else ORIGIN+Vector2(-2+4*(i%2),-19+i)
+				dest=p.shelter if north.alarm and p.has("shelter") and not north.rally.is_finite() else north.post_at(p) if north.rally.is_finite() or north.towers.has(p.post) else ORIGIN+Vector2(-2+4*(i%2),-19+i)
 				kind="guarding"
 			elif north.alarm: kind="hiding"
 			elif not s.strike:

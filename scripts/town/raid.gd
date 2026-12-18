@@ -34,6 +34,11 @@ var _turned := 0.0                # when they were called back
 var soldiers: Array = []           # {who, want, kind, phase, left, crates}
 var _think := 0.0
 var _arrived := false
+const CARRY_AFTER := 30.0          # seconds a guard or villager can lie there before they're taken
+const CARRY_WARNING := 18.0
+const CARRY_LIMIT := 3             # people one raid can take, the plaza falling included
+const FETCH_PATIENCE := 25.0       # seconds he spends trying to reach them
+const CARRY_PACE := 0.6            # slow enough to catch
 
 func setup(town_world: Node3D, combat_director: Node) -> void:
 	world = town_world
@@ -57,9 +62,15 @@ func start(count: int,near:=false,force_north:=false) -> Array:
 	var id:="ridge" if force_north or world.main.company.s.raid_north else "port"
 	return begin({id:count},false,near)
 
-func begin(order: Dictionary,counter:=false,near:=false,resume: Dictionary={}) -> Array:
+var garrison:=false
+var river:=false
+var wave_limit:=40
+
+func begin(order: Dictionary,counter:=false,near:=false,resume: Dictionary={},kind:="") -> Array:
 	if active or order.is_empty(): return []
 	active=true
+	garrison=kind=="garrison"
+	river=kind=="river"
 	retake=counter
 	opening=not counter and town.civic.accepted and not town.civic.get("first_defense",true)
 	retreating=false
@@ -67,6 +78,7 @@ func begin(order: Dictionary,counter:=false,near:=false,resume: Dictionary={}) -
 	targets=order.duplicate()
 	northern=targets.has("ridge")
 	sent=front.total(order)
+	wave_limit=ceili(sent/(2. if sent<36 else 3.)) if garrison else int(front.rules.simultaneous)
 	started_at=world.clock.minute
 	report={"north":northern,"retake":counter,"local":{},"sent":sent,"knocked_out":0,"ran":0,"stolen":0,"dropped":0,"burned":0,"blasted":0}
 	soldiers.clear()
@@ -76,7 +88,7 @@ func begin(order: Dictionary,counter:=false,near:=false,resume: Dictionary={}) -
 		var n:=int(targets[id])
 		report.local[id]={"held":0,"stolen":0,"burned":0,"blasted":0}
 		var roles: Array=front.General.kinds(front.rules,sent,n)
-		if counter or opening: roles.fill("rifle")
+		if counter or opening or river: roles.fill("rifle")
 		elif n>int(front.rules.simultaneous)/targets.size():
 			# Distribute specialists throughout the waves, including the first.
 			var rng:=RandomNumberGenerator.new()
@@ -88,7 +100,9 @@ func begin(order: Dictionary,counter:=false,near:=false,resume: Dictionary={}) -
 				roles[k]=temp
 		reserves[id]=roles
 		if resume.has(id): reserves[id]=resume[id].duplicate()
-		if id=="port": town.set_alarm(true)
+		if id=="port":
+			town.threat="dock" if river else "road"
+			town.set_alarm(true)
 		else: front.sites[id].town.alarm=true
 		made.append_array(reinforce(id,near))
 	# (The bugle call is off until it has a better sound.)
@@ -97,7 +111,7 @@ func begin(order: Dictionary,counter:=false,near:=false,resume: Dictionary={}) -
 
 func reinforce(id: String,near:=false) -> Array:
 	var group: Array=reserves[id]
-	var limit:=maxi(1,int(front.rules.simultaneous)/targets.size())
+	var limit:=mini(wave_limit,maxi(1,int(front.rules.simultaneous)/targets.size()))
 	var engaged:=remaining(id)-group.size()
 	var count:=clampi(limit-engaged,0,group.size())
 	if count==0: return []
@@ -109,25 +123,31 @@ func reinforce(id: String,near:=false) -> Array:
 		from=VL.at(plaza+Vector2(0,-16 if retake else -48))
 		route=[]
 		goal=VL.at(plaza)
+	if river:
+		from=world._on_ground(VL.DOCK)
+		route=[]
+		world.main.expedition.boat(from)
+	world.main.nights.flare(from,goal)
 	var made: Array=director.start_party(count,from,route,goal)
 	for i in made.size():
 		var a: Node3D=made[i]
 		if id=="port":
 			a.follow_pass=false
 			a.global_position=world._on_ground(Vector2((i%3-1)*1.8,(-47 if opening else -76)-2*(i/3)))+Vector3.UP*.15
+		if river: a.global_position=from+Vector3((i%3-1)*2,.3,-2*(i/3))
 		if id!="port":
 			a.set_meta("ridge",true)
 			a.follow_pass=false
 			a.errand=[goal]
 		var role=group.pop_front()
 		var saved: Dictionary=role if role is Dictionary else {"kind":role}
-		var s:={"site":id,"who":a,"want":{},"phase":"in","left":0.,"crates":[],"kind":saved.kind,"looter":i%2==1 and not retake,"bottles":saved.get("bottles",2),"reload":3.,"revived":saved.get("revived",false)}
+		var s:={"site":id,"who":a,"want":{},"phase":"in","left":0.,"crates":[],"kind":saved.kind,"looter":river and i%2==1,"bottles":saved.get("bottles",2),"reload":3.,"revived":saved.get("revived",false)}
 		if opening:
 			s.looter=false
 			a.set_meta("first_party",true)
 			s.guard_slot=saved.get("slot",i if i<2 else -1)
 		if s.kind!="rifle":
-			s.looter=false
+			s.looter=s.kind=="thief"
 			_equip(s)
 		if not town.civic.get("first_defense",true) or town.day==1:
 			a.health.max_health=float(town.data().raid.first_health)
@@ -137,6 +157,7 @@ func reinforce(id: String,near:=false) -> Array:
 		if s.looter: a.blinkers=LOOTER_SIGHT
 		soldiers.append(s)
 		a.died.connect(_on_knocked_out.bind(s))
+		world.main.nights.lantern(a)
 		if saved.has("pos"):
 			a.global_position=Vector3(saved.pos[0],saved.pos[1],saved.pos[2])
 			a.health.health=float(saved.hp)
@@ -157,7 +178,7 @@ func reinforce(id: String,near:=false) -> Array:
 	return made
 
 func remaining(id: String) -> int:
-	return reserves.get(id,[]).size()+soldiers.filter(func(s):return s.site==id and is_instance_valid(s.who) and s.who.is_alive() and not s.who.is_queued_for_deletion()).size()
+	return reserves.get(id,[]).size()+soldiers.filter(func(s):return s.site==id and is_instance_valid(s.who) and (s.who.is_alive() or s.who.has_meta("rally")) and not s.who.is_queued_for_deletion()).size()
 
 func _on_arrived() -> void:
 	if active and not _arrived:
@@ -177,13 +198,13 @@ func _physics_process(dt: float) -> void:
 	_think-=dt
 	if _think>0.: return
 	_think=THINK
+	_watch_downed()
 	for s in soldiers:
 		if is_instance_valid(s.who) and s.who.is_alive() and not s.who.is_queued_for_deletion():
 			_command(s)
 	for id in targets:
 		var q: Array=reserves[id]
-		var limit_here:=maxi(1,int(front.rules.simultaneous)/targets.size())
-		if not retreating and not q.is_empty() and remaining(id)-q.size()<=limit_here-mini(4,limit_here):
+		if not retreating and not q.is_empty() and remaining(id)==q.size():
 			reinforce(id)
 		if not retake:
 			var near_flag:=false
@@ -193,15 +214,15 @@ func _physics_process(dt: float) -> void:
 					break
 			front.check_flag(id,near_flag,THINK)
 	var up:=standing()
-	var elapsed: float=world.clock.minute-started_at
+	var elapsed: float=fposmod(world.clock.minute-started_at,1440)
 	var limit: float=float(town.data().raid.retreat_minutes)
 	var broken:=up<=mini(sent,int(front.rules.simultaneous))/4 and reserves.values().all(func(q):return q.is_empty())
 	# Don't abort a live flag contest just because the raid clock expired.
 	var contest:=targets.keys().any(func(id):return front.state.sites[id].hold>0)
-	if not opening and not retreating and up>0 and not retake and (broken or (elapsed>limit+50. and not contest)):
+	if not opening and not garrison and not retreating and up>0 and not retake and (broken or (elapsed>limit+50. and not contest)):
 		retreat()
 	if retake and (not front.co.at_north() or world.main.survivor.dead or world.main.day.imminent()) and not retreating: retreat()
-	if retreating and up>0 and world.clock.minute-_turned>TROOP_OFF:
+	if retreating and up>0 and fposmod(world.clock.minute-_turned,1440)>TROOP_OFF:
 		for s in soldiers:
 			if is_instance_valid(s.who) and s.who.is_alive() and not s.who.is_queued_for_deletion():
 				front.relinquish(s,false)
@@ -253,6 +274,75 @@ func _escape(at: Vector2) -> Array:
 	var path:=Array(co.nav.path(at,co.ORIGIN+Vector2(0,-40))).map(func(p): return VL.at(p))
 	path.append(co.scene.loc(Vector2(0,-56)))
 	return path
+
+## Anyone left lying for half a minute gets picked up by the nearest soldier with free hands. Never
+## you: you come round at home. Not in the first defense, which is there to learn on.
+func _watch_downed() -> void:
+	if opening or retake: return
+	for id in targets:
+		for p in front.sites[id].town.present():
+			if p.bonked<=0.:
+				if p.has("down_for"):
+					p.erase("down_for")
+					p.erase("down_warned")
+				continue
+			p.down_for=float(p.get("down_for",0.))+THINK
+			if p.down_for>=CARRY_WARNING and not p.has("down_warned") and not retreating and can_take()>0:
+				p.down_warned=true
+				world.main.story.say("%s is still down! Wake them, or the soldiers will carry them off."%p.name,5.)
+			if p.down_for<CARRY_AFTER or retreating or can_take()==0: continue
+			if soldiers.any(func(s):return s.get("fetch","")==p.id and _free_hands(s)): continue
+			var best:={}
+			var best_d:=INF
+			for s in soldiers:
+				if s.site!=id or not _free_hands(s) or s.get("fetch","")!="" or s.get("gave_up","")==p.id: continue
+				var d:=_local(s.who).distance_to(p.pos)
+				if d<best_d:
+					best_d=d
+					best=s
+			if best.is_empty(): continue
+			best.fetch=p.id
+			best.fetch_left=FETCH_PATIENCE
+			best.who.busy=true
+			best.who.hold=false
+			best.who.errand=[]
+			if best.who.cover: best.who._release_spot()
+
+## How many more people this raid may take. Whoever is being carried or fetched counts; freeing them
+## opens the place again.
+func can_take() -> int:
+	var n:=0
+	for id in report.get("local",{}): n+=int(report.local[id].held)
+	for s in soldiers:
+		if is_instance_valid(s.who) and s.who.is_alive() and not s.who.is_queued_for_deletion() and (s.get("captive","") not in ["","player"] or s.get("fetch","")!=""): n+=1
+	return maxi(0,CARRY_LIMIT-n)
+
+func _free_hands(s: Dictionary) -> bool:
+	return is_instance_valid(s.who) and s.who.is_alive() and not s.who.is_queued_for_deletion() and s.phase!="home" and s.crates.is_empty() and s.get("captive","")=="" and not s.kind in ["cart","saboteur"]
+
+## Walks to the person he's after. False once there's nobody to fetch any more.
+func _fetch(s: Dictionary,at: Vector2) -> bool:
+	var p: Dictionary=front.sites[s.site].town.person(String(s.fetch))
+	s.fetch_left-=THINK
+	var gone: bool=p.is_empty() or p.bonked<=0. or p.has("away")
+	if gone or s.fetch_left<=0.:
+		if not gone: s.gave_up=s.fetch
+		s.fetch=""
+		s.who.busy=false
+		s.who.errand=[]
+		return false
+	s.phase="in"
+	if at.distance_to(p.pos)<REACH:
+		s.fetch=""
+		p.erase("down_for")
+		p.erase("down_warned")
+		front.pick_up(s,p.id)
+		s.who.set_meta("pace",CARRY_PACE)
+		_go_home(s)
+	elif s.who.errand.is_empty():
+		s.who.errand=path_for(s.site,at,p.pos)
+		s.who.errand.append(VL.at(p.pos))
+	return true
 
 func _rescue_target(s: Dictionary,at: Vector2) -> bool:
 	var site: Dictionary=front.sites[s.site]
@@ -331,9 +421,11 @@ func _command(s: Dictionary) -> void:
 			director.despawn(who)
 		elif who.errand.is_empty(): who.errand=_home_from(at)
 		return
+	if garrison and at.distance_to(VL.PLAZA)<10.: _on_arrived()
 	if not front.owned(s.site):
 		_go_home(s)
 		return
+	if s.get("fetch","")!="" and _fetch(s,at): return
 	# Standing about with nowhere to go, nobody to fight and you nowhere near: after a while
 	# they get bored and march home rather than wait in the village for ever.
 	if who.errand.is_empty() and not who.hold and Vector2(who.velocity.x,who.velocity.z).length()<.3 and s.phase!="grab":
@@ -345,6 +437,17 @@ func _command(s: Dictionary) -> void:
 		s.erase("still")
 	var site: Dictionary=front.sites[s.site]
 	var rec: Dictionary=front.state.sites[s.site]
+	if s.kind=="saboteur":
+		var gens=world.main.campaign.community.structures.get("generator",[])
+		if gens.size() and is_instance_valid(gens[0]):
+			var dest=_local(gens[0])
+			who.blinkers=2.
+			if at.distance_to(dest)<3.5:
+				world.main.build_mode.destroy_piece(gens[0])
+				front.log_event("Generator destroyed • Rebuild in Utilities")
+				s.kind="rifle"
+			elif who.errand.is_empty(): who.errand=path_for("port",at,dest)
+			return
 	if s.kind=="sergeant":
 		for ally in soldiers:
 			if ally.site!=s.site or ally.revived or not is_instance_valid(ally.who) or ally.who.is_alive() or ally.who.leaving: continue
@@ -354,7 +457,7 @@ func _command(s: Dictionary) -> void:
 				break
 	if s.site=="port" and at.y< -88.: return
 	var empty: bool=front.co.s.fruit==0 if s.site=="ridge" else town.count("loose")+town.count("store")+town.count("cart")==0
-	if s.crates.is_empty() and (s.kind=="snatcher" or (empty and s.kind=="rifle")) and _rescue_target(s,at): return
+	if s.crates.is_empty() and s.kind=="snatcher" and can_take()>0 and _rescue_target(s,at): return
 	if s.has("pursuit"):
 		s.erase("pursuit")
 		who.blinkers=LOOTER_SIGHT
@@ -375,12 +478,13 @@ func _command(s: Dictionary) -> void:
 		who.blinkers=2.
 		_rocket_command(s,at)
 		return
-	if s.kind in ["cart","sergeant","snatcher"] or (not s.looter and (empty or world.clock.minute-started_at<PATIENCE)):
+	if s.kind in ["cart","sergeant","snatcher"] or not s.looter:
 		# Patrol towards occupied homes. The other half of the party raids the stores.
 		if who.errand.is_empty():
 			var goal: Vector2=site.plaza
 			var nearest:=INF
-			for p in site.town.present():
+			var exposed=garrison and not site.town.with_job("guard").any(func(guard):return guard.bonked<=0)
+			for p in ([] if exposed else site.town.present()):
 				if p.bonked>0 or p.state in ["hauling","driving"]: continue
 				var d:=at.distance_to(p.pos)
 				if d<nearest:
@@ -441,8 +545,18 @@ func _take(s: Dictionary, at: Vector2) -> void:
 func _equip(s: Dictionary) -> void:
 	var who: Node3D = s.who
 	var holder: Node3D = who.get("visual") if who.get("visual") else who
-	if s.kind in ["snatcher","sergeant","cart"]:
-		front.co.scene.words(who,{"snatcher":"CAPTOR","sergeant":"SERGEANT","cart":"ARMOURED CART"}[s.kind],2.35,50.)
+	var colors={"fast":"ffd13e","heavy":"27344c","sniper":"20714d","second":"bb55df","thief":"292022","saboteur":"ed6b23"}
+	if colors.has(s.kind):
+		front.co.scene.words(who,("TWO LIVES" if s.kind=="second" else s.kind.to_upper()),2.35,48.)
+		preload("res://scripts/town/town_art.gd")._box(holder,Vector3(.61,.48,.42),colors[s.kind],Vector3(0,1,0))
+		if s.kind in ["fast","thief"]: who.set_meta("pace",1.65)
+		if s.kind=="heavy":
+			who.set_meta("pace",.72)
+			who.health.max_health*=2
+			who.health.health=who.health.max_health
+		if s.kind=="sniper": who.set_meta("marksman",true)
+	elif s.kind in ["snatcher","sergeant","cart"]:
+		front.co.scene.words(who,{"snatcher":"CAPTOR","sergeant":"MEDIC","cart":"ARMOURED CART"}[s.kind],2.35,50.)
 		if s.kind=="cart":
 			var cart:=preload("res://scripts/town/town_art.gd").cart()
 			holder.add_child(cart)
@@ -682,6 +796,8 @@ func _go_home(s: Dictionary) -> void:
 	s.who.cover = null
 	s.who._stance(false)
 	s.who.hold=false
+	s.who.busy=false
+	s.fetch=""
 	s.who.errand = _escape(_local(s.who)) if s.site=="ridge" else _home_from(_local(s.who))
 
 func retreat() -> void:
@@ -698,6 +814,11 @@ func retreat() -> void:
 			_go_home(s)
 
 func _on_knocked_out(who: Node, s: Dictionary) -> void:
+	if s.kind=="second" and not s.revived and not retreating:
+		s.revived=true
+		who.set_meta("rally",true)
+		report.knocked_out+=1
+		return
 	front.relinquish(s,false)
 	report.knocked_out += 1
 	knockout.emit()
@@ -725,11 +846,11 @@ func save_state() -> Dictionary:
 	for id in targets:
 		live[id]=[]
 		for s in soldiers:
-			if s.site!=id or not is_instance_valid(s.who) or not s.who.is_alive() or s.who.is_queued_for_deletion(): continue
+			if s.site!=id or not is_instance_valid(s.who) or (not s.who.is_alive() and not s.who.has_meta("rally")) or s.who.is_queued_for_deletion(): continue
 			var pos: Vector3=s.who.global_position
-			live[id].append({"slot":s.get("guard_slot",-1),"pos":[pos.x,pos.y,pos.z],"hp":s.who.health.health,"arrived":s.who.arrived,"kind":s.kind,"revived":s.revived,"bottles":s.bottles,"taken":s.get("taken",false),"returning":s.phase=="home","captive":s.get("captive",""),"crates":s.crates.duplicate()})
+			live[id].append({"slot":s.get("guard_slot",-1),"pos":[pos.x,pos.y,pos.z],"hp":s.who.health.health if s.who.is_alive() else s.who.health.max_health*.5,"arrived":s.who.arrived,"kind":s.kind,"revived":s.revived,"bottles":s.bottles,"taken":s.get("taken",false),"returning":s.phase=="home","captive":s.get("captive",""),"crates":s.crates.duplicate()})
 		live[id].append_array(reserves[id])
-	return {"active":active,"north":northern,"standing":standing(),"live":live,"retake":retake,"report":report.duplicate(true),"started_at":started_at,"retreat":retreating,"turned":_turned}
+	return {"raid_kind":"garrison" if garrison else ("river" if river else ""),"active":active,"north":northern,"standing":standing(),"live":live,"retake":retake,"report":report.duplicate(true),"started_at":started_at,"retreat":retreating,"turned":_turned}
 
 func load_state(s: Dictionary) -> void:
 	for x in soldiers:
@@ -746,7 +867,7 @@ func load_state(s: Dictionary) -> void:
 	for id in s.get("live",{}):
 		if s.live[id].size()>0: order[id]=s.live[id].size()
 	if order.is_empty(): order["ridge" if s.get("north",false) else "port"]=int(s.standing)
-	begin(order,s.get("retake",false),false,s.get("live",{}))
+	begin(order,s.get("retake",false),false,s.get("live",{}),s.get("raid_kind",""))
 	started_at=float(s.get("started_at",world.clock.minute))
 	report.merge(s.get("report",{}),true)
 	sent=int(report.sent)

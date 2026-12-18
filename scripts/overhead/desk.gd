@@ -212,7 +212,7 @@ func refresh() -> void:
 			cell.text="%s %d"%[row[0],row[1]]+("/%d"%row[2] if row[2]>0 else "")
 			cell.add_theme_color_override("font_color",Color("07502e") if row[1]>=row[2] else Color("a0110e"))
 		xp.text=community.badge_text()
-		xp.add_theme_color_override("font_color",Color("07502e") if "+" in xp.text else Paper.INK)
+		xp.add_theme_color_override("font_color",Color("ac2420") if community.g.main.day.countdown()!="" and community.g.main.day.garrison_day()==community.g.main.day.clock.day else Color("07502e") if "+" in xp.text else Paper.INK)
 		var books=town.summary()
 		var cost=books.running+books.invested
 		income.text="Today     Revenue $%d      Expenses $%d      Profit %s"%[books.earned,cost,Paper.dollars(books.earned-cost)]
@@ -244,7 +244,9 @@ func refresh() -> void:
 	status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	status.size=Vector2(minf(room-32,status.get_theme_font("font").get_string_size(status.text,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+40),0)
 	status.position=Vector2(size.x-room+(room-status.size.x)*.5,76)
-	tools.position.x = (size.x-tools.size.x)*.5
+	# Centred over the part of the map you can see.
+	var left: float = office.panel.size.x if office.panel.visible else 0.
+	tools.position.x = minf(left+(size.x-left-tools.size.x)*.5, size.x-tools.size.x-8.)
 
 func pin(at: Vector3,key: String,words: String,bg: Color) -> void:
 	if not office.chart.known(at) or office.camera.is_position_behind(at):
@@ -319,6 +321,7 @@ func plant_here(n:int) -> void:
 		else: town.buy_seed()
 	if town.suckers>0: town.plant_at(n)
 
+var chopping := -1   # the tree waiting for a second click
 func field(i: int) -> Dictionary:
 	var items := []
 	var n: int = town.next_free_plot() if i < 0 else i
@@ -330,11 +333,16 @@ func field(i: int) -> Dictionary:
 			if q.stage < 3:
 				var left := ceili(town.minutes_left(q))
 				state += "  ·  %d:%02d left" % [left/60,left%60]
-			if q.get("gold",false): state += "   /   Sun Gold"
+			state += "   /   "+("Sun Gold" if q.get("gold",false) else (String(q.get("strain","")) if String(q.get("strain",""))!="" else "Gros Michel"))
 			if q.minder != "": state += "   /   "+town.person(q.minder).name
 		items.append({"line":"Plot %d" % (n+1),"value":state})
 		if not q.planted:
 			items.append({"text":"Plant here   •   "+("Queued crate" if town.suckers>0 else ("One stored crate" if town.count("store")>0 else "Buy from Hale for $8")),"off":"Harvest a crate first" if town.suckers==0 and town.count("store")==0 and not town.civic.get("shipping",false) else ("Need $8" if town.suckers==0 and town.count("store")==0 and town.money<8 else ""),"do":plant_here.bind(n)})
+		elif town.plants().size()>1:
+			var sure: bool = chopping==n
+			items.append({"text":"Really chop it down?" if sure else "Chop down this tree","note":"Gone for good, along with any fruit on it. A tree keeps its variety for life: chop it to plant a new one here.","do":func():
+				if sure: town.chop(n)
+				chopping = -1 if sure else n})
 	items.append_array(office.main.story._sucker_items())
 	items.append({"text":"Assign farmers","do":office.main.story.open_crew})
 	return {"title":"Banana field","who":"%d OF %d PLANTED   /   %d TENDED   /   %d RESERVED" % [town.plants().size(),town.capacity(),town.plants_minded(),town.suckers],
@@ -370,4 +378,4 @@ func books() -> Dictionary:
 	items.append({"text":"Open the Cable Office","note":"Contracts, the pier, the sea chart, improvements.","do":func():
 		office.main.story.card.close()
 		office.main.cables.open.call_deferred("board")})
-	return {"title":"Company books","corner":"$%d" % town.money,"who":"DAY %d   /   WAGES AT 6 PM   /   SHIP SAILS AT 6 PM" % town.day,"items":items,"close":"Done","paper":"ledger"}
+	return {"title":"Company books","corner":"$%d" % town.money,"who":"DAY %d   /   WAGES AT 11:59 PM   /   SHIP SAILS AT 6 PM" % town.day,"items":items,"close":"Done","paper":"ledger"}

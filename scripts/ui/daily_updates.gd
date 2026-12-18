@@ -1,6 +1,6 @@
 extends PanelContainer
 ## Daily updates: a bulleted list down the right side of the screen. It collects what happened
-## during the day (ships sailing and landing, contracts paid or missed, raids, payroll, hero and
+## during the day (ships sailing and landing, contracts paid or missed, raids, payroll, specialist and
 ## village news, the lab) and shows the list each morning after you sleep. The × folds it into a
 ## small tab; click the tab to open it again. Nothing is kept past the next morning.
 const Paper = preload("res://scripts/ui/paper.gd")
@@ -130,24 +130,34 @@ func suggestions() -> Array:
 	# When the soldiers come.
 	if main.story.has("raid_1"):
 		if d.imminent(): out.append("Soldiers are on the march now. Get home and take cover with your guards.")
-		elif not d.raided and d.raid_minute() < INF:
-			out.append("Soldiers expected at %s today (%s). Be home before then." % [d.clock.format_time(d.next_march()), co.front.warning(co.front.day_plan())])
-		elif d.night_pending(): out.append("Another raid is planned for tonight at %s." % d.clock.format_time(d.next_march()))
-		else: out.append("Next raid: tomorrow around %s." % d.clock.format_time(d.raid_minute() if d.raid_minute() < INF else 720.0))
+		elif d.countdown()!="": out.append(d.countdown()+" • Troops march at 11 pm. Prepare the plaza.")
+		else: out.append("Search the fallen soldiers: their orders say when the next attack comes.")
+	if t.civic.get("first_signed", false) and not co.s.invited:
+		out.append(("Ride out: talk to Doña Remedios to open the road." if co.s.horse else "Buy Canela the donkey from Doña Remedios ($12), then ride out to find villages."))
+	for v in co.competition.s.get("villages", []) if co.competition.active else []:
+		if v.owner == 0 and v.has("picks"): out.append("%s: choose who moves to your town. M → %s → View." % [v.name, v.name])
 	# The village's needs.
 	for row in g.community.levels():
 		if int(row[2]) > 0 and int(row[1]) < int(row[2]):
 			var fix: String = {"Food": "build a chicken coop ($30), a dairy cow ($40) or a banana peeler", "Water": "build a well or a pump", "Defense": "hire or train guards, or build a guard tower", "Happiness": "build a park or a soccer field", "Beds": "build a cottage"}.get(row[0], "build more")
 			out.append("%s is short (%d of %d): %s. Press B." % [row[0], int(row[1]), int(row[2]), fix])
+	if t.plot_owned:
+		if t.with_job("farmer").is_empty() and t.plants().any(func(q):return q.stage==3): out.append("Ripe bananas waiting • L → Hiring → Farmer")
+		elif t.with_job("farmer").is_empty() and t.count("loose")+t.count("store")>t.store_target(): out.append("Crates need carrying to the dock • L → Hiring → Farmer")
+		for id in t.Shops.LIST:
+			if t.civic.get("shops",{}).has(id) and t.with_job(id).is_empty(): out.append("%s is closed: nobody works there • L → Hiring"%t.Shops.LIST[id][0])
+		if main.day.garrison_day()>0 and t.with_job("guard").size()>=2 and t.lookout("dock").is_empty(): out.append("Nobody is watching the dock • L → Hiring → click a guard")
+	var bare: Array = t.unarmed_guards()
+	if not bare.is_empty(): out.append("%s no gun • Craft one at the workbench" % ("%s is on guard with" % bare[0].name if bare.size() == 1 else "%d guards have" % bare.size()))
+	if t.money<t.bill(): out.push_front("Wages tonight are $%d and you have $%d. Miss them and a random worker leaves for good."%[t.bill(),t.money])
 	# Spare fruit: sign another contract.
 	if t.civic.get("shipping", false):
 		var tr: RefCounted = t.trade
 		var plan: Dictionary = main.management.panel.yield_plan(t, tr.capacity_plan())
 		var spare: int = int(plan.left[2])
-		if spare >= 6 and tr.open_contracts().size() < tr.slots() and not tr.offers.is_empty():
-			out.append("About %d spare crates in two days. Sign another contract in L → Shipping." % spare)
-		elif spare >= 6 and tr.open_contracts().size() >= tr.slots():
-			out.append("Spare crates, but both contract slots are full. The Telegraph Line adds a slot (L → Shipping).")
+		if spare>=6 and not tr.offers.is_empty():
+			var available=tr.offers.filter(func(o):return tr.sign_problem(o.id)=="")
+			out.append("About %d spare crates in two days. Compare orders in L → Shipping."%spare if not available.is_empty() else tr.sign_problem(tr.offers[0].id))
 	# People and points.
 	var idle: int = t.present().filter(func(p): return not p.hired).size()
 	if idle > 0 and t.plot_owned: out.append("%d resident%s without a job. L → Hiring." % [idle, "" if idle == 1 else "s"])
@@ -157,7 +167,7 @@ func suggestions() -> Array:
 		var left: int = 0
 		for k in 3:
 			if not co.competition.visited(k): left += 1
-		if left > 0: out.append("%d outpost%s still unexplored up the north road. Heroes may be waiting. M opens the map." % [left, "" if left == 1 else "s"])
+		if left > 0: out.append("%d outpost%s still unexplored up the north road. Specialists may be waiting. M opens the map." % [left, "" if left == 1 else "s"])
 	if out.is_empty(): out.append("All's well. Grow, ship and explore.")
 	return out
 

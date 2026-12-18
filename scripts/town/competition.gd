@@ -4,6 +4,7 @@ const Road=preload("res://scripts/world/north_road.gd")
 const Art=preload("res://scripts/town/town_art.gd")
 const Lab=preload("res://scripts/town/lab_tree.gd")
 const VL=preload("res://scripts/world/village_layout.gd")
+const Rules=preload("res://scripts/town/recruiting.gd")
 const DAY=1440
 const RIVALS=["Imperial Fruit","El Dorado","Paradise Produce"]
 const ROLES={
@@ -18,20 +19,15 @@ const ROLES={
 	"Architect":["$4 less per new village improvement","Arturo Casa","Nina Puente","Leo Torres"],
 	"Scientist":["+8 lab research points every morning","Eva Luna","Otto Rojo","Vera Paz"],
 	"Chef":["$3 extra per rare crate delivered","Coco Gil","Marta Dulce","Pablo Sal"]}
-const TRAITS=["Villages","Fewer than 4 villages","Happy citizens","Completed orders","Active orders","Villages found","Soldiers down","Rare strains"]
-# Fixed per recruit, in tenths of a point.
-const RATES=[[30,40,50,60],[30,40,50,60],[10,15,20],[10,15,20],[20,30,40,50],[30,40,50],[1,2],[40,50,60,70,80]]
-const ACTIONS=[["Letter",2,4],["Phone call",5,8],["Gift basket",10,14],["Statue",25,25],["Private hut",50,35]]
 const WORKS=[["Pump",14,14],["Tower",22,22],["School",30,29]]
-## Villages have no vote: whoever first earns this much favor wins them over. Nobody is told
-## when a rival finds a village, so the race is quiet.
+## Rival pressure is private. The player completes two requests and a defense.
 const WIN_FAVOR:=150
 const PROTECT_FAVOR:=20
 const PROTECT_COST:=2   # dollars a day for the guards you promise
 ## Your way in: pay the village, then beat off the troops the General sends to punish it.
 ## The first costs $50 and each one after half as much again ($75, $113...).
 const VILLAGE_PRICE:=50
-const MUSTER_MINUTES:=60.     # how long after paying the troops arrive
+const MUSTER_MINUTES:=60.     # delay after choosing to defend
 var _fights:Dictionary={}     # village index -> the soldiers sent against it (not saved)
 
 func village_price() -> int:
@@ -40,11 +36,10 @@ func village_price() -> int:
 
 func buy_village(v:Dictionary) -> bool:
 	if not open(v) or not v.seen[0] or v.get("paid",false): return false
-	var price:=village_price()
-	if not spend(price,"Village • "+v.name): return false
-	v.paid=price
+	if completed(v)<2: return false
+	v.paid=true
 	v.defense_at=now()+MUSTER_MINUTES
-	print_news("You paid %s $%d. The General is sending troops to punish them: be there by %s."%[v.name,price,ui.when(v.defense_at)],true)
+	print_news("Defend %s at %s."%[v.name,ui.when(v.defense_at)],true)
 	refresh()
 	return true
 
@@ -60,8 +55,11 @@ func _village_fights() -> void:
 		if not _fights.has(k):
 			if now()<float(v.defense_at): continue
 			var at:Vector2=place(3+k)
-			var n:int=3+2*s.villages.filter(func(x): return x.owner==0).size()
+			var n:int=maxi(1,int(v.get("defenders",8+4*s.villages.filter(func(x): return x.owner==0).size())))
 			_fights[k]=co.world.raid.director.start_party(n,co.scene.point(at+Vector2(0,-45)),[],co.scene.point(at))
+			for a in _fights[k]:
+				co.main.nights.lantern(a)
+				a.died.connect(fallen.bind(v,n))
 			v.fight_started=now()
 			print_news("Troops are attacking %s. Defend them!"%v.name,true)
 			continue
@@ -70,21 +68,28 @@ func _village_fights() -> void:
 			_fights.erase(k)
 			v.owner=0
 			v.hired=co.clock.day
-			v.bids[0]=0
-			v.built.append_array(v.pledged)
-			v.pledged=[]
-			v.reserve=0
-			print_news("%s is yours! The troops are beaten. Exports start at dawn."%v.name,true)
+			v.erase("defenders")
+			partner(v)
 			refresh()
 		elif co.main.survivor.dead or now()-float(v.get("fight_started",now()))>240.:
 			for a in left: co.world.raid.director.despawn(a)
 			_fights.erase(k)
+			v.erase("defenders")
 			v.defense_at=now()+1440.
 			print_news("The troops drove you off from %s. They'll be back tomorrow at the same time."%v.name,true)
+## A soldier down in a village fight leaves a bag to loot, like the ones at home.
+func fallen(who:Node,v:Dictionary,n:int) -> void:
+	v.defenders=maxi(0,int(v.get("defenders",n))-1)
+	s.kos+=1
+	co.main.campaign.drop(Vector2(who.global_position.x,who.global_position.z)-VL.RL.CENTER)
+
 const FRUIT=["Blue Java","Purple Majesty","Golden Emperor"]
-const VILLAGES=["Santa Esperanza","Las Brisas"]
-const POSTS=["South bend","The pass","North bend"]
-const Z=[-238.,-305.,-413.,-277.,-371.]
+const VILLAGES=["Santa Esperanza","Las Brisas","San Plátano","Tres Palmas"]
+const POSTS=["South bend","Hunter's camp","Old quarry"]
+## Only the South bend post and San Plátano sit on the north road. The other posts and the two
+## small villages are out in the jungle, near these anchors (world x/z), found by exploring.
+const OFF_ROAD:={1:Vector2(235,-185),2:Vector2(-235,-455),3:Vector2(-205,-300),4:Vector2(195,-385)}
+const Z=[-238.,-305.,-413.,-277.,-371.,-476.,-531.]
 var co:Node
 var t:RefCounted
 var ui:=preload("res://scripts/town/competition_cards.gd").new()
@@ -105,6 +110,7 @@ func setup(owner_company:Node) -> void:
 	t=co.home
 	ui.game=self
 	co.clock.advanced.connect(tick)
+	co.main.survivor.fired.connect(shot)
 	co.main.day.payday.connect(payday)
 	co.main.day.morning.connect(morning)
 	t.trade.news.connect(trade_event)
@@ -113,16 +119,21 @@ func setup(owner_company:Node) -> void:
 
 func restore() -> void:
 	last_tick=-1
+	_works_drawn=-1
 	ui.reset()
 	if not co.s.has("league"):
 		co.s.league={"start":-1,"won":false,"news":[],"heroes":[],"villages":[],"firms":[],"patents":[],"lab":-1,"funded":false,"strain":"","tender":{},"back":0,"orders":0,"record":0,"kos":0,"sales":0,"paid":-1,"round":0}
 	if co.s.invited and not active: launch()
+	if active: ensure_villages()
 	for h in s.heroes:
 		profile(h)
+	for group in _fights.values():
+		for a in group:
+			if is_instance_valid(a): co.main.director.despawn(a)
 	_fights.clear()
 	for v in s.villages:
 		for key in ["built","pledged"]: v[key]=v[key].map(func(k):return int(k))
-		if v.get("paid",false) and v.owner==-1: v.defense_at=maxf(float(v.get("defense_at",0)),now()+30.)   # a fight in progress restarts shortly
+		if v.get("paid",false) and v.owner==-1: v.defense_at=float(v.get("defense_at",now()))   # a fight in progress restarts shortly
 	for j in s.news.size():
 		var line:String=s.news[j]
 		if " signs " in line and " for $" in line: s.news[j]=line.split(" for $")[0]+"."
@@ -159,146 +170,287 @@ func launch() -> void:
 	var first:=[]
 	for role in ROLES:
 		for number in randi_range(1,3):
-			var prefs:=[]
-			while prefs.size()<3:
-				var k:=randi_range(0,TRAITS.size()-1)
-				if k in prefs or (k<2 and 1-k in prefs): continue
-				prefs.append(k)
-			var h:={"role":role,"name":ROLES[role][number+1],"rate":randi_range(4,9),"traits":prefs,"found":-1,"by":-1,"owner":-1,"bids":[0,0,0,0],"points":[0,0,0,0],"acts":[-1,-1,-1,-1],"spent":0,"hired":-1,"gift":""}
+			var h:={"role":role,"name":ROLES[role][number+1],"rate":randi_range(4,9),"found":-1,"by":-1,"owner":-1,"bids":[0,0,0,0],"hired":-1}
 			if number==0 and role in ["Mercenary","Botanist","Shipper"]: first.append(h)
 			else: pool.append(h)
 	pool.shuffle()
 	s.heroes=first+pool
 	for h in s.heroes: profile(h)
-	for i in 2:
-		s.villages.append({"name":VILLAGES[i],"found":-1,"seen":[false,false,false,false],"owner":-1,"bids":[0,0,0,0],"built":[],"pledged":[],"aid":[0,0,0,0],"ai_day":[-1,-1,-1,-1],"reserve":0,"hired":-1})
+	ensure_villages()
 	for name in FRUIT:
 		s.patents.append({"name":name,"progress":[0,0,0,0],"owner":-1,"until":0,"last":-1})
 	if TENDERS: new_tender()
-	print_news("Three rivals arrive. Visit gold recruiting posts on the north road before their scouts.",true)
+	print_news("Three rivals arrive. One specialist waits at the gold flag on the north road; others are out in the jungle. Find them before the rivals' scouts do.",true)
 	refresh()
 
 func count_role(role:String,i:=0) -> int:
 	if not active or (i==0 and s.back>0): return 0
 	var n:=0
 	for h in s.heroes:
-		if h.owner==i and h.role==role: n+=1
+		if h.owner==i and h.role==role and not gone(h): n+=1
 	return n
+
+## One of yours who has been taken away. No perk and no pay until they're back.
+func gone(h:Dictionary) -> bool:
+	if h.owner!=0 or not h.has("uid"): return false
+	var p:Dictionary=t.person(h.uid)
+	return p.is_empty() or p.has("away")
 
 func territories(i:int) -> int:
 	var n:=1
-	if i==0 and co.s.signed and not co.front.occupied: n+=1
+
 	for v in s.villages:
 		if v.owner==i: n+=1
 	return n
 
+## What only their own file says: likes, job levels and bonus, then every pitch and promise so far.
+## People in older saves get theirs here.
 func profile(h:Dictionary) -> void:
-	if h.has("used"):
-		# JSON decodes numbers as floats. Array.has compares typed IDs.
-		for i in 4: h.used[i]=h.used[i].map(func(k):return int(k))
+	if h.has("likes"):   # JSON decodes numbers as floats
+		h.likes=h.likes.map(func(x):return int(x))
+		for i in 4:
+			h.pitches[i]=h.pitches[i].map(func(x):return [int(x[0]),int(x[1]),float(x[2])])
+			for d in h.deals[i]:
+				for key in ["turn","down","rest","points"]: d[key]=int(d[key])
 		return
-	h.used=[[],[],[],[]]
-	# Legacy auctions saved only the player's most recent action.
-	for k in ACTIONS.size():
-		if h.gift==ACTIONS[k][0]: h.used[0].append(k)
-	h.rates=[]
-	for k in TRAITS.size():
-		var options:Array=RATES[k]
-		h.rates.append(options[absi(hash(h.name+TRAITS[k]))%options.size()])
+	h.likes=Rules.LIKES.duplicate()
+	h.likes.shuffle()
+	h.levels=Rules.levels(h.role,int(h.rate))
+	h.bonus=Rules.BONUS.keys().pick_random()
+	h.pitches=[[],[],[],[]]   # for each company: [topic, day of the race, points]
+	h.deals=[[],[],[],[]]     # for each company: {id, turn, down (paid), rest (due when they sign), points}
+	h.ai=[-1,-1,-1,-1]
+	if h.has("used"):
+		# A race from the old rules starts over, and what you'd spent on it comes back.
+		if h.found>=0 and h.owner==-1: h.restart=true
+		for key in ["used","rates","traits","points","acts","gift","bought"]: h.erase(key)
 
-func units(i:int,k:int) -> int:
-	var f:Dictionary=s.firms[i]
-	match k:
-		0: return territories(i)
-		1: return maxi(0,4-territories(i))
-		2:
-			if i!=0: return roundi((6+3*(territories(i)-1))*float(f.happy)/100.)
-			var happy:=roundi(t.present().size()*float(t.happiness())/100.)
-			if co.s.signed and not co.front.occupied: happy+=roundi(co.north.present().size()*float(co.s.happy)/100.)
-			for v in s.villages:
-				if v.owner==0 and s.back==0: happy+=3
-			return happy
-		3: return int(s.orders if i==0 else f.orders)
-		4: return t.trade.open_contracts().size() if i==0 else int(f.get("delivery",0)>now())
-		5: return int(co.s.discovered if i==0 else true)+s.villages.filter(func(v):return v.seen[i]).size()
-		6: return int(s.kos if i==0 else f.kos)
-		7: return s.patents.filter(func(p):return p.progress[i]>=100).size()
+## How much of a topic your company has.
+func amount(k:int) -> int:
+	match String(Rules.TOPICS[k].id):
+		"soldiers": return int(s.kos)
+		"camps": return co.main.expedition.camps.filter(func(b):return b.clear).size()
+		"villages": return territories(0)-1
+		"guns": return t.guns_owned()
+		"defense":
+			var row:Array=co.main.campaign.community.levels()[3]
+			return roundi(100.*row[1]/maxi(1,row[2]))
+		"varieties": return Lab.state(s).known.size()
+		"grown": return t.crates_grown()
+		"sold": return t.trade.crates_sold()
+		"contracts": return int(s.orders)
+		"boats": return t.trade.boats()
+		"people": return t.present().size()
+		"happy":
+			var row:Array=co.main.campaign.community.levels()[4]
+			return int(row[1])-int(row[2])
 	return 0
+
+## A company's grade in a topic, as a place in Rules.GRADES.
+func grade(i:int,k:int) -> int:
+	if i==0: return Rules.grade(k,amount(k))
+	if Rules.TOPICS[k].id=="villages": return Rules.grade(k,territories(i)-1)
+	return Rules.rival_grade(i,k,float(now()-int(s.start))/DAY)
 
 func round_for(h:Dictionary) -> int:
 	return (now()-int(h.found))/DAY
 
 func open(h:Dictionary) -> bool:
 	if h.has("seen"): return h.found>=0 and h.owner==-1   # villages: open until someone wins them
-	return h.found>=0 and h.owner==-1 and round_for(h)<5
+	return h.found>=0 and h.owner==-1 and round_for(h)<Rules.RACE_DAYS
 
 func discover(h:Dictionary,i:int) -> void:
 	if h.found>=0: return
 	h.found=now()
 	h.by=i
-	rival_bids(h)
-	print_news("%s found %s. Public bids open for five days."%[firm(i),h.name],true)
+	if i==0:   # finding a specialist yourself: +5 XP, then +3 more for each one after (+8, +11…)
+		var n:int=int(s.get("heroes_found",0))
+		s.heroes_found=n+1
+		co.main.campaign.community.gain(5+3*n)
+		co.main.hud.toast("Specialist found: %s   •   +%d XP"%[h.name,5+3*n])
+	rival_turn(h)
+	print_news("%s found %s. Every company has %d days to win them over."%[firm(i),h.name,Rules.RACE_DAYS],true)
 	refresh()
 
-func score(h:Dictionary,i:int) -> float:
-	if h.bids[i]<=0: return 0.
-	var tenths:=15*int(h.bids[i])+10*int(h.points[i])+(75 if i==h.by else 0)
-	for k in h.traits: tenths+=units(i,k)*int(h.rates[k])
-	return tenths/10.+(3*int(co.home.civic.get("skills",{}).get("Recruiting",0)) if i==0 else 0)
+# ---------------------------------------------------------------- winning a specialist over
 
+func pitch_total(h:Dictionary,i:int) -> float:
+	var n:=0.
+	for x in h.pitches[i]: n+=x[2]
+	return n
+
+func promise_total(h:Dictionary,i:int) -> int:
+	var n:=0
+	for d in h.deals[i]: n+=int(d.points)
+	return n
+
+## Your Recruiting skill adds three points a rank with everyone.
+func skill_points(i:int) -> int:
+	return 3*int(t.civic.get("skills",{}).get("Recruiting",0)) if i==0 else 0
+
+## A company counts once it has offered a salary.
+func score(h:Dictionary,i:int) -> float:
+	if int(h.bids[i])<=0: return 0.
+	return pitch_total(h,i)+promise_total(h,i)+Rules.PER_DOLLAR*int(h.bids[i])+(Rules.FINDER if i==h.by else 0)+skill_points(i)
+
+## Our place among the four companies (0 = first).
+func standing(h:Dictionary,i:=0) -> int:
+	var ahead:=0
+	for other in 4:
+		if other!=i and score(h,other)>score(h,i): ahead+=1
+	return ahead
+
+func leading_rival(h:Dictionary) -> float:
+	return maxf(score(h,1),maxf(score(h,2),score(h,3)))
+
+func least(h:Dictionary) -> int:
+	return Rules.least(int(h.rate))
+
+## Their own job, and what they'd be promised if you promise only that.
+func wants(h:Dictionary) -> String:
+	return Rules.WANTS[h.role]
+
+## Salary per day. Below the least they'd take means you're out of the race. It can move until they
+## sign; after that it never changes.
 func offer(h:Dictionary,delta:int) -> void:
-	if open(h): h.bids[0]=clampi(int(h.bids[0])+delta,0,99)
+	if not open(h): return
+	var to:=int(h.bids[0])+delta
+	if to<least(h): to=0 if delta<0 and int(h.bids[0])<=least(h) else least(h)
+	h.bids[0]=mini(to,99)
+
+## Pitching or promising puts you in the race at the least they'd take.
+func _enter(h:Dictionary,i:int) -> void:
+	if int(h.bids[i])<=0: h.bids[i]=least(h)
 
 func spend(amount:int,label:String) -> bool:
-	if amount<0 or t.money<amount: return false
-	t.book(-amount,"civic",label)
+	if amount<0 or t.money<amount or not t.wage_ok(amount,label): return false
+	if amount>0: t.book(-amount,"civic",label)
 	return true
 
-func action(h:Dictionary,index:int,i:=0) -> void:
-	if not open(h) or h.acts[i]==round_for(h) or index in h.used[i]: return
-	var a:Array=ACTIONS[index]
+func pitched(h:Dictionary,k:int,i:=0) -> Array:
+	for x in h.pitches[i]:
+		if x[0]==k: return x
+	return []
+
+func pitches_left(h:Dictionary,i:=0) -> int:
+	var turn:=round_for(h)
+	return Rules.PITCHES-h.pitches[i].filter(func(x):return x[1]==turn).size() if open(h) else 0
+
+## Talk up one topic. Shows how much they care, and scores that times your grade today.
+func pitch(h:Dictionary,k:int,i:=0) -> bool:
+	if pitches_left(h,i)<=0 or not pitched(h,k,i).is_empty(): return false
+	_enter(h,i)
+	h.pitches[i].append([k,round_for(h),Rules.pitch_points(h.likes[k],grade(i,k))])
+	return true
+
+func promised(h:Dictionary,id:String,i:=0) -> Dictionary:
+	for d in h.deals[i]:
+		if d.id==id: return d
+	return {}
+
+func promises_left(h:Dictionary,i:=0) -> int:
+	var turn:=round_for(h)
+	return Rules.PROMISES_A_DAY-h.deals[i].filter(func(d):return d.turn==turn).size() if open(h) else 0
+
+## Half now. The rest is due when they sign, or the promise is off.
+func promise(h:Dictionary,id:String,i:=0) -> bool:
+	var p:=Rules.promise(id)
+	if p.is_empty() or promises_left(h,i)<=0 or not promised(h,id,i).is_empty(): return false
+	var down:=Rules.down(id)
 	if i==0:
-		if not spend(a[1],a[0]+" for "+h.name): return
-		h.spent+=a[1]
-		h.gift=a[0]
-	else:
-		if s.firms[i].cash<a[1]: return
-		s.firms[i].cash-=a[1]
-	h.used[i].append(index)
-	h.points[i]+=a[2]
-	h.acts[i]=round_for(h)
+		if not spend(down,"Promise to %s • half now"%h.name): return false
+	elif s.firms[i].cash<down: return false
+	else: s.firms[i].cash-=down
+	_enter(h,i)
+	h.deals[i].append({"id":id,"turn":round_for(h),"down":down,"rest":Rules.rest(id),"points":int(p.points)})
+	return true
 
-func buyout(h:Dictionary) -> int:
-	return int(h.rate)*15
+func still_owed(h:Dictionary,i:=0) -> int:
+	var n:=0
+	for d in h.deals[i]: n+=int(d.rest)
+	return n
 
-func sign_now(h:Dictionary) -> void:
-	if h.found!= -1 or not co.near(place(s.heroes.find(h)%3),6.) or not spend(buyout(h),"Exclusive signing • "+h.name): return
-	h.found=now()
-	h.by=0
-	h.bids[0]=ceili(1.5*h.rate)
-	hire(h,0)
+func cash_of(i:int) -> int:
+	return maxi(0,t.money if i==0 else int(s.firms[i].cash))
+
+## The race is over. First place signs them if it can pay the other half of its promises. Any it
+## can't pay stop counting, and if that costs it first place the next company is asked.
+func settle_hero(h:Dictionary) -> void:
+	while true:
+		var best:int=h.by
+		for i in 4:
+			if score(h,i)>score(h,best): best=i
+		if score(h,best)<=0:
+			h.owner=-2
+			print_news(h.name+" leaves without an offer.")
+			return
+		var left:=cash_of(best)
+		var broken:=[]
+		for d in h.deals[best]:
+			if int(d.rest)<=left: left-=int(d.rest)
+			else: broken.append(d)
+		if broken.is_empty():
+			var bill:=still_owed(h,best)
+			if best==0 and bill>0: t.book(-bill,"civic","Promises to %s • other half"%h.name)
+			elif best>0: s.firms[best].cash-=bill
+			for d in h.deals[best]: d.rest=0
+			hire(h,best)
+			return
+		for d in broken:
+			h.deals[best].erase(d)
+			if best==0: print_news("You couldn't pay the other half of a promise to %s: %s. Its points are gone."%[h.name,String(Rules.promise(d.id).name).to_lower()],true)
 
 func hire(h:Dictionary,i:int) -> void:
 	h.owner=i
 	h.hired=co.clock.day
+	if i==0:
+		co.main.campaign.community.gain(15)
+		move_in(h)
 	print_news("%s signs %s."%[firm(i),h.name],true)
 	refresh()
 
-func settle_hero(h:Dictionary) -> void:
-	var best:int=h.by
-	for i in 4:
-		if score(h,i)>score(h,best): best=i
-	if score(h,best)>0: hire(h,best)
-	else:
-		h.owner=-2
-		print_news(h.name+" retires without an offer.")
+## A specialist you sign comes to live and work in town. Their salary is paid here, not with wages.
+func move_in(h:Dictionary) -> void:
+	var job:=wants(h)
+	var p:Dictionary=_newcomer(h.name)
+	p.special=true
+	p.talent=job
+	p.only=job if not promised(h,"job").is_empty() else ""
+	p.about="%s. %s."%[h.role,Rules.BONUS[h.bonus]]
+	for each in h.levels: t.civic.xp[p.id+each]=16*maxi(0,int(h.levels[each])-(2 if each==job else 1))
+	h.uid=p.id
+	if not t.hire(p.id,job): t.hire(p.id)   # no radio tower yet: they wait for one
+	match String(h.bonus):
+		"repeater","revolver":
+			var gun:="hunting_rifle" if h.bonus=="repeater" else "38_revolver"
+			t._add_spare(gun,1)
+			t.give_gun(p.id,gun)
+		"savings": t.book(40,"finds","%s's savings"%h.name)
+		"toolbox":
+			t.stock.add("wood",15)
+			t.stock.add("scrap_metal",15)
+		"cousin":
+			var cousin:=_newcomer("%s %s"%[["Toño","Lupita","Chucho","Meche"].pick_random(),String(h.name).get_slice(" ",1)])
+			cousin.about="Came with %s, their cousin."%h.name
+	co.main.campaign.community.allocate()
+
+func _newcomer(who:String) -> Dictionary:
+	var p:Dictionary=t.add_resident(who,VL.PLAZA+Vector2(t.people.size()%5-2,1))
+	co.world.spawn_worker(p)
+	return p
 
 func find_village(v:Dictionary,i:int) -> void:
-	if v.owner!=-1 or v.seen[i]: return
+	if v.seen[i] or (i!=0 and v.owner!=-1): return
+	var first=v.found<0
 	if v.found<0: v.found=now()
-	if not open(v): return
 	v.seen[i]=true
-	if i==0: print_news("You found %s. Win its favor with jobs, repairs and protection before a rival does."%v.name,true)
+	if i!=0: return
+	var xp=10+5*int(s.get("firsts",0)) if first else 5
+	if first: s.firsts=int(s.get("firsts",0))+1
+	co.main.campaign.community.gain(xp)
+	preload("res://scripts/ui/postcard.gd").new().reveal(co.main,v,xp)
+	if v.owner==-1: draw_tasks(v)
+	print_news("You found %s. Open M to review the village."%v.name)
 
 func village_bid(v:Dictionary,delta:int) -> void:
 	if open(v) and v.seen[0]: v.bids[0]=clampi(int(v.bids[0])+delta,0,12)
@@ -337,9 +489,10 @@ func favor(v:Dictionary,i:int) -> int:
 
 func settle_village(v:Dictionary) -> void:
 	var best:=-1
-	for i in 4:
+	for i in range(1,4):
 		if favor(v,i)>0 and (best<0 or favor(v,i)>favor(v,best)): best=i
-	v.owner=best if best>=0 else -2
+	if best<0: return
+	v.owner=best
 	v.hired=co.clock.day
 	if best==0: v.built.append_array(v.pledged)
 	elif v.reserve>0: t.book(int(v.reserve),"finds","Returned village deposit")
@@ -354,8 +507,8 @@ func settle_village(v:Dictionary) -> void:
 func upkeep(i:=0,due_only:=false) -> int:
 	if not active: return 0
 	var n:=0
-	for h in s.heroes+s.villages:
-		if h.owner==i and (not due_only or h.hired<co.clock.day):
+	for h in s.heroes:
+		if h.owner==i and (not due_only or h.hired<co.clock.day) and (h.has("seen") or not gone(h)):
 			n+=int(h.bids[i])*(3 if h.has("seen") else 1)+(PROTECT_COST if h.has("seen") and protects(h,i) else 0)
 	return n
 
@@ -367,10 +520,10 @@ func payday() -> void:
 	if not active or s.paid==co.clock.day: return
 	var bill:=due()
 	var paid:=mini(bill,maxi(0,t.money))
-	if paid>0: t.book(-paid,"wages","Specialists and satellite villages")
+	if paid>0: t.book(-paid,"wages","Specialists")
 	s.back=bill-paid
 	s.paid=co.clock.day
-	if s.back>0: print_news("Unpaid staff suspend perks and village exports. Settle in K.",true)
+	if s.back>0: print_news("Unpaid specialists suspend their perks. Settle in K.",true)
 	refresh()
 
 func settle_back() -> void:
@@ -386,6 +539,14 @@ func release(h:Dictionary) -> void:
 		if paid>0: t.book(-paid,"wages","Final specialist wage")
 		s.back+=h.bids[0]-paid
 	h.owner=-2
+	var p:Dictionary=t.person(h.get("uid",""))
+	if not p.is_empty():
+		if p.state=="driving": t.cart.driver=""
+		t.dismiss(p.id)
+		p.arrives=999999
+		p.task={}
+		co.main.campaign.community.allocate()
+		co.world.sync()
 	print_news("Contract ended with "+h.name)
 	refresh()
 
@@ -470,7 +631,7 @@ func advance_lab(p:Dictionary,i:int,n:int) -> void:
 	if p.progress[i]<100: return
 	if i==0:
 		s.strain=p.name
-		print_news("New harvests now grow "+p.name+". Change varieties in the lab.",true)
+		print_news("New trees now grow "+p.name+". Trees already planted keep their variety.",true)
 	if p.owner==-1:
 		p.owner=i
 		p.until=co.clock.day+5
@@ -509,43 +670,46 @@ func morning(day:int) -> void:
 		var k:int=Lab.HOTEL.find(bred)
 		if k>=0: advance_lab(s.patents[k],0,100)
 	for p in s.patents: luxury(p)
-	for v in s.villages:
-		if v.owner==0 and s.back==0:
-			var income:int=18+4*v.built.size()
-			t.book(income,"sales",v.name+" • cooperative exports")
-			print_news(v.name+" ships $%d of fruit. Local payroll $%d."%[income,3*v.bids[0]])
+	partner_day(day)
+	for h in s.heroes:   # what the arrows on the Specialists page compare with
+		if open(h) and int(h.bids[0])>0: h.was=standing(h)
 	var unseen:Array=[]
 	for post in 3:
 		var visitor:=at_post(post)
 		if not visitor.is_empty(): unseen.append(visitor)
 	if not unseen.is_empty() and day>int(s.start)/DAY+1:
 		discover(unseen[0],1+day%3)
-	print_news("Morning edition • %d public auctions. Cash $%d, specialist and village wages $%d/day."%[s.heroes.filter(open).size(),t.money,upkeep()])
+	print_news("Morning edition • %d specialists choosing. Cash $%d, specialist and village wages $%d/day."%[s.heroes.filter(open).size(),t.money,upkeep()])
 	refresh()
 
-func rival_bids(h:Dictionary) -> void:
+## The rivals follow your rules: three pitches a day, best subjects first, half of every promise
+## now and half when they sign. Each has a kind of specialist it wants most.
+const WANTED=[[],["Shipper","Accountant","Chef"],["Mercenary","Architect","Engineer"],["Botanist","Scientist","Doctor"]]
+func rival_turn(h:Dictionary) -> void:
 	var turn:=round_for(h)
 	h.updated=turn
-	var ahead:bool=h.bids[0]>0 and score(h,0)>=leading_rival(h)
+	var ahead:bool=int(h.bids[0])>0 and standing(h)==0
 	for i in range(1,4):
-		if h.acts[i]>=turn: continue
+		if int(h.ai[i])>=turn: continue
+		h.ai[i]=turn
 		var f:Dictionary=s.firms[i]
-		var roll:=absi(hash(str(h.name)+"/"+str(i)+"/"+str(turn)))
-		if f.cash<10 or (roll%5==0 and i!=1): continue
-		var focus:bool=h.role in [[],["Shipper","Accountant"],["Mercenary","Architect"],["Botanist","Scientist"]][i]
-		var extra:=(2 if focus else 0)+(2 if i==1 else 0)+(3 if turn==4 and roll%3==0 else 0)
-		h.bids[i]=maxi(h.bids[i],mini(int(f.cash)/4,int(h.rate)+extra+roll%4-3))
-		var gift:=4 if turn==4 and focus and f.cash>60 else mini(3,roll%3+(1 if focus else 0))
-		for offset in ACTIONS.size():
-			var choice:=(gift+offset)%ACTIONS.size()
-			if choice not in h.used[i] and f.cash>=ACTIONS[choice][1]:
-				action(h,choice,i)
+		var roll:=absi(hash("%s/%d/%d"%[h.name,i,turn]))
+		var focus:bool=h.role in WANTED[i]
+		if roll%5==0 and not focus: continue   # busy elsewhere today
+		var pay:=mini(int(f.cash)/6,int(h.rate)+(2 if focus else 0)+(1 if i==1 else 0)+roll%4-2)
+		if pay>=least(h): h.bids[i]=maxi(int(h.bids[i]),pay)
+		var topics:=range(Rules.TOPICS.size()).filter(func(k):return pitched(h,k,i).is_empty())
+		topics.sort_custom(func(a,b):return grade(i,a)>grade(i,b) if grade(i,a)!=grade(i,b) else a<b)
+		for k in topics: pitch(h,k,i)
+		# One promise each, another for the kind they're after, another once they've been here a fortnight.
+		if h.deals[i].size()>=1+int(focus)+int(now()-int(s.start)>=14*DAY): continue
+		var order:=["share","statue","house"] if focus else ["statue","band","job"]
+		for id in order:
+			if promised(h,id,i).is_empty() and Rules.down(id)<=int(f.cash)/4:
+				promise(h,id,i)
 				break
-	if ahead and score(h,0)<leading_rival(h):
-		print_news("Outbid for "+h.name+"! Check Recruit before the decision.",true)
-
-func leading_rival(h:Dictionary) -> float:
-	return maxf(score(h,1),maxf(score(h,2),score(h,3)))
+	if ahead and standing(h)>0:
+		print_news("You're no longer first with %s. Pitch or promise in K."%h.name,true)
 
 func tick() -> void:
 	if not active or last_tick==now(): return
@@ -554,13 +718,23 @@ func tick() -> void:
 	for k in 3:   # walking past an outpost uncovers it on the map
 		if not visited(k) and co.near(place(k),14.): s.visited=s.get("visited",[])+[k]
 	for h in s.heroes:
+		if h.owner==0 and not h.has("uid"): move_in(h)   # signed under the old rules
+		if h.get("restart",false):
+			h.erase("restart")
+			h.found=now()
+			if int(h.get("spent",0))>0: t.book(int(h.spent),"finds","Refund: gifts to "+h.name)
+			h.erase("spent")
+			h.bids=[int(h.bids[0]),0,0,0]
+			rival_turn(h)
 		if h.found<0 or h.owner!=-1: continue
 		if not open(h): settle_hero(h)
-		elif (now()-int(h.found))%DAY>=120 and h.get("updated",-1)!=round_for(h): rival_bids(h)
+		elif (now()-int(h.found))%DAY>=120 and h.get("updated",-1)!=round_for(h): rival_turn(h)
 	_village_fights()
-	for k in 2:
+	field_tasks()
+	for k in s.villages.size():
 		var v:Dictionary=s.villages[k]
-		if v.owner!=-1: continue
+		if not v.seen[0] and co.near(place(3+k),15.): find_village(v,0)
+		if v.owner!=-1 or v.get("paid",false): continue
 		if v.found>=0 and not _fights.has(k):
 			var leader:=-1
 			for i in range(1,4):   # rivals win by favor; you win by paying and defending
@@ -585,7 +759,7 @@ func tick() -> void:
 
 func barrier() -> String:
 	if won: return "The General has resigned. Free trade continues."
-	if not co.s.signed or co.front.occupied: return "Secure the San Plátano charter."
+	if territories(0)<2: return "Earn a village partnership."
 	if co.world.raid.active or co.front.lost: return "Finish the current defense."
 	if s.back>0 or co.s.owed>0 or t.owed>0 or co.s.strike: return "Settle outstanding wages and strikes."
 	if s.sales<300: return "Earn $300 from completed export orders."
@@ -604,9 +778,36 @@ func liberate() -> void:
 	ui.show("Victory")
 
 func place(k:int) -> Vector2:
+	if k==5: return Road.CENTER+Road.LEADER
+	if OFF_ROAD.has(k): return off_road(k)
 	return Road.trail(Z[k])+Vector2(4.5 if k%2==0 else -4.5,0)
 
-## Has the player been to hero outpost k? The map keeps it under cloud until then.
+## A dry, fairly flat spot near the anchor, chosen once and saved with the game.
+func off_road(k:int) -> Vector2:
+	var spots:Dictionary=co.s.get("spots",{})
+	if spots.has(str(k)): return Vector2(spots[str(k)][0],spots[str(k)][1])
+	var anchor:Vector2=OFF_ROAD[k]
+	var found:=anchor
+	var terrain=co.main.world.terrain
+	for r in range(0,130,6):
+		var hit:=false
+		for a in 16:
+			var p:=anchor+Vector2.from_angle(TAU*a/16.)*r
+			if terrain.water_depth(p.x,p.y)>.05: continue
+			var h:float=terrain.ground_height(p.x,p.y)
+			var flat:=true
+			for d in [Vector2(9,0),Vector2(-9,0),Vector2(0,9),Vector2(0,-9)]:
+				if absf(terrain.ground_height(p.x+d.x,p.y+d.y)-h)>2.: flat=false
+			if flat:
+				found=p
+				hit=true
+				break
+		if hit: break
+	spots[str(k)]=[found.x,found.y]
+	co.s.spots=spots
+	return found
+
+## Has the player been to specialist outpost k? The map keeps it under cloud until then.
 func visited(k:int) -> bool:
 	return k in s.get("visited",[]).map(func(x):return int(x))
 
@@ -617,7 +818,7 @@ func at_post(k:int) -> Dictionary:
 	return {}
 
 func build_world() -> void:
-	for k in 5:
+	for k in 3+VILLAGES.size():
 		var at:=place(k)
 		var n:Node3D=co.scene.node(co.scene.point(at))
 		markers.append(n)
@@ -632,8 +833,8 @@ func build_world() -> void:
 			Art._box(n,Vector3(1.9,.82,.6),"975828",Vector3(0,.41,.75))
 			Art._box(n,Vector3(2,.1,.7),"ffc963",Vector3(0,.86,.75))
 		else:
-			for offset in [-6.,6.]:
-				var pos:=Road.trail(at.y+offset)+Vector2(5.8*side,0)
+			for offset in ([] if k==5 else [-6.,6.]):
+				var pos:=(at+Vector2(5.8*side,offset)) if OFF_ROAD.has(k) else Road.trail(at.y+offset)+Vector2(5.8*side,0)
 				var hut:Node3D=co.scene.village._place("hut_a" if offset<0 else "hut_b",co.scene.point(pos),-side*PI*.5,130.,.88)
 				hut.set_instance_shader_parameter("tint",Color("f7ac66" if k==3 else "62c3ab"))
 				co.scene.village._solid(hut,Vector3(0,1.6,-.45),Vector3(4.9,3.2,4.2))
@@ -655,6 +856,10 @@ func build_world() -> void:
 
 func refresh() -> void:
 	var buffs:={}
+	# A partner adds one contract slot and takes 5% of completed contracts. Both stop while it's in trouble.
+	t.civic.partners=s.villages.filter(func(v):return v.owner==0 and v.get("trouble","")=="").size() if active else 0
+	t.civic.erase("supply")
+	t.civic.shares=s.heroes.filter(func(h):return h.owner==0 and not promised(h,"share").is_empty()).size() if active else 0
 	if active:
 		for role in ROLES: buffs[role]=count_role(role)
 		if not s.strain.is_empty(): buffs.strain=s.strain
@@ -663,6 +868,8 @@ func refresh() -> void:
 	t.civic["specialists"]=buffs
 	t._assign_dirty=true
 	if active and markers.is_empty(): build_world()
+	if active: draw_works()
+	if active and co.scene.signboard: co.scene.signboard.text="SAN PLÁTANO   /   "+(firm(s.villages[2].owner) if s.villages[2].owner>=0 else "Visit the gold flag")
 	for solid in huts: solid.collision_layer=1 if active else 0
 	for k in markers.size():
 		markers[k].visible=active
@@ -688,7 +895,392 @@ func interact(k:int) -> void:
 
 func interactions(add:Callable) -> void:
 	if not active: return
-	for k in 5:
+	for k in 3+VILLAGES.size():
+		if k>=3:
+			for q in s.villages[k-3].get("tasks",[]):
+				var key=str(k-3)+q.key
+				if props.has(key) and q.key in ["mule","medicine"]:
+					var pos=props[key].position
+					add.call(key,"Recover "+q.key,Vector2(pos.x,pos.z)-VL.RL.CENTER,3.,.6,found.bind(q))
+				if props.has(key) and BUILDS.has(q.key) and not q.done:
+					var pos=props[key].position
+					add.call(key,"%s   (%s)"%[REQUESTS[q.key],cost_text(BUILDS[q.key].cost)],Vector2(pos.x,pos.z)-VL.RL.CENTER,7.,0.,start_job.bind(k-3,q))
 		if not markers[k].visible: continue
 		add.call("league"+str(k),"Meet a specialist" if k<3 else "Visit "+VILLAGES[k-3],place(k)-VL.RL.CENTER,4.6,0.,interact.bind(k),-2.)
 
+
+const REQUESTS={
+	"bandits":"Clear the banana thieves","beds":"Build three beds","turret":"Build a turret",
+	"rescue":"Free a prisoner at the checkpoint","jaguar":"Hunt the goat thief","blight":"Blight relief • 3 stored crates",
+	"medicine":"Smuggle medicine","wedding":"Wedding feast • 2 stored crates","pump":"Repair the pump",
+	"bell":"Repair the bell tower","mule":"Find the mayor’s mule","statue":"Recover the saint’s statue",
+	"jobs":"Hire two local farmers","fiesta":"Fiesta shooting contest"}
+## Requests you carry out in build mode, at a yellow marker near the village flag. `cost` is for one
+## piece (15-25 materials for the whole job). Repairs snap onto the broken thing.
+const BUILDS={
+	"beds":{"piece":"bed","name":"Bed","count":3,"cost":{"wood":4,"scrap_metal":1,"cloth":2}},
+	"turret":{"piece":"hand_peel","name":"Village turret","count":1,"cost":{"scrap_metal":8,"wood":6,"stone":4}},
+	"pump":{"piece":"water_pump","name":"Pump repair","count":1,"repair":true,"cost":{"scrap_metal":8,"stone":4,"wood":4,"cloth":2}},
+	"bell":{"piece":"guard_tower","name":"Bell tower repair","count":1,"repair":true,"cost":{"wood":10,"stone":8,"scrap_metal":4}}}
+const SITE_RING:=6.
+const Catalog=preload("res://scripts/build/piece_catalog.gd")
+var _works:Array=[]          # nodes for what you've built in the villages
+var _works_drawn:=-1
+const TROUBLES=["Replant burned trees","Supply a turret","Repair the pump"]
+var props={}
+var patrols={}
+
+func ensure_villages():
+	for n in props.values():
+		if is_instance_valid(n): n.queue_free()
+	props.clear()
+	for group in patrols.values():
+		for a in group:
+			if is_instance_valid(a): co.main.director.despawn(a)
+	patrols.clear()
+	while s.villages.size()<VILLAGES.size():
+		s.villages.append({"name":VILLAGES[s.villages.size()],"found":-1,"seen":[false,false,false,false],"owner":-1,"bids":[0,0,0,0],"built":[],"pledged":[],"aid":[0,0,0,0],"ai_day":[-1,-1,-1,-1],"reserve":0,"hired":-1})
+	if co.s.signed or co.s.discovered:
+		var ridge=s.villages[2]
+		ridge.seen[0]=true
+		ridge.found=now()
+		if co.s.signed:
+			ridge.owner=0
+			ridge.hired=co.clock.day
+			co.s.strike=false
+			co.s.deadline=0
+			co.s.cart={}
+			t.owed+=int(co.s.owed)
+			co.s.owed=0
+		co.s.signed=false
+		co.s.met=false
+		co.s.discovered=false
+		co.main.build_grid.north_allowed=false
+	for v in s.villages:
+		if v.owner==-2: v.owner=-1
+		if v.owner==0 and not v.has("residents"): partner(v)
+		if v.owner==-1 and v.seen[0] and not v.has("tasks"):
+			if v.get("paid",false): v.tasks=[]
+			else: draw_tasks(v)
+		for id in v.get("residents",[]):
+			if v.get("returned",false) and not t.person(id).is_empty() and not co.front.state.held.has(id): co.front.status("port",t.person(id),"returned")
+
+func draw_tasks(v):
+	var pool=REQUESTS.keys()
+	pool.shuffle()
+	v.tasks=[]
+	for key in pool.slice(0,2):
+		var q={"key":key,"done":false}
+		v.tasks.append(q)
+		if key in ["bandits","rescue","statue"]:
+			var ex=co.main.expedition
+			var i=ex.target("Bandits" if key=="bandits" else "Army")
+			if i>=0:
+				q.camp=i
+				ex.camps[i].marked=true
+
+func completed(v):
+	return v.get("tasks",[]).filter(func(q):return q.done).size()
+
+func needs(v,q):
+	if q.has("camp") and not co.main.expedition.camps[int(q.camp)].clear: return "Search the yellow circle on your map (M), clear the camp, then report here."
+	if BUILDS.has(q.key):
+		var job:Dictionary=BUILDS[q.key]
+		var left:int=int(job.count)-int(q.get("placed",0))
+		return "E or B at the yellow marker by the flag   •   %s%s"%[cost_text(job.cost),"  each, %d to go"%left if int(job.count)>1 else ""]
+	if q.key in ["fiesta","jaguar","mule","medicine"] and not q.get("found",false):
+		return {"fiesta":"Shoot the striped target 3 times in 15 seconds.","jaguar":"Shoot the spotted cat east of the flag.","mule":"E at the mule west of the flag.","medicine":"E at the medical case beyond the patrol."}[q.key]
+	if not co.near(place(3+s.villages.find(v)),8.): return "Return to the village flag."
+	if q.key in ["blight","wedding"] and t.count("store")<(3 if q.key=="blight" else 2): return "Hold the harvest in storage first."
+	return ""
+
+func finish_task(v,q,skip):
+	if q.done or not open(v): return
+	if skip:
+		if not spend(village_price(),"Request • "+v.name): return
+	else:
+		if needs(v,q)!="": return
+		if q.key in ["wedding","blight"]:
+			for j in (3 if q.key=="blight" else 2): t._move(t.crates_at("store")[0],"donated")
+		if q.key=="jobs":
+			for i in 2:
+				var p=arrive(v,i+6)
+				t.hire(p.id,"farmer")
+	q.done=true
+	print_news(v.name+" • "+REQUESTS[q.key]+" complete.")
+	refresh()
+
+func cost_text(cost:Dictionary) -> String:
+	return t.stock.format_cost(cost) if t.stock else ""
+
+# ---------------------------------------------------------------- building for a village
+
+## Where this job's marker stands: dry, level, open ground near the flag. Chosen once, then saved.
+func job_site(k:int,q:Dictionary) -> Vector2:
+	if q.has("at"): return Vector2(q.at[0],q.at[1])
+	var home:=place(k+3)
+	var land=co.main.world.terrain
+	var space:PhysicsDirectSpaceState3D=co.main.get_world_3d().direct_space_state
+	var others:Array=s.villages[k].tasks.filter(func(o):return o.has("at")).map(func(o):return Vector2(o.at[0],o.at[1]))
+	var shape:=BoxShape3D.new()
+	shape.size=Vector3(5,2,5)
+	var best:=home+Vector2(12,6)
+	for level in [.7,1.5]:
+		for r in [12.,15.,18.,10.,22.]:
+			for a in 16:
+				var p:Vector2=home+Vector2.from_angle(a*TAU/16.)*r
+				var h:float=land.ground_height(p.x,p.y)
+				if land.water_depth(p.x,p.y)>.1 or others.any(func(o):return o.distance_to(p)<12.): continue
+				var rough:=false
+				for d in [Vector2(2.5,0),Vector2(-2.5,0),Vector2(0,2.5),Vector2(0,-2.5)]:
+					if absf(land.ground_height(p.x+d.x,p.y+d.y)-h)>level: rough=true
+				if rough: continue
+				var query:=PhysicsShapeQueryParameters3D.new()
+				query.shape=shape
+				query.transform.origin=Vector3(p.x,h+2.4,p.y)
+				query.collision_mask=1
+				if not space.intersect_shape(query,1).is_empty(): continue
+				q.at=[p.x,p.y]
+				return p
+	q.at=[best.x,best.y]
+	return best
+
+## The build-mode job at the marker you're standing beside, or {}.
+func nearby_job() -> Dictionary:
+	if not active: return {}
+	for k in s.villages.size():
+		var v:Dictionary=s.villages[k]
+		if v.owner!=-1 or not v.seen[0]: continue
+		for q in v.get("tasks",[]):
+			if BUILDS.has(q.key) and not q.done and q.has("at") and co.near(Vector2(q.at[0],q.at[1]),16.): return build_job(k,q)
+	return {}
+
+func build_job(k:int,q:Dictionary) -> Dictionary:
+	var row:Dictionary=BUILDS[q.key]
+	var def:Dictionary=Catalog.get_def(row.piece).duplicate(true)
+	def.merge({"name":row.name,"cost":row.cost.duplicate(),"price":0,"parts":{}},true)
+	return {"def":def,"at":co.scene.point(job_site(k,q)),"ring":SITE_RING,"repair":row.get("repair",false),
+		"left":int(row.count)-int(q.get("placed",0)),"done":job_placed.bind(k,q)}
+
+func start_job(k:int,q:Dictionary) -> void:
+	co.main.build_mode.start_job(build_job(k,q))
+
+## Build mode calls this each time a piece goes down.
+func job_placed(xform:Transform3D,k:int,q:Dictionary) -> void:
+	var v:Dictionary=s.villages[k]
+	if not v.has("works"): v.works=[]
+	v.works.append({"piece":BUILDS[q.key].piece,"x":xform.origin.x,"z":xform.origin.z,"turn":xform.basis.get_euler().y})
+	q.placed=int(q.get("placed",0))+1
+	if q.placed>=int(BUILDS[q.key].count):
+		q.done=true
+		print_news(v.name+" • "+REQUESTS[q.key]+" complete.",true)
+	refresh()
+
+## Put up everything you've built in the villages, solid enough to take cover behind.
+func draw_works() -> void:
+	var rows:=[]
+	for v in s.villages: rows.append_array(v.get("works",[]))
+	if _works_drawn==rows.size(): return
+	_works_drawn=rows.size()
+	for n in _works:
+		if is_instance_valid(n): n.queue_free()
+	_works.clear()
+	for row in rows:
+		var def:Dictionary=Catalog.get_def(String(row.piece))
+		if def.is_empty(): continue
+		var n:Node3D=co.scene.node(co.scene.point(Vector2(row.x,row.z)))
+		n.rotation.y=float(row.turn)
+		Catalog.build_meshes(n,def)
+		var solid:=StaticBody3D.new()
+		n.add_child(solid)
+		for box in Catalog.boxes_for(String(def.shape)):
+			var part:=CollisionShape3D.new()
+			part.shape=BoxShape3D.new()
+			part.shape.size=box[1]
+			part.position=box[0]
+			solid.add_child(part)
+		_works.append(n)
+
+## The yellow marker: a ring on the ground, and for a repair the broken thing itself.
+func job_marker(n:Node3D,key:String) -> void:
+	var gold:=StandardMaterial3D.new()
+	gold.albedo_color=Color("ffd21f")
+	gold.emission_enabled=true
+	gold.emission=Color("ffb800")
+	gold.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	var ring:=MeshInstance3D.new()
+	ring.mesh=TorusMesh.new()
+	var r:float=3. if BUILDS[key].get("repair",false) else SITE_RING
+	ring.mesh.inner_radius=r-.14
+	ring.mesh.outer_radius=r
+	ring.material_override=gold
+	ring.position.y=.2
+	n.add_child(ring)
+	if not BUILDS[key].get("repair",false): return
+	var rust:=StandardMaterial3D.new()
+	rust.albedo_color=Color("5d4a3a")
+	rust.roughness=1.
+	var wreck:=Node3D.new()
+	n.add_child(wreck)
+	wreck.rotation=Vector3(.16,.5,.3)
+	wreck.position.y=-.25
+	Catalog.build_meshes(wreck,Catalog.get_def(BUILDS[key].piece),rust)
+
+func arrive(v,i,called:=""):
+	var who=called if called!="" else ["Inés","Félix","Carla","Raúl","Maria","Pedro","Sara","Julio"][i]+" "+["Sol","Mar","Reyes","Cruz"][s.villages.find(v)]
+	var p=t.add_resident(who,VL.PLAZA+Vector2(i,1))
+	p.carrying=[]
+	co.world.spawn_worker(p)
+	return p
+
+func partner(v):
+	v.residents=[]
+	v.bids[0]=0
+	v.rank=s.villages.filter(func(x):return x.has("residents")).size()-1
+	v.problems=randi_range(2,3)
+	v.trouble=""
+	v.next=co.clock.day+6
+	v.seats=3+int(v.rank)
+	v.picks=volunteers(v)
+	print_news("%s is your partner • one extra contract slot. E at their flag (or M) to choose up to %d people to bring home."%[v.name,v.seats],true)
+
+const VOLUNTEERS=["Adela","Bruno","Celia","Dario","Elvira","Fermín","Gloria","Héctor","Ivette","Joaquín"]
+const TRADES=["farmer","shipper","guard","logger","miner","botanist","recruiter"]
+
+## Who's willing to move: three more than you have seats for. Two are experts (level 4 or better in
+## something); you can take one of them.
+func volunteers(v:Dictionary) -> Array:
+	var out:=[]
+	var trades:=TRADES.duplicate()
+	trades.shuffle()
+	for i in int(v.seats)+3:
+		var first:String=trades[i%trades.size()]
+		var second:String=trades[(i+3)%trades.size()]
+		var star:=i<2
+		out.append({"name":VOLUNTEERS[i%VOLUNTEERS.size()]+" "+["Sol","Mar","Reyes","Cruz"][s.villages.find(v)],"talent":first,"star":star,"on":false,
+			"levels":{first:mini(6,randi_range(4,5)+int(v.rank)/2) if star else randi_range(2,3),second:randi_range(1,2)}})
+	return out
+
+func picked(v:Dictionary) -> int:
+	return v.get("picks",[]).filter(func(p):return p.on).size()
+
+func pick(v:Dictionary,i:int) -> void:
+	var who:Dictionary=v.picks[i]
+	if who.on:
+		who.on=false
+		return
+	if who.star:   # one expert: choosing the other swaps them
+		for other in v.picks:
+			if other.star: other.on=false
+	if picked(v)<int(v.seats): who.on=true
+
+## Everyone you chose moves to your town.
+func welcome(v:Dictionary) -> void:
+	if picked(v)==0: return
+	var n:=0
+	for who in v.picks:
+		if not who.on: continue
+		var p=arrive(v,n,String(who.name))
+		p.talent=String(who.talent)
+		p.about="Moved here from %s."%v.name
+		p.line="%s sent me. Where do I start?"%v.name
+		for job in who.levels:
+			t.civic.xp[p.id+job]=16*maxi(0,int(who.levels[job])-(2 if p.talent==job else 1))
+		v.residents.append(p.id)
+		n+=1
+	v.erase("picks")
+	co.main.campaign.community.allocate()
+	print_news("%d people from %s moved in. Give them jobs in L → Hiring."%[n,v.name],true)
+	refresh()
+
+func partner_day(day):
+	for v in s.villages:
+		if v.owner!=0 or v.get("delivered",-1)==day: continue
+		v.delivered=day
+		if v.problems>0 and day>=v.next and v.trouble=="":
+			v.trouble=TROUBLES[int(v.problems)-1]
+			v.since=day
+			refresh()
+			print_news(v.name+" • "+v.trouble+". Their contract slot is closed. Help in M by Day "+str(day+3)+".",true)
+		if v.trouble!="":
+			if day>=v.since+3 and not v.get("returned",false):
+				for uid in v.residents:
+					var p=t.person(uid)
+					if p.is_empty(): continue
+					if p.hired: t.dismiss(uid)
+					if not p.has("away"): co.front.status("port",p,"returned")
+				co.main.campaign.community.allocate()
+				v.returned=true
+				print_news(v.name+" • Residents went home.",true)
+
+func resolve(v):
+	if v.trouble=="" or not spend(35,v.trouble): return
+	v.trouble=""
+	v.problems-=1
+	v.next=maxi(co.clock.day,int(v.delivered))+6
+	print_news(v.name+" is back on its feet. Their contract slot is open again.",true)
+	refresh()
+
+func field_tasks():
+	for k in s.villages.size():
+		var v=s.villages[k]
+		for q in v.get("tasks",[]):
+			if q.key not in ["mule","medicine","fiesta","jaguar"] and not BUILDS.has(q.key): continue
+			var key=str(k)+q.key
+			if v.owner!=-1 or q.done or q.get("found",false) or not co.near(place(k+3),100.):
+				if props.has(key):
+					props[key].queue_free()
+					props.erase(key)
+				for a in patrols.get(key,[]):
+					if is_instance_valid(a): co.main.director.despawn(a)
+				patrols.erase(key)
+				continue
+			if props.has(key): continue
+			var n=StaticBody3D.new()
+			add_child(n)
+			props[key]=n
+			var spot=job_site(k,q) if BUILDS.has(q.key) else place(k+3)+{"mule":Vector2(-29,0),"medicine":Vector2(23,17),"fiesta":Vector2(1,10),"jaguar":Vector2(26,0)}[q.key]
+			n.global_position=co.scene.point(spot)
+			co.scene.words(n,REQUESTS[q.key]+("   •   E" if BUILDS.has(q.key) else ""),2.7,42.)
+			if BUILDS.has(q.key): job_marker(n,q.key)
+			match q.key:
+				"mule": n.add_child(Art.horse())
+				"medicine":
+					Art._box(n,Vector3(1,.8,.8),"faf8de",Vector3.UP*.4)
+					for size in [Vector3(.5,.13,.85),Vector3(.14,.55,.85)]: Art._box(n,size,"c92720",Vector3.UP*.4)
+					patrols[key]=co.main.director.spawn_squad("assault",3,n.position,n.position,7.)
+				"fiesta","jaguar":
+					var col=CollisionShape3D.new()
+					col.shape=BoxShape3D.new()
+					col.shape.size=Vector3(1.5,1.6,.9)
+					col.position.y=1.
+					n.add_child(col)
+					n.set_meta("request",key)
+					if q.key=="fiesta":
+						for i in 5: Art._box(n,Vector3(1.45,.3,.2),"c53324" if i%2 else "ffedac",Vector3(0,.4+i*.3,0))
+					else:
+						Art._box(n,Vector3(1.6,.6,.6),"eda128",Vector3(0,.84,0))
+						Art._box(n,Vector3(.55,.59,.58),"e8aa23",Vector3(-.8,1.17,0))
+						for x in [-.56,.56]:
+							for z in [-.2,.2]: Art._box(n,Vector3(.23,.72,.22),"af661a",Vector3(x,.37,z))
+						for j in 16: Art._box(n,Vector3(.15,.12,.64),"352316",Vector3(randf_range(-.7,.7),randf_range(.66,1.1),0))
+						var walk=n.create_tween().set_loops()
+						walk.tween_property(n,"position:x",spot.x+3,2.)
+						walk.tween_property(n,"position:x",spot.x-3,2.)
+
+func shot(hit):
+	if not active or not hit.has("collider") or not is_instance_valid(hit.collider): return
+	var key=hit.collider.get_meta("request","")
+	if key=="": return
+	for q in s.villages[int(key.left(1))].tasks:
+		if not key.ends_with(q.key) or q.done or q.get("found",false): continue
+		if now()>q.get("until",-1):
+			q.hits=0
+			q.until=now()+15
+		q.hits+=1
+		if q.key=="jaguar" or q.hits>=3: found(q)
+		else: co.note("Fiesta • %d / 3"%q.hits)
+
+func found(q):
+	q.found=true
+	co.note("Return to the village flag to complete the request.")

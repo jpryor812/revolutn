@@ -10,6 +10,23 @@ static func make(host:Node3D,id:String,ghost:Material) -> Array:
 	var box:=func(w,h,d,x,y,z,color):return A._box(root,Vector3(w,h,d),color,Vector3(x,y,z))
 	var tube:=func(r,h,x,y,z,color):return A._tube(root,r,r,h,color,Vector3(x,y,z))
 	match id:
+		"stand","rum","canoe","arms":
+			var tint={"stand":"e2a620","rum":"b84332","canoe":"348b80","arms":"474565"}[id]
+			box.call(1.8,.9,1.3,0,.45,0,Timber)
+			box.call(2.,.12,1.5,0,.94,0,Cream)
+			for side in [-1,1]: box.call(.09,2.2,.09,side*.84,1.1,-.51,Timber)
+			for i in 8: box.call(.25,.19,1.9,i*.25-.875,2.24,0,tint if i%2 else Cream).rotation.x=.14
+			if id=="canoe":
+				box.call(1.65,.24,.42,0,1.13,0,Green)
+				for d in [-1,1]: box.call(.4,.19,.42,.77*d,1.25,0,Green).rotation.z=d*.54
+			elif id=="arms":
+				for z in [-.29,.29]:
+					box.call(1.46,.13,.15,0,1.14,z,"454437")
+					box.call(.48,.2,.18,-.45,1.1,z,"ffc42c")
+			else:
+				for i in 5:
+					tube.call(.11,.32,i*.3-.6,1.18,0,"f6c62c" if id=="stand" else "6a3118").rotation.z=1.33 if id=="stand" else 0.
+					if id=="rum": tube.call(.05,.14,i*.3-.6,1.4,0,"80421a")
 		"road":
 			for i in 4:
 				for j in 3: box.call(.49,.055,.65,-.75+i*.5,.028,-.66+j*.66,["bd9873","caa681","af916c"][(i+j)%3])

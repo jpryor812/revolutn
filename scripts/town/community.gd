@@ -61,6 +61,9 @@ func level_card() -> Dictionary:
 func badge_text() -> String:
 	var p=progress()
 	var bonus="   +%s"%str(recent).trim_suffix(".0") if Time.get_ticks_msec()<until else ""
+	if g.player.tired: bonus+="\n"+("Exhausted" if g.player.exhausted else "Tired")
+	var cd:String=g.main.day.countdown()
+	if cd!="": bonus+="\n"+cd
 	return "Lv %d   •   %s / %d XP%s"%[p.level,str(p.xp).trim_suffix(".0"),p.goal,bonus]
 
 func _process(_delta:float) -> void:
@@ -73,7 +76,7 @@ func _process(_delta:float) -> void:
 	var words=badge_text()
 	if words!=badge.text:
 		badge.text=words
-		badge.add_theme_color_override("font_color",Color("97ffa3") if "+" in words else Color("ffda65"))
+		badge.add_theme_color_override("font_color",Color("ff7469") if g.main.day.countdown()!="" and g.main.day.garrison_day()==g.main.day.clock.day else Color("97ffa3") if "+" in words else Color("ffda65"))
 
 func event(kind:String,_info:Dictionary) -> void:
 	if kind=="sold" and _info.get("went","")=="sold": gain(.5)
@@ -108,6 +111,13 @@ func scan() -> void:
 		var id:String=obj.def.base_id
 		if not structures.has(id): structures[id]=[]
 		structures[id].append(obj)
+	c.shops={}
+	c.owner_level=progress().level
+	for id in t.Shops.LIST:
+		if not structures.has(id): continue
+		var pt=structures[id][0].global_position
+		var local=Vector2(pt.x,pt.z)-VL.RL.CENTER
+		c.shops[id]=[local.x,local.y]
 	wire_up()
 	c.radios=count("radio_post")
 	c.amenities=count("park")*5+count("pitch")*10
@@ -211,7 +221,7 @@ func levels() -> Array:
 		["Water",water,n,"Well +6   •   Pump +6   •   Purifier +12"],
 		["Defense",defense,n,"Guards + their level   •   Guard tower +3   •   Turrets +5 / +10"],
 		["Happiness",happy(),n,"Church +8   •   Park +5   •   Soccer field +10"],
-		["Beds",2*VL.HUTS.size()+homes().size(),n,"2 per cottage"]]
+		["Beds",2*(VL.HUTS.size()-int(c.get("burned_huts",0)))+homes().size(),n,"2 per cottage"]]
 
 ## Banana peelers that got their crate this morning (each eats one crate a day for +2 food).
 func peelers_fed() -> int:
@@ -244,10 +254,12 @@ func allocate() -> void:
 	slots.sort_custom(func(a,b):return a.distance_to(VL.at(VL.LOT))<b.distance_to(VL.at(VL.LOT)))
 	var i:=0
 	for p in t.people:
-		if p.arrives>t.day: continue
-		if i<4: p.home=VL.HUTS[i]+Vector2(3.2,0)
-		elif i-4<slots.size():
-			var at:Vector3=slots[i-4]
+		if p.arrives>t.day or p.has("away"): continue
+		var lost=int(c.get("burned_huts",0))
+		var beds=2*(VL.HUTS.size()-lost)
+		if i<beds: p.home=VL.HUTS[lost+i/2]+Vector2(3.2,0)
+		elif i-beds<slots.size():
+			var at:Vector3=slots[i-beds]
 			p.home=Vector2(at.x,at.z)-VL.RL.CENTER
 		else: p.home=VL.PLAZA
 		i+=1
@@ -265,7 +277,7 @@ func check_needs() -> void:
 	var reason:=", ".join(shortages())
 	residents.reverse()
 	for p in residents:
-		if p.state in ["driving","bonked"] or not p.carrying.is_empty(): continue
+		if p.state in ["driving","bonked"] or not p.carrying.is_empty() or p.get("special",false): continue
 		t.dismiss(p.id)
 		p.arrives=999999
 		p.task={}
@@ -352,10 +364,9 @@ func _physics_process(dt:float) -> void:
 			for p in staff(): t.practice(p)
 			g.main.story.say(arrival()+" arrived! L → Recruiting to choose a permanent home.",8.)
 	if cooldown<=0 and g.world.raid.active:
-		for id in ["auto_peel","hand_peel"]:
+		for id in ["auto_peel"]:   # the hand-fired one is peel_turrets.gd
 			for node in structures.get(id,[]):
 				if id=="auto_peel" and not live.has(node): continue   # no power, no shots
-				if id=="hand_peel" and (g.player.global_position.distance_to(node.global_position)>4 or not Input.is_physical_key_pressed(KEY_T)): continue
 				for s in g.world.raid.soldiers:
 					if not is_instance_valid(s.who) or not s.who.is_alive() or node.global_position.distance_to(s.who.global_position)>17: continue
 					if int(c.get("turret_stock",0))<=0:

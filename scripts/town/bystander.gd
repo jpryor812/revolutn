@@ -21,12 +21,13 @@ func setup(title: String, art: String, tint: String, at: Vector3, yaw: float, wh
 	visual = Node3D.new()
 	visual.rotation.y = yaw
 	add_child(visual)
-	var body := Art.person(art, tint)
+	var body:Skeleton3D=preload("res://assets/models/characters/cast/officer.scn").instantiate() if art=="envoy" else Art.person(art,tint)
 	body.scale = Vector3.ONE * size
 	visual.add_child(body)
 	rig = Rig.new()
 	visual.add_child(rig)
-	rig.setup(body)
+	rig.setup(body,art=="envoy")
+	if art=="envoy": rig.set_gun("")
 	label = Label3D.new()
 	label.text = title
 	label.font_size = 34
@@ -38,7 +39,10 @@ func setup(title: String, art: String, tint: String, at: Vector3, yaw: float, wh
 	label.visibility_range_end = 30.0
 	add_child(label)
 
+var previous=Vector3.INF
 func _physics_process(dt: float) -> void:
+	var velocity=(position-previous)/dt if previous.is_finite() else Vector3.ZERO
+	previous=position
 	if not is_instance_valid(watch):
 		return
 	var to := watch.global_position - global_position
@@ -47,7 +51,8 @@ func _physics_process(dt: float) -> void:
 	if d > 60.0:
 		return
 	var yaw := atan2(to.x, to.z) if d < 9.0 and not seated else rest_yaw
+	if velocity.length_squared()>.1: yaw=atan2(velocity.x,velocity.z)
 	visual.rotation.y = lerp_angle(visual.rotation.y, yaw, 1.0 - exp(-3.0 * dt))
 	var ahead := Vector3(sin(visual.rotation.y), 0.05, cos(visual.rotation.y))
 	var look: Vector3 = watch.head_point() if d < 9.0 and watch.has_method("head_point") else global_position + ahead * 20.0 + Vector3.UP * 1.4
-	rig.update({"velocity": Vector3.ZERO, "aim_point": look}, dt)
+	rig.update({"velocity": velocity, "aim_point": look}, dt)

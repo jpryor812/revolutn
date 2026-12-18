@@ -34,7 +34,7 @@ func hub() -> Dictionary:
 		{"row":"Capital","note":"%d hired   •   %d happy   •   %d crates   •   $%d wages"%[h.hired().size(),h.happiness(),h.count("store"),h.wages_due()],"buttons":[button("View",focus.bind(false)),button("Crew",co.main.story.open_crew)]}]
 	if co.competition.active:
 		var wire:Node=co.competition
-		items.insert(0,{"row":"The Banana Republic","note":"%d active auctions   •   %s"%[wire.s.heroes.filter(wire.open).size(),wire.s.news[0]],"buttons":[button("Heroes   K",wire.ui.show.bind("Heroes")),button("Map   M",wire.ui.show.bind("Map"))]})
+		items.insert(0,{"row":"The Banana Republic","note":"%d specialists choosing   •   %s"%[wire.s.heroes.filter(wire.open).size(),wire.s.news[0]],"buttons":[button("Specialists   K",wire.ui.show.bind("Specialists")),button("Map   M",wire.ui.show.bind("Map"))]})
 	if not s.invited:
 		items.append({"say":"Restore the grove, house Nico and Nena and open Chapter 2 in L. Staff your business and visit Remedios."})
 	elif not s.discovered:

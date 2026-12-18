@@ -62,7 +62,7 @@ func start() -> void:
 			panel.scroll.scroll_vertical = 520
 			await shot("tab_settlement_lower")
 	panel.hide()
-	for page in ["Heroes", "Map"]:
+	for page in ["Specialists", "Map"]:
 		league.ui.show(page)
 		await shot("k_" + page.to_lower())
 		main.story.card.close()
@@ -70,9 +70,9 @@ func start() -> void:
 		league.ui.show("Offer", 0)
 		await shot("k_offer")
 		league.s.heroes[0].bids[0] = 8
-		league.ui.hero_tab = "Selling Points"
+		league.ui.tab = "Pitch"
 		main.story.card.refresh()
-		await shot("k_selling_points")
+		await shot("k_pitch")
 		main.story.card.close()
 	# The morning list after a night's sleep.
 	main.management.leave(true)

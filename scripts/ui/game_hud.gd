@@ -322,7 +322,7 @@ func set_build_mode(on: bool, pieces: Array, selected: int) -> void:
 		set_selected(selected)
 		hint_label.text = "← → piece   ·   ↑ ↓ / Wheel row   ·   M material   ·   Click build   ·   Q/E rotate   ·   R dismantle   ·   H shelter   ·   B done"
 	else:
-		hint_label.text = "Tab manage   ·   E use   ·   K heroes   ·   M map   ·   Y home   ·   G donkey   ·   L journal   ·   H eat   ·   Z sleep   ·   B build   ·   P inventory   ·   T wait   ·   Esc menu"
+		hint_label.text = "Tab manage   ·   E use   ·   K specialists   ·   M map   ·   Y home   ·   G donkey   ·   L journal   ·   H eat   ·   Z sleep   ·   B build   ·   P inventory   ·   T wait   ·   Esc menu"
 
 func set_selected(index: int) -> void:
 	for i in slots.size():

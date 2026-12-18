@@ -150,7 +150,11 @@ func options(at: Vector2) -> Array:
 		if at.distance_to(spot) <= reach:
 			out.append({"key": key, "text": text, "at": spot, "reach": reach, "hold": hold, "do": action, "later": later})
 	var y := player.global_position.y
+	var turrets: Node = main.campaign.turrets
+	if turrets.gun:
+		return [{"key": "turret_leave", "text": turrets.prompt(), "at": at, "reach": 1.0, "hold": 0.0, "do": turrets.leave}]
 	if world.carried > 0:
+		turrets.interactions(add)
 		if town.plot_owned and VL.FIELD.grow(2).has_point(at) and town.plants().size()+town.suckers < town.capacity():
 			for q in town.plots:
 				if town.available(q.i) and at.distance_to(q.pos) < 1.9:

@@ -13,9 +13,14 @@ const Bananas = preload("res://scripts/fx/banana_fx.gd")
 const Fx = preload("res://scripts/fx/fx.gd")
 const Sfx = preload("res://scripts/fx/sfx.gd")
 
+const CoverSpot = preload("res://scripts/combat/cover_spot.gd")
 const HEIGHT := 1.82
+const LOW := 1.04
 const SIGHT := 52.0
-const GUN := "38_revolver"
+## How a citizen does with each gun: harm and wait against the revolver's, how far they throw
+## straight, and how far they'll try. The Repeater is slow, but every banana counts double.
+const GUNS := {"38_revolver": {"harm": 1.0, "wait": 1.0, "straight": 25.0, "sight": SIGHT},
+	"hunting_rifle": {"harm": 2.1, "wait": 1.8, "straight": 45.0, "sight": 68.0}}
 var work_gesture := ""
 
 var town: RefCounted
@@ -46,6 +51,12 @@ var _y := 0.0
 var _ground_in := 0
 var _skip := 0
 var _clock := 0.0
+var _spot: CoverSpot              # the wall, boulder or barricade a guard is fighting from
+var _spot_in := 0.0               # seconds until they look for another
+var _unseen := 0.0
+var _bursts := 0
+var _old_spot := Vector3.INF
+var _body: CollisionShape3D
 var _knock: Node3D
 var _flinch := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -68,6 +79,7 @@ func _ready() -> void:
 	c.shape = shape
 	c.position.y = HEIGHT * 0.5
 	add_child(c)
+	_body = c
 	visual = Node3D.new()
 	add_child(visual)
 	var actor := Art.person(person.art, person.tint)
@@ -143,6 +155,7 @@ func _on_out(info: Dictionary) -> void:
 func _fall(push: Vector3) -> void:
 	remove_from_group("humans")
 	_target = null
+	_drop_spot()
 	crouching = false
 	_knock = Knockout.start(self, rig, push, velocity, 1000.0, 0.3 if _rng.randf() < 0.5 else -0.3)
 	_knock.up.connect(_on_up)
@@ -177,7 +190,9 @@ func _physics_process(dt: float) -> void:
 	else:
 		_hold("")
 		_target = null
+		_drop_spot()
 		crouching = person.state == "hiding" and not person.moving and town.alarm
+	_stance()
 	# Far away, fewer poses a second do.
 	var cam := get_viewport().get_camera_3d()
 	var far: float = cam.global_position.distance_to(global_position) if cam else 0.0
@@ -283,8 +298,107 @@ func carry_spot(i: int) -> Transform3D:
 
 # ---------------------------------------------------------------- guards
 
+## Bullets that clear the wall clear a crouching guard too.
+func _stance() -> void:
+	var h := LOW if crouching else HEIGHT
+	if _body.shape.height == h: return
+	_body.shape.height = h
+	_body.position.y = h * 0.5
+
+func _local(at: Vector3) -> Vector2:
+	return Vector2(at.x, at.z) - VL.RL.CENTER
+
+func _drop_spot() -> void:
+	if _spot == null: return
+	_old_spot = _spot.anchor
+	_spot = null
+	_spot_in = _rng.randf_range(0.5, 1.0)
+	if person.has("shelter") and not person.has("turret"):
+		person.erase("shelter")
+		person.task = {}
+
+## Something solid nearby that stops a soldier's aim and can be thrown over or round. Looks outward
+## from where they stand and from a ring of points about them, since the posts are out in the open.
+const COVER_RUN := 14.0
+func _find_spot() -> void:
+	_spot_in = _rng.randf_range(0.8, 1.3)
+	var foe := _target.global_position
+	var to := foe - global_position
+	to.y = 0.0
+	var apart := to.length()
+	if apart < 8.0: return
+	to = to.normalized()
+	var space := get_world_3d().direct_space_state
+	var eyes: Vector3 = _target.head_point()
+	var chest := global_position + Vector3.UP * 0.88
+	var looks := []
+	for angle in [0.0, 0.31, -0.31, 0.64, -0.64, 1.0, -1.0, 1.35, -1.35]:
+		looks.append([chest, to.rotated(Vector3.UP, angle) * 9.0])
+	for far in [5.0, 10.0]:
+		for i in 8:
+			looks.append([chest + to.rotated(Vector3.UP, TAU * (i + 0.5) / 8.0) * far, to * 6.0])
+	var mates: Array = town.with_job("guard").filter(func(p): return p != person and p.has("shelter"))
+	var found := []
+	for look in looks:
+		var hit := CoverSpot.ray(space, look[0], look[0] + look[1])
+		if hit.is_empty() or hit.normal.dot(to) > -0.45: continue
+		var spot := CoverSpot.new()
+		if not spot.configure(space, hit, global_position.y) or spot.blocked: continue
+		var run := spot.distance_to(global_position, false)
+		if run > COVER_RUN or spot.anchor.distance_to(_old_spot) < 1.5 or spot.peek.distance_to(foe) < 6.0: continue
+		if mates.any(func(p): return p.shelter.distance_to(_local(spot.anchor)) < 1.4): continue
+		if CoverSpot.ray(space, spot.anchor + Vector3.UP * 0.94, eyes).get("collider") != spot.wall: continue
+		if not CoverSpot.ray(space, spot.peek + Vector3.UP * 1.5, _target.aim_point()).is_empty(): continue
+		# Close by is best, and nobody runs at the enemy to get behind something.
+		found.append([run + spot.distance_to(spot.peek, false) + maxf(0.0, apart - spot.anchor.distance_to(foe)), spot])
+	found.sort_custom(func(a, b): return a[0] < b[0])
+	for pair in found.slice(0, 3):
+		var at := _local(pair[1].anchor)
+		if town.paths.is_valid() and pair[0] > 2.0:   # a way round that isn't a long detour
+			var way: PackedVector2Array = town.paths.call(person.pos, at)
+			var length := 0.0
+			var from: Vector2 = person.pos
+			for p in way:
+				length += from.distance_to(p)
+				from = p
+			if from.distance_to(at) > 1.8 or length > COVER_RUN * 1.5: continue
+		_spot = pair[1]
+		_bursts = 0
+		_unseen = 0.0
+		person.shelter = at
+		person.task = {}
+		return
+
+## Fighting from cover: crouched behind it between bursts, up (or a step round the end) to throw.
+## Returns true when they're up and may throw.
+func _use_spot(dt: float) -> bool:
+	if not _spot.intact(get_world_3d().direct_space_state):
+		_drop_spot()
+		return false
+	_unseen = 0.0 if _target else _unseen + dt
+	var close := _target != null and _target.global_position.distance_to(global_position) < 5.0
+	var flanked := false
+	if crouching and _target and _spot.distance_to(global_position, false) < 0.4:
+		flanked = CoverSpot.ray(get_world_3d().direct_space_state, global_position + Vector3.UP * 0.9, _target.head_point()).is_empty()
+	if _unseen > 4.0 or close or flanked or _bursts >= 5:   # nothing to see, rushed, or here too long
+		_drop_spot()
+		return false
+	if person.moving:
+		crouching = false
+		return false
+	var up: bool = _target != null and _duck_for <= 0.0 and pocket > 0
+	var want := _local(_spot.peek if up else _spot.anchor)
+	if person.pos.distance_to(want) > 3.2: return false   # still walking over
+	person.shelter = want
+	person.pos = person.pos.move_toward(want, 3.0 * dt)
+	var there: bool = person.pos.distance_to(want) < 0.15
+	crouching = not up and there
+	return up and there
+
 func _guard(dt: float) -> void:
-	_hold(GUN)
+	var gun: String = town.gun_of(person)
+	if gun == "" and world.raid.active and world.raid.opening: gun = "38_revolver"   # lent for the first defense
+	_hold(gun)
 	_cool -= dt
 	_think -= dt
 	_duck_for -= dt
@@ -293,23 +407,46 @@ func _guard(dt: float) -> void:
 		_target = _find()
 	if _target == null or not is_instance_valid(_target) or not _target.is_alive():
 		_target = null
-		crouching = false
+	var alarm: bool = town.alarm
+	if person.has("turret"):
+		_drop_spot()
+		if world.main.campaign.turrets.guard_works(self, _target, dt):
+			crouching = false
+			if _target:
+				_aim = _target.aim_point()
+				_look = Vector2(_aim.x - global_position.x, _aim.z - global_position.z).normalized()
+			return
+	elif gun == "":   # nothing to throw with: head down where the enemy can see them
+		_drop_spot()
+		crouching = alarm and _target != null and not person.moving
 		return
-	crouching = _duck_for > 0.0
+	elif alarm and not town.towers.has(person.post) and not (world.raid.opening and world.raid.active):
+		_spot_in -= dt
+		if _spot == null and _target and _spot_in <= 0.0: _find_spot()
+	elif _spot: _drop_spot()
+	var up := true
+	if _spot:
+		up = _use_spot(dt)
+	elif _target: crouching = _duck_for > 0.0
+	if _target == null:
+		if _spot == null: crouching = false
+		return
 	_aim = _target.aim_point()
 	var to := _aim - global_position
 	_look = Vector2(to.x, to.z).normalized()
-	if crouching or _cool > 0.0 or person.moving:
+	if pocket <= 0 and _spot and _cool <= 0.0: _reload()   # fills up behind the wall
+	if not up or crouching or _cool > 0.0 or person.moving:
 		return
 	if pocket <= 0 and not _reload():
 		crouching = true
 		return
 	throw_at(_target)
 	town.practice(person)
-	_cool = float(town.data().raid.guard_gap) * town.guard_interval_factor(person) * _rng.randf_range(0.8, 1.25)
+	_cool = float(town.data().raid.guard_gap) * _fit().wait * town.guard_interval_factor(person) * _rng.randf_range(0.8, 1.25)
 	_burst += 1
 	if _burst >= 3:
 		_burst = 0
+		_bursts += 1
 		_duck_for = _rng.randf_range(0.9, 1.7)
 
 ## Twelve of their own a day, then a crate from the storehouse between them.
@@ -343,17 +480,21 @@ func fresh_morning() -> void:
 	pocket = int(town.data().raid.guard_pocket)
 	_heal()
 
+func _fit() -> Dictionary:
+	return GUNS.get(_gun, GUNS["38_revolver"])
+
 func _find() -> Node3D:
 	var best: Node3D = null
-	var best_d := SIGHT
+	var best_d: float = _fit().sight
 	var space := get_world_3d().direct_space_state
+	var eye := (_spot.peek if _spot and not person.moving else global_position) + Vector3.UP * 1.55   # they look round it
 	for a in get_tree().get_nodes_in_group("aliens"):
 		if not a.is_alive():
 			continue
 		var d := global_position.distance_to(a.global_position)
 		if d >= best_d:
 			continue
-		var q := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 1.55, a.aim_point(), 1)
+		var q := PhysicsRayQueryParameters3D.create(eye, a.aim_point(), 1)
 		if space.intersect_ray(q).is_empty():
 			best = a
 			best_d = d
@@ -361,9 +502,10 @@ func _find() -> Node3D:
 
 func hit_chance(d: float) -> float:
 	# A guard's level is how many of ten throws land: level 2 hits about one in five.
-	# Long throws (past 25 m) lose some of that.
+	# Long throws (past 25 m with a revolver, 45 m with a Repeater) lose some of that.
+	var straight: float = _fit().straight
 	var base: float = town.guard_accuracy(person)
-	return base * (1.0 if d <= 25.0 else clampf(1.0 - (d - 25.0) / 40.0, .4, 1.0))
+	return base * (1.0 if d <= straight else clampf(1.0 - (d - straight) / 40.0, .4, 1.0))
 
 func throw_at(who: Node3D) -> void:
 	pocket -= 1
@@ -388,4 +530,4 @@ func throw_at(who: Node3D) -> void:
 	Bananas.shot(self, muzzle, end, func(): if not hit.is_empty(): Bananas.splat(world, end, mark, person_hit))
 	if person_hit:
 		hits += 1
-		hit.collider.take_damage(float(town.data().raid.guard_damage), hit.position, hit.normal, {"source": self, "kind": "bullet", "head": false})
+		hit.collider.take_damage(float(town.data().raid.guard_damage) * _fit().harm, hit.position, hit.normal, {"source": self, "kind": "bullet", "head": false})

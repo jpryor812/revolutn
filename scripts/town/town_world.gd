@@ -106,6 +106,7 @@ func setup(the_main: Node) -> void:
 	captain.setup("Captain Hale", "villager_d", "2d4a73", _on_ground(CAPTAIN), PI * 0.5, player, 1.0)
 	town.plot_changed.connect(func(_i): _plants_dirty = true)
 	town.happened.connect(_on_happened)
+	town.trade.changed.connect(_moor)
 	player.collision_mask |= CART_LAYER
 	sync()
 	# The colliders of everything above are in the physics world one frame from now.
@@ -133,6 +134,7 @@ func sync() -> void:
 			v._place(true)
 	_move_cart(0.0)
 	_draw_crates()
+	_moor()
 
 func _on_ground(local: Vector2) -> Vector3:
 	var at := VL.at(local)
@@ -458,6 +460,29 @@ func _build_dock() -> void:
 		ship.position = VL.at(VL.SHIP) + Vector3.UP * (0.4 - RL.HILL)
 	else:
 		ship = get_tree().get_first_node_in_group("steamship")
+
+## Boats you've bought lie at anchor out beyond the first, each a little further along.
+const ANCHORAGE := [Vector2(-7, 17), Vector2(9, 32), Vector2(-12, 47)]
+var _fleet: Array = []
+func _moor() -> void:
+	if ship == null or not is_instance_valid(ship): return
+	var want: int = town.trade.boats() - 1
+	while _fleet.size() > want: _fleet.pop_back().queue_free()
+	while _fleet.size() < want:
+		var i := _fleet.size()
+		var other: Node3D
+		if ship is MeshInstance3D:   # the same hull, sharing its mesh and paint
+			other = MeshInstance3D.new()
+			other.mesh = ship.mesh
+			other.material_override = ship.material_override
+			for k in ship.get_surface_override_material_count(): other.set_surface_override_material(k, ship.get_surface_override_material(k))
+		else: other = Art.ship()
+		other.name = "Boat%d" % (i + 2)
+		add_child(other)
+		other.global_transform = ship.global_transform
+		other.global_position += Vector3(ANCHORAGE[i].x, 0, ANCHORAGE[i].y)
+		other.rotate_y([0.08, -0.06, 0.05][i])
+		_fleet.append(other)
 
 ## Where you step off (world).
 func pier_end() -> Vector3:

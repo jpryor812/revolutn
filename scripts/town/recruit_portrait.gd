@@ -15,6 +15,7 @@ func shape(points:Array,color:String) -> void:
 	draw_colored_polygon(vertices,Color(color))
 
 func _draw() -> void:
+	if size.x>0.: draw_set_transform(Vector2.ZERO,0.,Vector2.ONE*size.x/144.)
 	var seed_id:=absi(hash(person.name))
 	var female:bool=person.name.split(" ")[0] in ["Inés","Flora","Alba","Marina","Ana","Rosa","Clara","Yara","Elena","Pilar","Dora","Nina","Eva","Vera","Marta"]
 	var skin:String=["df9155","bc6b42","efb477","a1593e","d57b49"][seed_id%5]

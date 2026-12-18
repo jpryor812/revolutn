@@ -1,0 +1,72 @@
+extends SceneTree
+const VL=preload("res://scripts/world/village_layout.gd")
+var fails=0
+func check(ok,title):
+	print("PASS " if ok else "FAIL ",title)
+	if not ok: fails+=1
+func _initialize(): run.call_deferred()
+func run():
+	var m=load("res://scenes/main.tscn").instantiate()
+	m.save_path="/tmp/rhythm_%d.json"%OS.get_process_id()
+	root.add_child(m)
+	current_scene=m
+	for i in 10: await physics_frame
+	m._enter_settlement()
+	var c=m.day.clock
+	var t=m.town_world.town
+	t.buy_plot()
+	var g=m.company.competition
+	m.expedition.reset()
+	m.company.s.invited=true
+	g.launch()
+	t.money=1500
+	var xp=t.civic.get("xp_total",0)
+	for k in 4:
+		var v=g.s.villages[k]
+		if k==1: g.find_village(v,2)
+		g.find_village(v,0)
+		g.find_village(v,0)
+		g.ui.index=k
+		g.ui.council([],v)
+		check(v.tasks.size()==2 and not g.buy_village(v),"Two requests required")
+	check(t.civic.xp_total-xp==50,"10 + 5 + 15 + 20 XP")
+	var v=g.s.villages[2]
+	var money=t.money
+	for q in v.tasks: g.finish_task(v,q,true)
+	check(t.money==money-100 and g.buy_village(v),"Skip both and commit")
+	g._village_fights()
+	check(g.defending(2).is_empty(),"Time to prepare")
+	c.minute+=60
+	g._village_fights()
+	check(g.defending(2).size()==3,"Defense launches")
+	for a in g.defending(2): a.take_damage(9999)
+	g._village_fights()
+	check(v.owner==0 and v.residents.size()==3 and t.civic.partners==1,"Partner joins")
+	g.partner_day(2)
+	g.partner_day(4)
+	check(t.count("store")==18,"8 then 10 crates")
+	g.partner_day(7)
+	g.partner_day(10)
+	check(t.count("store")==18 and t.person(v.residents[0]).has("away"),"Trouble and departure")
+	g.resolve(v)
+	g.partner_day(11)
+	check(t.count("store")==36,"Delivery restored")
+	var ex=m.expedition
+	raid_check(m)
+	check(t.civic.get("burned_huts",0)==1 and t.plants().any(func(q):return q.has("burnt")),"Housing and tree loss")
+	check(m.company.front.state.held.size()==2,"Captured")
+	var i=m.company.front.state.held.values()[0].camp
+	for j in ex.camps[i].left: ex.down(null,i)
+	check(ex.camps[i].clear and m.company.front.state.held.values()[0].escort,"Clear camp and escort")
+	ex.reset()
+	check(not ex.bases.has(i),"No camp respawn")
+	await process_frame
+	quit(fails)
+
+func raid_check(m):
+	var raid=m.town_world.raid
+	raid.begin({"port":25},false,false,{},"garrison")
+	var front=m.company.front
+	m.survivor.global_position=VL.at(VL.DOCK)
+	front.check_flag("port",true,100.)
+	check(raid.retreating and not front.lost,"Flag falls without ending campaign")

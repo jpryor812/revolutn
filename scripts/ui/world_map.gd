@@ -1,7 +1,7 @@
 extends Control
 ## The world map (M), after the notebook sketch: four company settlements in the corners
 ## (yours top-left), sixteen villages joined by jungle paths, the General's palace in the middle
-## with a diamond of four villages around it, and heroes' tiny outposts off the paths. Clouds cover
+## with a diamond of four villages around it, and specialists' tiny outposts off the paths. Clouds cover
 ## everything you haven't explored. Places that exist in the 3D world (your capital, San Plátano,
 ## the two council villages and the three outposts on the north road) uncover as you find them;
 ## the rest of the republic stays under cloud for now.
@@ -10,14 +10,15 @@ var game: Node             ## competition.gd
 var on_village: Callable   ## (k) open a council village's page
 var on_north: Callable     ## open San Plátano
 var _hover := -1
+var _jungle := false       ## showing the real jungle at full size instead of the republic
 
 const OWNER_INK := [Color("1f5b3d"), Color("a5402d"), Color("2f5d8f"), Color("7d4596")]
 const CORNERS := [Vector2(0.07, 0.11), Vector2(0.93, 0.11), Vector2(0.07, 0.89), Vector2(0.93, 0.89)]
 const PALACE := Vector2(0.5, 0.5)
 ## Villages: [position, name, what it is in the game]. "north" = San Plátano, "v0"/"v1" = council villages.
 const VILLAGES := [
-	[Vector2(0.28, 0.10), "San Plátano", "north"], [Vector2(0.50, 0.17), "Piedra Alta", ""], [Vector2(0.72, 0.10), "Agua Clara", ""],
-	[Vector2(0.09, 0.33), "Santa Esperanza", "v0"], [Vector2(0.17, 0.50), "Las Brisas", "v1"], [Vector2(0.09, 0.67), "Tres Palmas", ""],
+	[Vector2(0.28, 0.10), "San Plátano", "v2"], [Vector2(0.50, 0.17), "Piedra Alta", ""], [Vector2(0.72, 0.10), "Agua Clara", ""],
+	[Vector2(0.09, 0.33), "Santa Esperanza", "v0"], [Vector2(0.17, 0.50), "Las Brisas", "v1"], [Vector2(0.09, 0.67), "Tres Palmas", "v3"],
 	[Vector2(0.91, 0.33), "La Ceiba", ""], [Vector2(0.83, 0.50), "Monte Verde", ""], [Vector2(0.91, 0.67), "El Mango", ""],
 	[Vector2(0.28, 0.90), "Los Cocos", ""], [Vector2(0.50, 0.83), "Río Dulce", ""], [Vector2(0.72, 0.90), "Valle de Oro", ""],
 	[Vector2(0.50, 0.33), "San Racimo", ""], [Vector2(0.35, 0.50), "Las Hojas", ""], [Vector2(0.65, 0.50), "Puerto Sol", ""],
@@ -27,13 +28,15 @@ const PATHS := [["c0", 0], [0, 1], [1, 2], [2, "c1"], ["c0", 3], [3, 4], [4, 5],
 	["c1", 6], [6, 7], [7, 8], [8, "c3"], ["c2", 9], [9, 10], [10, 11], [11, "c3"],
 	[1, 12], [4, 13], [7, 14], [10, 15], [12, 13], [13, 15], [15, 14], [14, 12],
 	[12, "p"], [13, "p"], [14, "p"], [15, "p"]]
-## Hero outposts: one house and a well off the paths. The first three are the north-road posts.
+## Specialist outposts: one house and a well off the paths. The first three are the north-road posts.
 const OUTPOSTS := [Vector2(0.20, 0.21), Vector2(0.27, 0.36), Vector2(0.39, 0.25),
 	Vector2(0.63, 0.27), Vector2(0.75, 0.39), Vector2(0.26, 0.74), Vector2(0.77, 0.77), Vector2(0.60, 0.74)]
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	custom_minimum_size = Vector2(760, 440)
+	clip_contents = true
+	_jungle = game != null and not game.co.main.expedition.rings().is_empty()   # something to look for
 
 func _p(v: Vector2) -> Vector2:
 	return Vector2(14, 10) + v * (size - Vector2(28, 20))
@@ -46,17 +49,19 @@ func _end(key) -> Vector2:
 
 ## Is village `k` uncovered on the map?
 func known(k: int) -> bool:
+	if not game.active: return false
 	match String(VILLAGES[k][2]):
 		"north": return game.co.s.get("discovered", false) or game.co.s.signed
-		"v0", "v1":
+		"v0", "v1", "v2", "v3":
 			var v: Dictionary = game.s.villages[int(String(VILLAGES[k][2]).substr(1))]
 			return v.seen[0] or v.owner >= 0
 	return false
 
 func owner(k: int) -> int:
+	if not game.active: return -1
 	match String(VILLAGES[k][2]):
 		"north": return 0 if game.co.s.signed and not game.co.front.occupied else -1
-		"v0", "v1": return int(game.s.villages[int(String(VILLAGES[k][2]).substr(1))].owner)
+		"v0", "v1", "v2", "v3": return int(game.s.villages[int(String(VILLAGES[k][2]).substr(1))].owner)
 	return -1
 
 func _post_known(k: int) -> bool:
@@ -79,9 +84,68 @@ func _status(k: int) -> String:
 	if v.owner == 0: return "Your co-operative village"
 	if v.owner > 0: return "Won by " + game.firm(int(v.owner))
 	if v.owner == -2: return "Independent"
-	return "Council vote " + game.ui.when(float(v.found) + 5 * game.DAY) + ". Click to bid"
+	return "Click for requests and defense"
+
+func _corner() -> Rect2:
+	return Rect2(size.x - 190, 10, 180, 30) if _jungle else Rect2(size.x - 167, 8, 158, 197)
+
+## The jungle around you as it really lies, north up, with the yellow search circles.
+func _draw_jungle() -> void:
+	var font: Font = Paper.plate()
+	var main = game.co.main
+	var ex = main.expedition
+	var here: Vector2 = game.co.here
+	var home := Vector2(0, 12)
+	var rings: Array = ex.rings()
+	var box := Rect2(home, Vector2.ZERO).expand(here)
+	for ring in rings: box = box.merge(Rect2(ring.at - Vector2.ONE * ring.r, Vector2.ONE * ring.r * 2.0))
+	box = box.grow(45.0)
+	var zoom := clampf(minf(size.x / box.size.x, size.y / box.size.y), 0.3, 1.6)
+	var mid := box.get_center()
+	var to := func(p: Vector2) -> Vector2: return size * 0.5 + (p - mid) * zoom
+	draw_rect(Rect2(Vector2.ZERO, size), Color("5c9a48"))
+	for p in main.hud.minimap._painted:
+		draw_texture_rect(p[0], Rect2(to.call(p[1].position), p[1].size * zoom), false)
+	for ring in rings:
+		var c: Vector2 = to.call(ring.at)
+		draw_circle(c, ring.r * zoom, Color(1, .84, .1, .34))
+		draw_arc(c, ring.r * zoom, 0, TAU, 96, Color("ffd21f"), 5.0, true)
+		_tag(font, c, "SEARCH HERE   •   " + String(ring.for))
+	draw_rect(Rect2(to.call(home) - Vector2(9, 9), Vector2(18, 18)), OWNER_INK[0])
+	_tag(font, to.call(home) + Vector2(0, 24), "HOME")
+	for k in game.s.villages.size():
+		var v: Dictionary = game.s.villages[k]
+		if not v.seen[0]: continue
+		var c: Vector2 = to.call(game.place(k + 3))
+		draw_circle(c, 7.0, Color("f4ecd2"))
+		draw_arc(c, 7.0, 0, TAU, 24, Paper.INK, 1.5, true)
+		_tag(font, c + Vector2(0, 20), String(v.name))
+	for i in ex.camps.size():
+		if ex.camps[i].clear or not ex.camps[i].seen: continue
+		draw_circle(to.call(ex.at(ex.camps[i])), 6.0, Color("e86448"))
+	var me: Vector2 = to.call(here)
+	draw_circle(me, 8.0, Color(0, 0, 0, .7))
+	draw_circle(me, 6.0, Color.WHITE)
+	_tag(font, me + Vector2(0, -14), "YOU")
+	draw_string(font, Vector2(14, 26), "N ↑", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color.WHITE)
+	draw_rect(_corner(), Color("173e38"))
+	draw_string(font, _corner().position + Vector2(0, 20), "Map of the republic", HORIZONTAL_ALIGNMENT_CENTER, _corner().size.x, 13, Color.WHITE)
+	draw_rect(Rect2(Vector2.ZERO, size), Paper.NAVY, false, 2.0)
+
+func _tag(font: Font, at: Vector2, words: String) -> void:
+	var w := font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	draw_string_outline(font, at - Vector2(w * .5, -4), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 6, Color(0, 0, 0, .75))
+	draw_string(font, at - Vector2(w * .5, -4), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.WHITE)
 
 func _gui_input(e: InputEvent) -> void:
+	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and _corner().has_point(e.position):
+		_jungle = not _jungle
+		_hover = -1
+		tooltip_text = ""
+		queue_redraw()
+		accept_event()
+		return
+	if _jungle: return
 	if e is InputEventMouseMotion:
 		var h := -1
 		for k in VILLAGES.size():
@@ -95,7 +159,7 @@ func _gui_input(e: InputEvent) -> void:
 					tip = "Settlement %d   •   %s%s" % [c + 1, game.firm(c), "  (you)" if c == 0 else "\nA rival company's base"]
 			for k in OUTPOSTS.size():
 				if _p(OUTPOSTS[k]).distance_to(e.position) < 12.0:
-					tip = ("Hero outpost   •   " + game.POSTS[k] + "\nA house and a well off the path. Heroes wait here.") if _post_known(k) else "Unexplored. A hero might be hiding out here."
+					tip = ("Specialist outpost   •   " + game.POSTS[k] + "\nA house and a well off the path. Specialists wait here.") if _post_known(k) else "Unexplored. A specialist might be hiding out here."
 		tooltip_text = tip
 		if h != _hover:
 			_hover = h
@@ -111,6 +175,9 @@ func _hut(c: Vector2, col: Color) -> void:
 	draw_circle(c + Vector2(10, -2), 3.0, Color("6a8fa0"))   # the well
 
 func _draw() -> void:
+	if _jungle:
+		_draw_jungle()
+		return
 	var font: Font = Paper.plate()
 	draw_rect(Rect2(Vector2.ZERO, size), Color("e6d8b0"))
 	var r := RandomNumberGenerator.new()
@@ -161,7 +228,7 @@ func _draw() -> void:
 		draw_string(font, c + Vector2(14, 4), String(VILLAGES[k][1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, OWNER_INK[o] if o >= 0 else Paper.INK)
 		if k == _hover: draw_arc(c, 15.0, 0, TAU, 24, Color("e0a420"), 2.5, true)
 	for k in 3:
-		if _post_known(k): draw_string(font, _p(OUTPOSTS[k]) + Vector2(-20, 14), "HERO", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("7a5a33"))
+		if _post_known(k): draw_string(font, _p(OUTPOSTS[k]) + Vector2(-20, 14), "OUTPOST", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("7a5a33"))
 	for c in 4:
 		var at := _p(CORNERS[c])
 		var name := "%d  %s%s" % [c + 1, game.firm(c), "  (YOU)" if c == 0 else ""]
@@ -178,3 +245,23 @@ func _draw() -> void:
 	var pw := font.get_string_size("PALACE", HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	draw_string(font, pal + Vector2(-pw / 2, 26), "PALACE", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Paper.INK)
 	draw_rect(Rect2(Vector2.ZERO, size), Paper.NAVY, false, 2.0)
+
+	# Geographic inset. The republic above is schematic.
+	var ex=game.co.main.expedition
+	var box=Rect2(Vector2(size.x-167,8),Vector2(158,197))
+	draw_rect(box,Color("173e38"))
+	draw_string(font,box.position+Vector2(6,15),"Jungle   •   click",0,-1,13,Color.WHITE)
+	var plot=func(p):return box.position+Vector2(10,133)+p*.21
+	draw_circle(plot.call(Vector2(0,12)),4,Color("61ff87"))
+	for i in ex.camps.size():
+		var b=ex.camps[i]
+		if b.clear: continue
+		var point=plot.call(ex.at(b))
+		if b.seen:
+			draw_circle(point,4,Color("e86448"))
+			draw_string(font,point+Vector2(4,0),str(i+1),0,-1,11,Color.WHITE)
+	for ring in ex.rings():
+		draw_circle(plot.call(ring.at),ring.r*.21,Color(1,.84,.1,.4))
+		draw_arc(plot.call(ring.at),ring.r*.21,0,TAU,40,Color("ffd21f"),2.5)
+	draw_circle(plot.call(game.co.here),3,Color.WHITE)
+	draw_string(font,box.end-Vector2(151,6),"● You     Green • Home",0,-1,12,Color.WHITE)

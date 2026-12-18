@@ -1,12 +1,13 @@
 extends Node
-## A continuous 24-hour clock. One game hour lasts 30 seconds at normal speed.
+## A continuous 24-hour clock. One game hour lasts 60 seconds at normal speed.
 
 signal minute_passed(day: int, minute_of_day: int)
 signal hour_reached(day: int, hour: int)
 signal day_started(day: int)
 signal advanced
 
-const REAL_SECONDS_PER_GAME_MINUTE := 0.5
+const REAL_SECONDS_PER_GAME_MINUTE := 1.0
+const DUSK := 20.0
 const DAY_START_HOUR := 6
 
 var day := 1
@@ -59,12 +60,12 @@ func hour() -> float:
 ## 0 at night, 1 in full day, blending through dawn (5-7am) and dusk (6:30-8pm).
 func daylight() -> float:
 	var h := fposmod(hour(), 24.0)
-	if h < 5.0 or h >= 20.0:
+	if h < 5.0 or h >= DUSK:
 		return 0.0
 	if h < 7.0:
 		return smoothstep(5.0, 7.0, h)
 	if h > 18.5:
-		return 1.0 - smoothstep(18.5, 20.0, h)
+		return 1.0 - smoothstep(18.5, DUSK, h)
 	return 1.0
 
 static func format_time(game_minute: float) -> String:

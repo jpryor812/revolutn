@@ -25,6 +25,8 @@ var parts_at := RL.bridge_foot() - RL.CENTER + Vector2(4,-13)
 var community:=preload("res://scripts/town/community.gd").new()
 var quests: Node3D
 
+var turrets: Node                # peel_turrets.gd
+
 func setup(game: Node) -> void:
 	main = game
 	world = main.town_world
@@ -38,6 +40,9 @@ func setup(game: Node) -> void:
 	quests.setup(self)
 	add_child(community)
 	community.setup(self)
+	turrets = preload("res://scripts/town/peel_turrets.gd").new()
+	add_child(turrets)
+	turrets.setup(self)
 	main.build_grid.shelter_changed.connect(sync_grid)
 	var labels := preload("res://scripts/town/field_labels.gd").new()
 	add_child(labels)
@@ -48,6 +53,7 @@ func setup(game: Node) -> void:
 	tutorial.setup(self)
 
 func restore() -> void:
+	if quests.heard("chencho") and not quests.done("chencho"): c.restore_grove=true
 	quests.refresh()
 	if main.day.first_due == -2.0 and not world.raid.active and not main.story.has("raid_1"):
 		main.story.beats["raid_1"] = true
@@ -107,7 +113,9 @@ func settle() -> void:
 			p.home = p.spot
 
 func posts(p: Dictionary) -> Dictionary:
-	var buttons := [{"text":"Patrol","on":p.post == -1,"do":town.assign.bind(p.id,"guard")}]
+	var buttons := []
+	for where in town.WATCHES:
+		buttons.append({"text":town.WATCHES[where],"on":p.post==-1 and p.get("watch","road")==where,"do":town.watch.bind(String(p.id),where),"tip":"Warns you when soldiers come this way. Every guard runs to the side under attack."})
 	var keys: Array = town.towers.keys()
 	keys.sort()
 	# One button cycles through free towers, so a long fort fits on the crew card.
@@ -227,7 +235,9 @@ func map_action(id:String) -> void:
 		m.focus_at(VL.at(VL.SMALL_FIELD.get_center()))
 		m.inspect("Field")
 		return
-	m.set_build(true)
+	var tab=m.panel   # the Settlement tab stays open beside the map while you place things
+	if not (tab.visible and tab.page=="Settlement"): tab.open("Settlement")
+	m.set_build(true,true)
 	m.build.material=0
 	m.build.pieces=m.build.Catalog.pieces()
 	m.build.select(m.build.pieces.find(m.build.Catalog.get_def(id)))
@@ -256,21 +266,20 @@ func settlement_rows() -> Array:
 	items.append({"village":"Puerto Platanera","note":"Capital   •   %d residents"%town.present().size(),"build":build_village.bind(false),"alert":warning})
 	if warning: items.append({"say":"Fix "+", ".join(needs)+" within "+Paper.span(maxf(0,left))+" or one resident leaves.","color":Paper.LABEL_RED})
 	items.append({"custom":settlement_board})
-	if co.s.signed:
-		var occupied:bool=co.front.occupied
-		items.append({"village":"San Plátano","note":"Occupied by the General" if occupied else "Chartered   •   %d of %d jobs filled"%[co.north.hired().size(),int(co.s.offer.jobs)],"build":build_village.bind(true),"alert":occupied})
-		items.append({"line":"Happiness","value":"%d / 100"%int(co.s.happy)})
-		items.append({"line":"Red crates at the depot","value":str(int(co.s.fruit))})
-		items.append({"line":"Workers' wages","value":"$%d a day"%(co.north.hired().size()*int(co.s.offer.wage))})
+	items.append({"row":"Village services","buttons":[{"text":"Dividends","do":show_hall},{"text":"Wardrobe","do":wardrobe}]})
+	var cd:String=main.day.countdown()
+	items.append({"band":"Home defense"+("   /   "+cd if cd!="" else "   /   Next attack unknown: search fallen soldiers for orders")})
+	if not co.front.state.held.is_empty(): items.append({"text":"Missing residents • "+str(co.front.state.held.size()),"do":co.ui.show.bind(co.front.board)})
+	town.Shops.rows(town,items)
 	var league=co.competition
 	if league.active:
+		items.append({"text":"National strike • Freedom","do":league.ui.show.bind("Freedom")})
 		for k in league.s.villages.size():
 			var v:Dictionary=league.s.villages[k]
 			if v.owner!=0: continue
-			items.append({"village":v.name,"note":"Your village   •   won over with jobs, repairs and protection","build":league.ui.show.bind("Council",k),"button":"Visit"})
-			items.append({"line":"Improvements","value":", ".join(v.built.map(func(n):return league.WORKS[n][0])) if not v.built.is_empty() else "None yet"})
-			items.append({"line":"Exports each dawn","value":"$%d"%(18+4*v.built.size())})
-			items.append({"line":"Village wages","value":"$%d a day"%(3*int(v.bids[0]))})
+			items.append({"village":v.name,"note":"Partner • +1 slot, 5% share","build":league.ui.show.bind("Council",k),"button":"View"})
+			if v.has("picks"): items.append({"say":"People here are ready to move to your town. View to choose who comes.","color":Paper.LABEL_GREEN})
+			if v.get("trouble","")!="": items.append({"say":v.trouble+" • Respond by Day "+str(v.since+3),"color":Paper.LABEL_RED})
 	return items
 
 ## Citizens as faces, then each need with what you have and what you could build (settlement_board.gd).
@@ -455,8 +464,7 @@ func requests(items:Array) -> void:
 func overview(items:Array) -> void:
 	var books:Dictionary=town.summary()
 	if main.story.has("raid_1") and quests.current()=="":
-		var wages:=0
-		for p in town.hired(): wages+=town.wage(p)
+		var wages:int=town.daily_wages()
 		var daily:int=4*town.trade.spot_price()-wages
 		band(items,"Chapter 2    /    "+("First export" if not graduated() else "Expansion"),"Money")
 		table(items,["Income","Wages","Net / day","At the local galley"],[["$%d max"%(4*town.trade.spot_price()),"$%d"%wages,Paper.dollars(daily),"Four sales per day. Exports pay on arrival."]])
@@ -468,7 +476,7 @@ func overview(items:Array) -> void:
 	if not main.story.has("raid_1"):
 		items.append({"say":"Doña Remedios • Keep the harvest"})
 		if not c.accepted:
-			items.append({"say":"Talk to Remedios in the plaza. Accepting starts the 30-second countdown."})
+			items.append({"say":"Talk to Remedios in the plaza. Accepting starts the 60-second countdown."})
 		else:
 			items.append({"line":"Workbench   •   Old house","value":"Ready" if town.crafted.has("38_revolver") else "Use Remedios’s kit"})
 			items.append({"row":"Road defense   •   %d / 2 guards"%town.with_job("guard").size(),"buttons":[{"text":"Hire guards","width":130.,"do":switch_tab.bind("Hiring"),"tip":"Assign Lupe and Beto to Guard. Each draws one collector away from you."}]})
@@ -485,7 +493,7 @@ func overview(items:Array) -> void:
 				items.append({"say":quests.nudge(now)})
 			else:
 				items.append_array(quests.steps(now))
-				if now == "chencho" and quests.planted()<2: items.append({"say":"Farmer jobs unlock after both plantings."})
+				if now == "chencho" and quests.planted()<2: items.append({"say":"Hire Chencho and Tomás as farmers now to automate planting."})
 				items.append({"text":"Read %s’s request again" % String(quests.GIVERS[now]).get_slice(" ",0) if now!="alcazar" else "Read Nico and Nena’s request again","do":quests.talk.bind(now)})
 		if now != "":
 			items.append({"text":"How to earn money","tip":"Check the next sale, contract prices and daily wages.","do":func(): main.story.crew_book.open(main.story,"Sales & profit")})
@@ -505,9 +513,9 @@ func sheet(title: String,items: Array) -> Dictionary:
 func guide() -> void:
 	main.story.card.open(func(): return sheet("Field guide",[
 		{"say":"Tab opens the live map. L toggles the journal. Space pauses or resumes. Press 0 for half speed. Walk into the clouds on foot to chart new land. T speeds time toward the next event."},
-		{"say":"Trees bear every 4 hours. White timers show hours and minutes left. Green checks mean ripe. Hold E to harvest one bunch of ten into a crate. E picks up a highlighted crate. E again at the warehouse stores it."},
+		{"say":"Trees bear every 6 hours. White timers show hours and minutes left. Green checks mean ripe. Farmers harvest, carry crates to storage and walk the surplus to the dock."},
 		{"say":"Hold E by a vacant mound with a crate, reserve one in L, or carry it to the pier to sell. A farmer plants reserved crates automatically. New trees take 24 game hours. Level 3 farmers can cross two crates to grow Sun Gold."},
-		{"say":"L → Hiring hires shippers to walk fruit to the dock. Pay the first day on hire, then $1 per job level at 6 pm. L → Shipping shows what will sell."},
+		{"say":"L → Hiring hires farmers, who cut the fruit and walk it to the dock. Shippers shorten every voyage and open farther ports. Pay the first day on hire, then wages at 11:59 pm: $1, plus 50¢ a level. L → Shipping shows what will sell."},
 		{"say":"B builds on foot or overhead. ← → select, ↑ ↓ or wheel change rows, M changes material. Buy supplies from Hale. Village Cottage houses two people. Z at the plaza or a bed lets you sleep. F5 saves the town, F9 reloads."},
 		{"text":"Business journal","do":open_book}]))
 
@@ -527,6 +535,7 @@ func project_item(key: String) -> Dictionary:
 func complete(key: String) -> void:
 	if key in ["pump","grove"] or project_item(key).off != "": return
 	var row: Array = PROJECTS[key]
+	if not town.wage_ok(row[3],"project "+key): return
 	if not Inventory.spend({"wood":row[1],"scrap_metal":row[2]}): return
 	if row[3] > 0: town.book(-row[3],"civic",row[0])
 	c.projects[key] = row[4]
@@ -578,6 +587,13 @@ func dress() -> void:
 func drop(pos: Vector2) -> void:
 	var bag := {"x":pos.x,"z":pos.y,"money":randi_range(1,4),"loot":["watch","necklace"].pick_random(),"ammo":randi_range(2,5),
 		"wood":randi_range(0,1),"scrap_metal":randi_range(0,1),"stone":randi_range(0,1)}
+	# One soldier in each of the first two attacks carries the army's orders.
+	var raid:Node=main.town_world.raid
+	if raid.active and not raid.garrison and not raid.river:
+		var stage:int=2 if main.day.second_done else 1
+		if int(c.get("orders_dropped",0))<stage:
+			c.orders_dropped=stage
+			bag.orders=stage
 	c.drops.append(bag)
 	works.bag(bag,true)
 
@@ -594,10 +610,22 @@ func collect(bag: Dictionary) -> void:
 			town.stock.add(m,1)
 			bits += ", %d %s" % [1, "metal" if m=="scrap_metal" else "wood"]
 	main.hud.toast("$%d, %d bananas%s, and a %s" % [bag.money,bag.ammo,bits,bag.loot])
+	if int(bag.get("orders",0))>int(c.get("intel",0)): read_orders(int(bag.orders))
 	if c.drops.is_empty() and main.story.has("raid_1") and not c.get("looted",false):
 		c.looted = true
 		main.story.say("That's the lot. Sell watches and necklaces to Captain Hale at the dock.", 7.0)
 	works.refresh()
+
+## Orders found on a soldier: the first says when they'll be back, the second warns of the garrison.
+const ORDERS := [
+	["Attack the new village at the old plantation. If unsuccessful, attack again with 8 troops at 11 pm tomorrow.", "Troops return tomorrow at 11 pm"],
+	["If unsuccessful, send a garrison of 25 soldiers to retake the village in three days, at 11 pm.", "A garrison of 25 in three days"]]
+func read_orders(stage:int) -> void:
+	c.intel=maxi(stage,int(c.get("intel",0)))
+	var o:Array=ORDERS[stage-1]
+	main.story.card.open(func() -> Dictionary:
+		return {"title":"Army orders","who":"FOUND ON A FALLEN SOLDIER   •   SIGNED, GENERAL BOMBARDÓN",
+			"text":"\"%s\""%o[0],"items":[{"say":o[1]+". The countdown is now on your badge, top right."}],"close":"Get ready"})
 
 func sell_valuables() -> void:
 	var value:int=c.watch*2+c.get("necklace",0)*3
@@ -613,6 +641,7 @@ func take_seal() -> void:
 
 func interactions(add: Callable) -> void:
 	if main.company: main.company.interactions(add)
+	turrets.interactions(add)
 	if world.raid.active and world.raid.opening and player.mag+player.reserve<=0 and town.crafted.has("38_revolver"):
 		add.call("spares","Take six spare bananas",VL.BOULDER,3.5,0.,player.add_ammo.bind("bananas",6),-4.)
 	quests.interactions(add)
@@ -620,7 +649,7 @@ func interactions(add: Callable) -> void:
 		if piece.def.base_id == "workbench":
 			var at: Vector3 = piece.global_position
 			if absf(player.global_position.y-at.y) < 2.5:
-				add.call("bench"+str(piece.key),"Use the workbench",Vector2(at.x,at.z)-RL.CENTER,2.3,0.0,main.story.open_workbench)
+				add.call("bench"+str(piece.key),"Use the workbench",Vector2(at.x,at.z)-RL.CENTER,2.3,0.0,main.story.open_workbench.bind(at))
 	for i in c.drops.size():
 		var bag: Dictionary = c.drops[i]
 		add.call("bag_"+str(i),"Collect bananas, cash and valuables",Vector2(bag.x,bag.z),2.5,0.0,collect.bind(bag),-1.0)
@@ -648,14 +677,14 @@ func welcome() -> void:
 
 func staffed() -> bool:
 	# Lumberjacks unlock later, in Chapter 2: they aren't needed to set out.
-	return town.with_job("guard").size()>=2 and not town.with_job("farmer").is_empty() and not town.with_job("shipper").is_empty()
+	return town.with_job("guard").size()>=2 and not town.with_job("farmer").is_empty()
 
 func graduated() -> bool:
 	return c.get("briefed",false) and town.trade.contracts.any(func(o):return o.state=="done") and c.get("reinvested",false)
 
 func lesson() -> String:
 	if not c.get("briefed",false): return "L → Open Shipping   •   Deliver six crates to New Orleans before wages drain your cash."
-	if not staffed(): return "L → Hiring • Assign a farmer, a shipper and two guards"
+	if not staffed(): return "L → Hiring • Assign a farmer and two guards"
 	if town.trade.contracts.any(func(o):return o.state=="done"):
 		if not c.get("reinvested",false): return "L • Reinvest in a tree or field expansion. Hale also sells planting crates."
 		return "Visit Remedios to explore for villages" if not main.company.s.invited else "Explore to find villages • K opens your company"
@@ -668,7 +697,7 @@ func lesson() -> String:
 	var need:int=maxi(0,town.trade.still_needed(o)-ready_at_pier(o))
 	if town.trade.next_sailing()>town.trade.last_sailing(o): return "Last boat missed. Compare new contracts in Shipping before committing more fruit."
 	if need==0: return "Enough fresh crates at the pier. Keep Dock selected and let time run until the 6 pm sailing."
-	return "%s needs %d more fresh crates at the pier by %s. Shippers deliver automatically."%[o.city,need,Paper.when(town.trade.last_sailing(o))]
+	return "%s needs %d more fresh crates at the pier by %s. Farmers deliver automatically."%[o.city,need,Paper.when(town.trade.last_sailing(o))]
 
 func ready_at_pier(order:Dictionary) -> int:
 	var tr=town.trade
@@ -685,7 +714,7 @@ func sign_lesson() -> void:
 	tr.offers=tr.offers.filter(func(o):return not o.get("starter",false))
 	town.route_harvest(false)
 	var order:Dictionary=tr._offer_from(tr.port("new_orleans"),"Gulf & Caribbean Fruit Co.",6,6,3.,"First shipment")
-	order.due=tr.next_sailing()+1440.+tr.voyage_minutes(tr.port(order.port))+.5
+	order.due=tr.next_sailing()+1440.+tr.voyage_minutes(tr.port(order.port),false)+.5
 	tr.offers.push_front(order)
 	tr.accept(order.id)
 	tr.set_loading(order.id)
@@ -705,13 +734,12 @@ func economy() -> void:
 func shipping(items:Array) -> void:
 	var tr=town.trade
 	var live:bool=c.get("shipping",false)
-	var wages:=0
-	for worker in town.hired(): wages+=town.wage(worker)
+	var wages:int=town.daily_wages()
 	var net:int=4*tr.spot_price()-wages
 	band(items,"01    Export desk    /    Next sailing   "+Paper.when(tr.next_sailing()),"Money")
 	items.append({"line":"Village wages    $%d / day"%wages,"value":"Full galley after wages    %s / day"%preload("res://scripts/ui/paper.gd").dollars(net),"tip":"Four regular sales at the dock cover at most $%d. Exports pay more, but the cash arrives later."%(4*tr.spot_price())})
 	if not live:
-		items.append({"say":"Restore Chencho’s grove and hire both farmers to open the dock."})
+		items.append({"say":"Make Chencho and Tomás farmers to restore the grove and open the dock."})
 		return
 	if current()=="" and not c.get("briefed",false): items.append({"text":"Chapter 2   •   Start the export lesson","do":economy})
 	elif c.get("briefed",false): items.append({"say":lesson(),"size":16})

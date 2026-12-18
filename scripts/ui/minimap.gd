@@ -200,6 +200,16 @@ func _draw_land() -> void:
 		else:
 			_land.draw_rect(Rect2(b[0] - Vector2.ONE, Vector2.ONE * 2.0), Color("7d5238"))
 
+	# Where to search for a camp: a big yellow circle.
+	for ring in _rings():
+		_land.draw_circle(ring.at, ring.r, Color(1, .84, .1, .26))
+		_land.draw_arc(ring.at, ring.r, 0, TAU, 64, Color("ffd21f"), 3.0)
+
+func _rings() -> Array:
+	var main: Node = get_tree().current_scene
+	var ex = main.get("expedition") if main else null
+	return ex.rings() if ex and ex.m and main.get("exploring") else []
+
 ## A world point on the map face, pulled in to the rim when it's off the edge.
 func _spot(at: Vector3, v: Transform2D, rim: float) -> Vector2:
 	var p := v * Vector2(at.x, at.z) - Vector2.ONE * RADIUS
@@ -221,6 +231,11 @@ func _draw() -> void:
 				draw_circle(at, 5.2, Color(0, 0, 0, 0.7))
 				draw_circle(at, 3.8, RED)
 				aliens += 1
+	for ring in _rings():   # off the edge: a yellow dot on the rim shows the way
+		if ring.at.distance_to(Vector2(here.x, here.z)) > REACH + ring.r:
+			var c := _spot(Vector3(ring.at.x, 0, ring.at.y), v, RADIUS - 3.0)
+			draw_circle(c, 9.0, Color(0, 0, 0, 0.75))
+			draw_circle(c, 7.0, Color("ffd21f"))
 	if objective.is_finite():
 		var c := _spot(objective, v, RADIUS - 2.0)
 		for layer in [[8.5, Color(0, 0, 0, 0.75)], [6.0, GOLD]]:

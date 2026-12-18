@@ -15,6 +15,18 @@ var rotation_steps := 0
 ## Stable name of an imported world object, so saves remember it was scrapped.
 var world_id := ""
 var _meshes: Array = []
+## Peel turrets only (scripts/town/peel_turrets.gd). Its health is simply how many hits it has left.
+const TURRET_HITS := 15
+var rounds := 0
+var barrel := 1
+var head: Node3D
+
+func is_turret() -> bool:
+	return String(def.get("base_id","")) == "hand_peel"
+
+## Hangs its head when it's broken, and lifts it again once repaired.
+func show_turret() -> void:
+	if head: head.rotation = Vector3(-0.5, head.rotation.y, 0.22) if health <= 0.0 else Vector3(0, head.rotation.y, 0)
 
 static var _highlight: StandardMaterial3D
 
@@ -25,6 +37,14 @@ const WORLD_OBJECT_HEALTH := 300.0
 ## (and anything it was holding up comes down) with no refund.
 func take_damage(amount: float, _point: Vector3 = Vector3.ZERO, _normal: Vector3 = Vector3.ZERO, info: Dictionary = {}) -> void:
 	if health <= 0.0 or amount <= 0.0 or not visible:
+		return
+	if is_turret():   # every hit counts the same, rockets three times, and it breaks where it stands
+		var by = info.get("source")
+		if by is Node and is_instance_valid(by) and by.is_in_group("humans"): return
+		health = maxf(health - (3.0 if by is String else 1.0), 0.0)
+		if health <= 0.0:
+			show_turret()
+			get_tree().call_group("build_mode", "turret_broke", self)
 		return
 	health = maxf(health - amount, 0.0)
 	if health <= 0.0:
@@ -40,6 +60,15 @@ func setup(piece_def: Dictionary) -> void:
 	collision_layer = 1
 	collision_mask = 0
 	_meshes = Catalog.build_meshes(self, def)
+	if is_turret():
+		max_health = TURRET_HITS
+		health = max_health
+		head = Node3D.new()
+		head.position.y = 1.54
+		add_child(head)
+		for part in _meshes.slice(1):   # all but the plinth swivels
+			part.reparent(head, false)
+			part.position.y -= 1.54
 	for box in Catalog.boxes_for(String(def.get("shape", "box"))):
 		if box.size() > 3 and not box[3]:
 			continue  # visual only (ladder rungs)

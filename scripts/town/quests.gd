@@ -106,12 +106,13 @@ func card(id: String) -> Dictionary:
 
 func agree(id: String) -> void:
 	state()[id] = "heard"
+	if id=="chencho": c.restore_grove=true
 	game.main.story.say(_first_hint(id), 8.0)
 
 func _ask(id: String) -> String:
 	match id:
 		"chencho":
-			return "“The General’s men picked our grove clean. Plant two banana trees on the empty mounds, then hire Tomás and me as farmers to tend them and cut the bunches. Do that, and we’ll help you ship bananas overseas.”"
+			return "“We have two trees left. Hire me to pick and Tomás to haul. We’ll plant the first two crates, then Captain Hale will trade with us.”"
 		"remedios":
 			return "“The back room behind the chapel is yours.”"
 		"alcazar":
@@ -121,7 +122,7 @@ func _ask(id: String) -> String:
 	return ""
 
 func _reward(id: String) -> String:
-	return "Reward:  " + String({"chencho": "Captain Hale docks at the pier. You can sell harvests and sign contracts (O).",
+	return "Reward:  " + String({"chencho": "Captain Hale docks at the pier. You can sell harvests and sign contracts (L → Shipping).",
 		"remedios": "The chapel’s back room becomes your home. Press Z beside the bed to sleep.",
 		"alcazar": "Nico and Nena move in and work for you as shippers.",
 		"lupe": "The village has water again."}[id])
@@ -129,7 +130,7 @@ func _reward(id: String) -> String:
 func _first_hint(id: String) -> String:
 	match id:
 		"chencho":
-			return "Plant now, sell later: every crate you cut goes back into the ground until the grove is restored.\nHold E at a ripe tree to cut a crate, then hold E at an empty mound."
+			return "L → Hiring • Chencho picks and replants. Tomás hauls crates to storage."
 		"remedios":
 			return "Sleep behind the chapel with Z."
 		"alcazar":
@@ -146,13 +147,11 @@ func steps(id: String) -> Array:
 	match id:
 		"chencho":
 			tick.call(planted() >= 2, "Plant two banana trees   %d / 2" % mini(2, planted()))
-			out.append({"say": "Plant now, sell later. Until the grove is restored every crate goes back into the ground. Hold E at a ripe tree to cut a crate, then hold E at an empty mound. Lost a bunch? The next one grows in 4 hours.", "size": 15})
-			if planted()<2: return out
+			out.append({"say":"Farmers cut ripe fruit and carry it to the storehouse. The first two crates are replanted automatically."})
 			for pid in FARMERS:
-				var p: Dictionary = town.person(pid)
-				out.append({"row": "%s  %s" % ["✓" if farming(pid) else "○", p.name], "note": "Farming level %d  ·  $%d a day" % [town.level(p, "farmer"), town.level(p, "farmer")],
-					"buttons": [{"text": "Hired as farmer" if farming(pid) else "Hire as farmer", "on": farming(pid), "width": 170.0,
-						"do": func(): _hire(pid, "farmer")}]})
+				var job="farmer"
+				var p=town.person(pid)
+				out.append({"row":p.name,"buttons":[{"text":("✓ " if farming(pid) else "Hire • ")+town.JOB_NAMES[job]+" $%d/day"%town.level(p,job),"on":farming(pid),"do":_hire.bind(pid,job)}]})
 		"alcazar":
 			tick.call(_house_ready() or bill()==0,"Supplies from Hale   •   "+Inventory.format_cost(HOUSE))
 			tick.call(_house_ready(),"B at green plot   •   Village Cottage   •   Left click to build")
@@ -184,6 +183,7 @@ func finish(id: String) -> void:
 		c.projects[PROJECT[id]] = happy[PROJECT[id]]
 	match id:
 		"chencho":
+			c.restore_grove=false
 			c["shipping"] = true
 			game.main.hud.toast("The grove is restored  •  Captain Hale has docked")
 			game.main.story.say("CHENCHO   /   The dock is open! Meet Nico and Nena on the plaza bench. They fled an occupied village.", 8.0)
@@ -214,7 +214,7 @@ func _move_in() -> void:
 	game.world.sync()
 	game.works.refresh()
 	game.world.nav.rescan()
-	game.main.hud.toast("Nico and Nena joined as shippers. Check daily wages in J.")
+	game.main.hud.toast("Nico and Nena joined as shippers. Check daily wages in L → Hiring.")
 
 const HOUSE={"wood":8,"scrap_metal":2,"cloth":2,"stone":2}
 
@@ -225,7 +225,7 @@ func bill() -> int:
 
 func buy_kit() -> void:
 	var cost:=bill()
-	if cost<=0 or town.money<cost: return
+	if cost<=0 or town.money<cost or not town.wage_ok(cost,"kit"): return
 	town.book(-cost,"materials","Family cottage supplies")
 	for id in HOUSE:
 		var n:=maxi(0,HOUSE[id]-Inventory.count(id))

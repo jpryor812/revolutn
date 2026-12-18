@@ -6,10 +6,11 @@ extends RefCounted
 ## the Guard Tower), less as they're damaged, and from people on guard. This much is wanted
 ## for each soldier expected at noon.
 const POINTS_PER_SOLDIER := 1
-## A guard adds their guard level: a new level 2 guard is +2.
+## A guard adds their guard level: a new level 2 guard is +2. Nobody holds a road empty-handed.
 static func guard_points(town: RefCounted) -> int:
 	var total := 0
-	for p in town.with_job("guard"): total += int(town.level(p, "guard"))
+	for p in town.with_job("guard"):
+		if town.gun_of(p) != "": total += int(town.level(p, "guard"))
 	return total
 
 static func defense(grid: Node, town: RefCounted = null, north:=false) -> int:
@@ -51,7 +52,7 @@ static func compute(grid: Node, day: Node, town: RefCounted, co: Node=null) -> A
 		{"name": "Crew", "value": town.hired().size(), "need": 0, "note": "wages $%d tonight" % town.wages_due()},
 		{"name": "Plants", "value": plants, "need": 0, "note": "%d minded" % town.plants_minded()},
 		{"name": "Crates", "value": town.count("store"), "need": 0, "note": "in the storehouse"},
-		{"name": "Defense", "value": defense(grid, town), "need": want, "note": "want %d for %d soldiers" % [want, coming] if coming > 0 else "quiet until tomorrow noon"},
+		{"name": "Defense", "value": defense(grid, town), "need": want, "note": "want %d for %d soldiers" % [want, coming] if coming > 0 else "no troops expected today"},
 		{"name": "Shelter", "value": int(shelter.rooms), "need": 0, "note": "closed rooms built"},
 		{"name": "Water", "value": 1 if town.civic.get("quests", {}).get("lupe", "") == "done" else 0, "need": 1,
 			"note": "the well is working" if town.civic.get("quests", {}).get("lupe", "") == "done" else "none: rebuild the well"},

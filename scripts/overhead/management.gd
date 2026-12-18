@@ -58,7 +58,8 @@ func setup(game: Node) -> void:
 	world.raid.sighted.connect(func(_n): alert(main.company.front.alert()))
 	world.raid.arrived.connect(func(): alert(main.company.front.alert()))
 	world.raid.over.connect(func(_report): alert("Raid over  ·  Check your harvest"))
-	main.day.payday.connect(func(): message("Wages settled  •  Dock open all night"))
+	build.constructed.connect(func(): if active and building and panel.visible: panel.recount.call_deferred())
+	main.day.payday.connect(func(): message("Wages settled"))
 	main.story.card.pause_on_close = func(): return active and speed == 0
 
 func message(text: String) -> void:
@@ -249,8 +250,9 @@ func select_at(at: Vector2) -> void:
 	if building:
 		preview(at,true)
 		if not build.target.is_empty() and build.target.reason == "":
+			var fixing: bool = build.target.slot == "repair"
 			build.place()
-			message("Built " + build.current_def().name)
+			message("Turret repaired" if fixing else "Built " + build.current_def().name)
 		return
 	for pin in desk.pins:
 		if pin.rect.has_point(at):
@@ -305,18 +307,10 @@ func property_sheet(title:String,detail:String) -> void:
 
 func inspect(key: String, index := -1) -> void:
 	var ui: RefCounted=main.company.ui
-	if center.z < -400. and main.company.s.discovered and key in ["Crew","Field","Warehouse","Cart"]:
-		if not main.company.s.signed: ui.show(ui.council)
-		elif key=="Crew": ui.show(ui.crew)
-		elif key=="Warehouse": ui.show(ui.stores.bind(true))
-		else: ui.show(ui.route)
+	if key.begins_with("ridge") or key in ["Council","Depot","Freight"]:
+		if main.company.competition.active: main.company.competition.ui.show("Council",2)
 		return
-	if key.begins_with("ridge"):
-		ui.show(ui.person.bind(int(key.trim_prefix("ridge"))))
-		return
-	if key in ["Council","Depot","Freight"]:
-		ui.show(ui.council if key=="Council" else (ui.route if key=="Freight" else ui.stores.bind(true)))
-		return
+
 	if building: set_build(false)
 	if key == "Books":
 		main.story.card.open(desk.books)
@@ -344,14 +338,14 @@ func inspect(key: String, index := -1) -> void:
 		"Port": panel.open("Shipping")
 		"Pass": main.story.open_crew()
 
-func set_build(on: bool) -> void:
+func set_build(on: bool, keep_panel := false) -> void:
 	if on and not town.plot_owned:
 		message("Buy the field before building")
 		return
 	building = on
 	build.ghost.hide()
 	build.target = {}
-	if on: panel.hide()
+	if on and not keep_panel: panel.hide()
 	desk.tools.visible = on
 	if on:
 		build.suggest_cottage()
@@ -374,5 +368,5 @@ func preview(at: Vector2, clicked := false) -> void:
 	elif VL.FIELD.grow(1.).has_point(local):
 		target.reason = "Keep the field clear"
 	build.ghost.global_transform = target.transform
-	build.ghost.show()
+	build.ghost.visible = target.slot != "repair"
 	build.ghost_material.albedo_color = Color(.25,1,.52,.6) if target.reason == "" else Color(1,.32,.15,.6)

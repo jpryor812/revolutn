@@ -17,11 +17,15 @@ var tabs={}
 var timer=0.
 var signature=0
 var timers=[]
+var chart_x=0              ## how far the hiring chart is scrolled sideways
+const ROW_HEAD=40
+const ROW_CELL=46
+const ROW_TOTAL=24
 
 func setup(m):
 	office=m
 	anchor_left=0
-	anchor_right=.40
+	anchor_right=.5   # half journal, half map
 	anchor_bottom=1
 	offset_top=64
 	offset_bottom=-68
@@ -90,6 +94,13 @@ func open(title):
 	scroll.scroll_vertical=0
 	if title in TABS: office.main.campaign.switch_tab(title)
 	refresh()
+
+## Rebuild the page where it stands, after something new went up.
+func recount():
+	var at=scroll.scroll_vertical
+	refresh()
+	await get_tree().process_frame
+	scroll.scroll_vertical=at
 
 func property(title,desc):
 	details=[{"band":title},{"say":desc},{"text":"Settlement summary","do":open.bind("Settlement")}]
@@ -175,11 +186,8 @@ func village_header(i):
 func roster(items,t):
 	var story=office.main.story
 	var co=office.main.company
-	var jobs=["farmer","shipper","guard"]
-	if story.lumber_open() or not t.with_job("logger").is_empty(): jobs.append("logger")
-	if t.civic.get("radios",0)>0 or not t.with_job("recruiter").is_empty(): jobs.append("recruiter")
-	if story.lab_open() or not t.with_job("botanist").is_empty(): jobs.append("botanist")
-	items.append({"heading":"Puerto Platanera","note":"%d employed   •   $%d a day"%[t.hired().size(),t.hired().reduce(func(n,p):return n+t.wage(p),0)]})
+	var jobs=story.crew_book.job_list()
+	items.append({"heading":"Puerto Platanera","note":"%d employed   •   $%d a day"%[t.hired().size(),t.daily_wages()]})
 	items.append({"grid":jobs,"people":t.present(),"skills":t.civic.xp,"specialists":t.civic.get("specialists",{})})
 	if co.s.signed and not co.front.occupied:
 		var people=[]
@@ -187,7 +195,7 @@ func roster(items,t):
 			if not co.north.people[k].has("away"): people.append(k)
 		items.append({"heading":"San Plátano","note":"%d of %d jobs filled   •   $%d per worker a day"%[co.north.hired().size(),int(co.s.offer.jobs),int(co.s.offer.wage)]})
 		items.append({"north_grid":people})
-	items.append({"say":"Each cell shows output, level and daily wage. Hover for perks. ★ Talent   •   Green = assigned   •   Gold = suggested. Click to assign; click again to idle.","size":12})
+	items.append({"say":"Each cell shows output, level and daily wage. Scroll sideways for more jobs. Hover for perks. Click a guard’s name to set their watch. ★ Talent   •   Green = assigned   •   Gold = suggested. Click to assign; click again to idle.","size":12})
 	if not worker.is_empty() and t.present().has(t.person(worker)):
 		var p=t.person(worker)
 		items.append({"band":p.name+"   /   "+story._doing(p)})
@@ -219,7 +227,7 @@ func north_grid(i):
 		for job in jobs:
 			var lv=n.level(p,job)
 			var on=p.hired and p.job==job
-			var b=button(grid,"%s\n%sL%d"%[n.job_output(p,job),"★ " if p.talent==job else "",lv],act.bind({"text":job,"do":co.assign.bind(k,"idle" if on else job)}),on)
+			var b=button(grid,"%s\n%sL%d"%["Drives" if job=="shipper" else n.job_output(p,job),"★ " if p.talent==job else "",lv],act.bind({"text":job,"do":co.assign.bind(k,"idle" if on else job)}),on)
 			b.add_theme_font_size_override("font_size",12)
 			b.size_flags_horizontal=SIZE_EXPAND_FILL
 
@@ -232,28 +240,51 @@ func staff_grid(i):
 	var t=office.town
 	var story=office.main.story
 	var crew=story.crew_book
+	# Names stay put on the left; the jobs scroll sideways beside them, row for row.
+	var both=HBoxContainer.new()
+	both.add_theme_constant_override("separation",4)
+	body.add_child(both)
+	var names=VBoxContainer.new()
+	names.add_theme_constant_override("separation",4)
+	names.custom_minimum_size.x=126
+	both.add_child(names)
+	var side=ScrollContainer.new()
+	side.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	side.mouse_filter=MOUSE_FILTER_IGNORE   # the wheel still scrolls the page
+	side.size_flags_horizontal=SIZE_EXPAND_FILL
+	both.add_child(side)
 	var grid=GridContainer.new()
-	grid.columns=1+i.grid.size()
-	body.add_child(grid)
-	label(grid,"Resident / job",13,GREEN,false).custom_minimum_size.x=126
-	var units={"farmer":"capacity","shipper":"per trip","guard":"≤ 25 m","logger":"per %d h"%(t.data().work.lumber_minutes/60),"recruiter":"per day","botanist":"per morning"}
+	grid.columns=i.grid.size()
+	grid.add_theme_constant_override("v_separation",4)
+	grid.add_theme_constant_override("h_separation",4)
+	grid.size_flags_horizontal=SIZE_EXPAND_FILL
+	side.add_child(grid)
+	side.get_h_scroll_bar().value_changed.connect(func(v): chart_x=int(v))
+	(func(x):
+		await get_tree().process_frame
+		if is_instance_valid(side): side.scroll_horizontal=x).call(chart_x)
+	label(names,"Resident / job",13,GREEN,false).custom_minimum_size.y=ROW_HEAD
+	var units={"farmer":"trees","shipper":"ship speed","guard":"≤ 25 m","logger":"per load","miner":"per load","recruiter":"per day","botanist":"per morning"}
 	for job in i.grid:
-		var h=label(grid,("Timber" if job=="logger" else Town.JOB_NAMES[job])+" · "+str(t.with_job(job).size())+"\n"+units[job],12,GREEN)
+		var h=label(grid,("Timber" if job=="logger" else Town.JOB_NAMES[job])+" · "+str(t.with_job(job).size())+"\n"+units.get(job,"per day"),12,GREEN)
 		h.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		h.custom_minimum_size=Vector2(104,ROW_HEAD)
 	for p in i.people:
 		var role=Town.JOB_NAMES[p.job] if p.hired else "Available"
-		var name_button=button(grid,p.name+"\n"+role,select_worker.bind(p.id),worker==p.id)
+		var name_button=button(names,p.name+"\n"+role,select_worker.bind(p.id),worker==p.id)
 		name_button.add_theme_font_size_override("font_size",12)
 		name_button.clip_text=true
+		name_button.custom_minimum_size.y=ROW_CELL
 		name_button.tooltip_text=p.name+" • "+story._doing(p)
 		for job in i.grid:
 			var lv=t.level(p,job)
 			var active=p.hired and p.job==job
-			var title="%s\n%sL%d · $%d"%[t.job_output(p,job),"★ " if p.talent==job else "",lv,lv*Town.price("wage")]
+			var title="%s\n%sL%d · %s"%[t.job_output(p,job),"★ " if p.talent==job else "",lv,Town.wage_text(Town.wage_at(lv))]
 			var why=crew.job_block(p,job)
 			var opt={"text":title,"do":crew.assign.bind(p.id,job)}
 			var b=button(grid,title,act.bind(opt),active,why!="",(why+"\n" if why!="" else "")+story._job_tip(p,job))
 			b.add_theme_font_size_override("font_size",12)
+			b.custom_minimum_size=Vector2(104,ROW_CELL)
 			if not active and not b.disabled and crew.recommended(p,job):
 				b.add_theme_stylebox_override("normal",Paper.sheet(Color("ffcf55"),Color("986422"),1,6,3))
 			elif not active and not b.disabled:
@@ -263,7 +294,9 @@ func staff_grid(i):
 	var totals=crew.staffing_totals(i.grid)
 	for k in 2:
 		for col in totals[k].size():
-			crew.total_cell(grid,totals[k][col],totals[2][col] if k==0 or col==0 else "Daily wages for this job",k==0,col==0)
+			var into=names if col==0 else grid
+			crew.total_cell(into,totals[k][col],totals[2][col] if k==0 or col==0 else "Daily wages for this job",k==0,col==0)
+			into.get_child(-1).custom_minimum_size.y=ROW_TOTAL
 
 func meter(data):
 	var n=int(data[1])
@@ -365,7 +398,8 @@ func dashboard(g,t):
 	var rows=[{"sea":true}]
 	rows.append(yield_plan(t,plan))
 	rows.append({"band":"Existing contracts    /    %d of %d slots    •    next sailing %s"%[active.size(),tr.slots(),Paper.when(tr.next_sailing())]})
-	if active.size()>=tr.slots(): rows.append({"say":"All %d contract slots are full. Finish one, or buy the Telegraph Line below for one more."%tr.slots(),"color":Paper.LABEL_RED})
+	rows.append({"row":"%d boat%s   •   %d partner slots"%[tr.boats(),"" if tr.boats()==1 else "s",t.civic.get("partners",0)],"note":"Two orders per boat, different due days. Flexible partner slots allow any due day. Spare boats help with your biggest orders. Partner share %d%%."%(5*t.civic.get("partners",0)),"buttons":[{"text":"Buy boat $%d"%tr.boat_price(),"off":t.money<tr.boat_price(),"do":tr.buy_boat}] if tr.boats()<tr.MAX_BOATS else []})
+	if active.size()>=tr.slots(): rows.append({"say":tr.berth_problem({}),"color":Paper.LABEL_RED})
 	if active.is_empty(): rows.append({"say":"No signed contracts."})
 	var total_ship=[]
 	var total_pay=[]
@@ -388,7 +422,7 @@ func dashboard(g,t):
 		offers.push_front(g.starter_preview())
 	for o in offers:
 		var fit=tr.capacity_plan(o)[o.id]
-		if o.id==-1 and not g.staffed(): fit.reason="Need two guards, a farmer and a shipper"
+		if o.id==-1 and not g.staffed(): fit.reason="Need a farmer and two guards"
 		rows.append(contract_table(o,fit,false))
 	if offers.is_empty(): rows.append({"say":"No offers on the board. A new telegram arrives each morning."})
 	rows.append({"band":"Improvements"})
@@ -462,6 +496,7 @@ func ledger(t):
 	var coming_in=0     # still to arrive before midnight
 	var going_out=0     # still to pay before midnight
 	var revenue=[]
+	var landing=zero.call()   # contract money by day, for the partners' 5%
 	var sold=zero.call()
 	sold[0]=int(books.sales)
 	revenue.append(["Banana sales",sold])
@@ -476,18 +511,18 @@ func ledger(t):
 			var k=day_of.call(row.eta)
 			if k>=0 and k<LEDGER_DAYS:
 				cells[k]=int(o.price)*int(o.crates)-int(o.get("paid",0))
+				landing[k]+=cells[k]
 				if k==0: coming_in+=cells[0]
 		revenue.append(["%s%s"%[o.city," contract" if row.reason=="" else " (failing)"],cells])
-	var owned=league.s.villages.filter(func(v):return v.owner==0) if league.active else []
-	if not owned.is_empty():
-		var villages=zero.call()
-		for k in range(1,LEDGER_DAYS):
-			for v in owned: villages[k]+=18+4*v.built.size()
-		revenue.append(["Village co-op exports",villages])
 	var expenses=[]
+	var partners=int(t.civic.get("partners",0))
+	if partners>0:
+		var cut=zero.call()
+		for k in LEDGER_DAYS: cut[k]=roundi(landing[k]*.05*partners)
+		going_out+=cut[0]
+		expenses.append(["Partner villages (5% each)",cut])
 	var payroll=zero.call()
-	var crew=0
-	for p in t.hired(): crew+=t.wage(p)
+	var crew=t.daily_wages()
 	for k in LEDGER_DAYS: payroll[k]=crew
 	if not paid_today:
 		payroll[0]=t.wages_due()
@@ -502,22 +537,17 @@ func ledger(t):
 		expenses.append(["San Plátano payroll",north])
 	if league.active:
 		var heroes=zero.call()
-		var councils=zero.call()
 		for h in league.s.heroes:
-			if h.owner!=0: continue
+			if h.owner!=0 or league.gone(h): continue
 			for k in LEDGER_DAYS: heroes[k]+=int(h.bids[0])
 			if int(h.hired)>=league.co.clock.day: heroes[0]-=int(h.bids[0])   # first pay is tomorrow
-		for v in owned:
-			for k in LEDGER_DAYS: councils[k]+=3*int(v.bids[0])
-			if int(v.hired)>=league.co.clock.day: councils[0]-=3*int(v.bids[0])
-		if league.s.paid!=league.co.clock.day: going_out+=heroes[0]+councils[0]
-		expenses.append(["Hero salaries",heroes])
-		if not owned.is_empty(): expenses.append(["Village wages",councils])
+		if league.s.paid!=league.co.clock.day: going_out+=heroes[0]
+		expenses.append(["Specialist salaries",heroes])
 		if int(league.s.back)>0:
 			var back=zero.call()
 			back[0]=int(league.s.back)
 			going_out+=back[0]
-			expenses.append(["Unpaid hero wages",back])
+			expenses.append(["Unpaid specialist salaries",back])
 	var bought=zero.call()
 	bought[0]=int(books.invested)+int(books.materials)+int(books.suckers)+int(books.mishap)+int(books.dividends)
 	expenses.append(["Settlement purchases",bought])
@@ -656,7 +686,7 @@ func contract_table(o,plan,active):
 	var at_sea=0
 	for v in tr.voyages:
 		if int(v.contract)==int(o.id): at_sea+=int(v.good)
-	var sub="%d crates × $%d = $%d   •   due %s"%[o.crates,o.price,o.price*o.crates,Paper.when(o.due)]
+	var sub="%d crates × $%d = $%d   •   %s"%[o.crates,o.price,o.price*o.crates,tr.terms(o)]
 	if o.get("strain","")!="": sub+="   •   "+o.strain+" only"
 	if active: sub+="   •   %d landed, %d at sea"%[o.landed,at_sea]
 	var status=("On track: paid "+Paper.when(plan.eta) if active else "Fits: paid "+Paper.when(plan.eta)) if good and plan.eta>0 else plan.reason+("   •   This contract will fail. Tear it up so the galley can buy again." if active else "")
@@ -729,7 +759,7 @@ func order_card(i):
 	var message=label(desc,row.reason,13,ink)
 	if good:
 		timers.append({"label":message,"eta":row.eta,"active":i.active})
-	var timeline="Due "+Paper.when(o.due)+"   /   Last ship "+Paper.when(tr.last_sailing(o))
+	var timeline=tr.terms(o)+"   /   Last ship "+Paper.when(tr.last_sailing(o))
 	if not i.active and o.has("expires"): timeline+="   /   Sign by "+Paper.when(minf(o.expires,tr.last_sailing(o)))
 	label(desc,timeline,12)
 	if i.active:

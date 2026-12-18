@@ -63,7 +63,7 @@ func play() -> void:
 	a.scan()
 	a.scan()
 	check(a.count("radio_post")==1 and a.count("auto_peel")==1 and a.count("peeler")==0,"Only machines within the wire's reach get power")
-	main.build_mode.spawn_by_id("generator","furniture",Vector3i(-4,-20,0))   # a second one beside the peeler and purifier
+	main.build_mode.spawn_by_id("generator","furniture",Vector3i(4,-20,0))   # a second one beside the peeler and purifier
 	a.scan()
 	check(a.count("radio_post")==1 and a.count("peeler")==1 and a.count("auto_peel")==1 and a.count("purifier")==1,"Machines in reach of the generator get power")
 	check(main.build_grid.find_child("PowerWires",true,false)!=null and main.build_grid.find_child("PowerWires",true,false).get_child_count()>=40,"A wire runs to each powered machine")
@@ -100,6 +100,25 @@ func play() -> void:
 	var shots: int = int(main.survivor.ammo.get("bananas", 0))
 	main.story.open_crate(int(lying.id))
 	check(t.crate(int(lying.id)).at == "fired" and int(main.survivor.ammo.get("bananas", 0)) == shots + 30, "O opens a crate on the ground for 30 bananas")
+	# Batch 1: Hale buys materials, wages rise 50 cents a level, sleep heals, specialists pay XP.
+	root.get_node("Inventory").add("wood", 3)
+	var cash_before: int = t.money
+	check(main.story.sell_material("wood") and t.money == cash_before + 1, "Hale buys one wood for $1")
+	check(t.wage_at(1) == 1.0 and t.wage_at(2) == 1.5 and t.wage_at(3) == 2.0 and t.wage_text(1.5) == "$1.50", "A level adds 50 cents to the day's wage")
+	p.health.health = 20.0
+	p.global_position = world._on_ground(preload("res://scripts/world/village_layout.gd").PLAZA)
+	await physics_frame
+	main.story.sleep_now(6)
+	await create_timer(.2).timeout
+	check(is_equal_approx(p.health.health, p.health.max_health) or main.day.imminent(), "Six hours of sleep heals fully")
+	var xp_before: float = float(t.civic.get("xp_total", 0))
+	var league = main.company.competition
+	if not league.s.heroes.is_empty():
+		league.discover(league.s.heroes[0], 0)
+		check(is_equal_approx(float(t.civic.get("xp_total", 0)), xp_before + 5.0), "Finding your first specialist: +5 XP")
+	p.mag = 0
+	p._handle_weapon()
+	check(p.reloading() or p.reserve <= 0, "An empty gun reloads itself")
 	var earned=a.progress().xp
 	a.gain(.5)
 	check(a.progress().xp==earned+.5,"Half XP preserved")

@@ -6,9 +6,9 @@ const Paper = preload("res://scripts/ui/paper.gd")
 
 const BRANCHES := ["Builder", "Negotiation", "Recruiting", "Strength", "Gunsmith"]
 const RANKS := {
-	"Builder": ["Peel turrets you aim by hand", "Purifiers, slaughterhouses and soccer fields", "Auto turrets that fire on their own"],
+	"Builder": ["Manual turrets, banana stand (Lv 2), rum (Lv 4)", "Purifiers, slaughterhouses, soccer fields, canoes (Lv 6)", "Auto turrets, repeater sales (Lv 8)"],
 	"Negotiation": ["+$1 a crate on new contracts", "+$2 a crate on new contracts", "+$3 a crate on new contracts"],
-	"Recruiting": ["+3 selling points on hero offers", "+6 selling points on hero offers", "+9 selling points on hero offers"],
+	"Recruiting": ["+3 points with every specialist", "+6 points with every specialist", "+9 points with every specialist"],
 	"Strength": ["Take 8% less damage", "Take 16% less damage", "Take 24% less damage"],
 	"Gunsmith": ["Banana bursts hit 15% harder", "Banana bursts hit 30% harder", "Banana bursts hit 45% harder"]}
 const INK := {"Builder": Color("8a5a1c"), "Negotiation": Color("2f6b45"), "Recruiting": Color("2a5d8c"), "Strength": Color("a33a2a"), "Gunsmith": Color("6a4a8c")}

@@ -74,12 +74,15 @@ func restore() -> void:
 		site.town.alarm=false
 		update_flag(site)
 	main.build_grid.north_allowed=co.s.met and not occupied
-	exchange.visible=mode!="Hard" and not state.held.is_empty()
+	exchange.visible=has_exchange()
+
+func has_exchange() -> bool:
+	return mode!="Hard" and state.held.values().any(func(row):return not row.has("camp"))
 
 func choose(difficulty: String) -> void:
 	if not rules.modes.has(difficulty): return
 	state.mode=difficulty
-	exchange.visible=mode!="Hard" and not state.held.is_empty()
+	exchange.visible=has_exchange()
 	state.orders.clear()
 	for site in sites.values(): site.town.difficulty=mode
 
@@ -90,7 +93,7 @@ func deployed(id: String) -> bool:
 	return raid.active and raid.targets.has(id)
 
 func strength(day: int) -> int:
-	return General.total(rules,maxi(1,day-int(state.start)+1),mode,1 if occupied else 0)
+	return General.total(rules,day,mode)+(int(main.town_world.town.civic.get("anger",0)) if General.garrison_day(day) else 0)
 
 func total(plan: Dictionary) -> int:
 	var sum:=0
@@ -98,26 +101,13 @@ func total(plan: Dictionary) -> int:
 	return sum
 
 func plan(day: int,night:=false) -> Dictionary:
-	if co.competition.won: return {}
-	var n:=strength(day)
-	if night:
-		if n<rules.night_threshold: return {}
-		n=ceili(n*float(rules.night_fraction))
-	var key:=str(day)+("n" if night else "d")
-	if state.orders.has(key): return state.orders[key]
-	var targets: Array=[]
-	for site in sites.values():
-		if not owned(site.id): continue
-		var rec: Dictionary=state.sites[site.id]
-		var stock: int=co.s.fruit if site.id=="ridge" else site.town.count("store")
-		var risk:=minf(.45,.02*stock+.06*int(rec.today if day>clock.day else rec.yesterday))
-		targets.append({"id":site.id,"weight":1.+risk})
-	state.orders[key]=General.split(n,targets,night,day)
-	return state.orders[key]
+	if night or co.competition.won or not General.garrison_day(day): return {}
+	return {"port":strength(day)}
 
 func day_plan() -> Dictionary:
-	if main.day.first_due>=0 and not main.day.raided: return {"port":int(rules.opening[0])}
-	return plan(clock.day,main.day.night_pending())
+	if main.day.first_due>=0 and not main.day.raided: return {"port":6}
+	if main.day.imminent() and main.day.is_river(): return {"port":6+2*main.day.river_week()}
+	return plan(clock.day) if main.day.last_garrison!=clock.day else {}
 
 func warning(order: Dictionary,detail:=false) -> String:
 	var lines:=PackedStringArray()
@@ -130,24 +120,17 @@ func warning(order: Dictionary,detail:=false) -> String:
 		var text: String=sites[id].title+"  "+count
 		if detail:
 			var types:=General.kinds(rules,total(order),n)
-			for k in rules.specialists:
+			for k in ["fast","heavy","sniper","rocket","second","sergeant","saboteur","thief"]:
 				if types.has(k): text+="  ·  "+("%d "%types.count(k) if mode=="Easy" else "")+str(k)
 		lines.append(text)
 	return "   /   ".join(lines)
 
 func wire(detail:=false) -> String:
 	if co.competition.won: return "Free republic • No more collections."
-	if main.day.first_due==-1.: return "Awaiting the matriarch’s instructions."
-	var parts:=PackedStringArray()
-	var day: int=clock.day
-	if not main.day.raided:
-		parts.append(("First collection" if main.day.first_due>=0 else "Today noon")+"   "+warning(day_plan(),detail))
-	if not main.day.night_done and not plan(day,true).is_empty():
-		parts.append("Tonight 9 pm   "+warning(plan(day,true),detail))
-	if mode!="Hard":
-		parts.append("Tomorrow noon   "+warning(plan(day+1),detail))
-		if not plan(day+1,true).is_empty(): parts.append("Tomorrow 9 pm   "+warning(plan(day+1,true),detail))
-	return ("\n" if detail else "   ✦   ").join(parts) if not parts.is_empty() else "Next dispatch at midnight."
+	if main.day.imminent() and main.day.is_river():
+		return "Attack within 30 minutes   •   Nobody is watching the dock" if co.home.lookout("dock").is_empty() else "Boats on the river!   •   "+warning(day_plan())
+	if main.day.countdown()=="": return "Next attack unknown   •   Search fallen soldiers for their orders."
+	return main.day.countdown()+"   •   11 pm   "+warning(plan(main.day.garrison_day()),detail)
 
 func threatened(id: String) -> bool:
 	if not owned(id) or deployed(id): return true
@@ -170,12 +153,8 @@ func morning(d: int) -> void:
 		rec.today=0
 	if mode=="Easy":
 		for uid in state.held.keys():
-			if d>=int(state.held[uid].day)+int(rules.easy_return): release(uid)
+			if not state.held[uid].has("camp") and d>=int(state.held[uid].day)+int(rules.easy_return): release(uid)
 	prepare_forecasts()
-	if main.day.first_due==-2. and not lost and not co.competition.won:
-		var words:=["“You call that a harvest? My moustache grows faster.”","“All yellow objects are property of the state. Yes, even the moon.”","“I have nationalized tomorrow. Please plan accordingly.”"]
-		main.story.say("RADIO BOMBARDÓN   /   Day %d\n%s\n%s"%[d,words[d%words.size()],warning(plan(d))],8.)
-
 func log_event(words: String) -> void:
 	state.log.push_front("Day %d   •   "%clock.day+words)
 	state.log.resize(mini(12,state.log.size()))
@@ -224,19 +203,19 @@ func check_flag(id: String,enemy_here: bool,dt: float) -> void:
 	if not owned(id): return
 	var site: Dictionary=sites[id]
 	var rec: Dictionary=state.sites[id]
-	var danger: bool=enemy_here and rec.damage>=rules.depot_hp and rec.fire>co.now()
+	var danger: bool=enemy_here and raid.garrison and id=="port"
 	var target: Vector2=site.plaza if enemy_here else Vector2.INF
 	if site.town.rally!=target:
 		site.town.rally=target
 		for p in site.town.with_job("guard"): p.task={}
-	if not danger or rallied(site):
+	if not danger or (not player.dead and (co.here-VL.RL.CENTER).distance_to(site.plaza)<rules.flag_radius) or site.town.with_job("guard").any(func(p):return p.bonked<=0):
 		if rec.hold>0:
 			rec.hold=0.
 			update_flag(site)
 		return
 	if rec.hold==0:
 		pass  # bugle call off until it has a better sound
-		log_event(site.title+" flag falling! Reach the plaza or repair the depot.")
+		log_event(site.title+" flag falling! Reach the plaza or revive a guard.")
 	rec.hold+=dt
 	update_flag(site)
 	if rec.hold>=rules.hold_seconds[id]: fall(id)
@@ -244,7 +223,7 @@ func check_flag(id: String,enemy_here: bool,dt: float) -> void:
 func alert() -> String:
 	for id in sites:
 		var r: Dictionary=state.sites[id]
-		if r.hold>0: return "%s   •   Flag falls in %ds! Reach the plaza or repair in L"%[sites[id].title,ceili(rules.hold_seconds[id]-r.hold)]
+		if r.hold>0: return "%s   •   Flag falls in %ds! Reach the plaza or revive a guard"%[sites[id].title,ceili(rules.hold_seconds[id]-r.hold)]
 	if raid.retake: return "Reclaim San Plátano   •   Clear the garrison and raise the flag"
 	var info:=PackedStringArray()
 	for id in raid.targets:
@@ -297,6 +276,7 @@ func sync_people() -> void:
 		for p in sites[id].town.people:
 			if state.held.has(p.id): status(id,p,"held")
 			elif state.leader==p.id: status(id,p,"leader")
+			elif p.get("away","")=="returned": status(id,p,"returned")
 			elif p.get("away","")=="carried":
 				if not raid.active: status(id,p,"")
 			elif id=="ridge" and co.north.people.find(p)!=co.s.driver and state.sites.ridge.evac>=0: status(id,p,"evacuating")
@@ -331,6 +311,7 @@ func hold(id: String,p: Dictionary) -> void:
 	if p.id==state.leader: state.leader=""
 	if p.id!="founder":
 		var t: RefCounted=sites[id].town
+		if t.guns_needed: record.gun=t.drop_gun(p)   # it falls where they were taken
 		if p.hired: t.dismiss(p.id)
 		p.hired=false
 		p.job="idle"
@@ -340,7 +321,7 @@ func hold(id: String,p: Dictionary) -> void:
 	log_event(p.name+" held by the General • L for rescue")
 
 func _process(_dt:float) -> void:
-	if not main or not main.exploring or state.is_empty() or lost or co.card.is_open: return
+	if not main or not main.exploring or state.is_empty() or lost or raid.active or co.card.is_open: return
 	var missing=state.held.values().filter(func(row):return row.get("unread",false))
 	if missing.is_empty(): return
 	var items=[]
@@ -348,12 +329,15 @@ func _process(_dt:float) -> void:
 		row.unread=false
 		items.append({"line":row.name+"   /   "+row.role,"value":sites[row.site].title})
 		items.append({"say":row.skills})
+		if String(row.get("gun",""))!="": items.append({"say":"They dropped their %s. It's back on your shelf at the workbench."%main.story.GUNS[row.gun]})
 	var rescue_text="Hard difficulty has no prisoner exchanges or automatic releases."
 	if mode!="Hard":
 		rescue_text="Take $%d per person to the wooden mountain bridge. Press E at the exchange and choose Exchange. Reassign their jobs when they return."%rules.rescue_fee
 		if mode=="Easy": rescue_text+=" Unpaid captives return after %d days."%rules.easy_return
+	var search=missing.any(func(row):return row.has("camp"))
+	if search: rescue_text="M • Search the yellow zone, clear the army camp and escort survivors home or to a travel point."
 	items.append({"say":rescue_text})
-	if mode!="Hard": items.append({"text":"Mark the exchange on my compass","do":mark_exchange})
+	if mode!="Hard" and not search: items.append({"text":"Mark the exchange on my compass","do":mark_exchange})
 	items.append({"text":"Review all captives","do":co.ui.show.bind(board)})
 	co.card.open(func():return {"title":"Citizen captured" if missing.size()==1 else "%d citizens captured"%missing.size(),"who":"URGENT   /   WORKFORCE LOSS","corner":"Day %d"%clock.day,"width":810.,"items":items,"close":"Resume"})
 
@@ -400,7 +384,7 @@ func track_exchange() -> void:
 	co.card.close()
 
 func rescue(uid: String) -> void:
-	if mode=="Hard" or not state.held.has(uid) or not co.near(exchange_at(),9.): return
+	if mode=="Hard" or state.held.get(uid,{}).has("camp") or not state.held.has(uid) or not co.near(exchange_at(),9.): return
 	if co.home.money<int(rules.rescue_fee): return
 	co.home.book(-int(rules.rescue_fee),"mishap","Prisoner exchange")
 	release(uid)
@@ -438,6 +422,9 @@ func relinquish(s: Dictionary,escaped: bool) -> void:
 	var p: Dictionary=sites[s.site].town.person(uid)
 	if escaped:
 		hold(s.site,p)
+		if mode=="Hard":   # nobody sells prisoners back on Hard, so there's a camp to raid instead
+			var i:int=main.expedition.target("Army")
+			if i>=0: state.held[uid].camp=i
 		raid.report.local[s.site].held+=1
 	else:
 		p.pos=pos
@@ -547,6 +534,12 @@ func fall(id: String) -> void:
 	if not owned(id): return
 	var site: Dictionary=sites[id]
 	var rec: Dictionary=state.sites[id]
+	if id=="port":
+		rec.hold=0.
+		if raid.garrison and not raid.retreating:
+			main.expedition.defeat()
+			raid.retreat()
+		return
 	rec.occupied=true
 	rec.hold=0.
 	state.orders.clear()
@@ -612,11 +605,11 @@ func reclaim() -> void:
 func interactions(add: Callable) -> void:
 	if occupied:
 		add.call("retake","Raise the company flag" if state.liberated else "Challenge the garrison",co.ORIGIN,5.,1.,reclaim,-5.)
-	if not state.held.is_empty() and mode!="Hard":
+	if has_exchange():
 		add.call("rescue","Arrange a prisoner exchange",exchange_at()-VL.RL.CENTER,9.,0.,co.ui.show.bind(board),-4.)
 
 func board() -> Dictionary:
-	var items: Array=[{"say":wire(true)},{"say":"If the depot is down, crops are burning and everyone falls, the General can hold the plaza. Return to the flag, rescue someone or repair the depot to interrupt him."}]
+	var items: Array=[{"say":wire(true)},{"say":"When all guards are down, the garrison can capture the plaza. Reach the flag or revive a guard to interrupt the capture."}]
 	for site in sites.values():
 		var id: String=site.id
 		if id=="ridge" and not co.s.signed: continue
@@ -638,10 +631,13 @@ func board() -> Dictionary:
 	if state.leader!="" and not state.held.has("founder"):
 		items.append({"text":"Return as "+co.home.civic.name,"off":"Wait until the raid ends" if raid.active else "","tip":"Resume as the founder. Your replacement returns to the civilian roster.","do":resume_founder})
 	items.append({"line":"Held by the General","value":str(state.held.size())})
-	if mode!="Hard" and not state.held.is_empty():
+	if has_exchange():
 		items.append({"text":"Stop tracking exchange" if state.get("track_exchange",false) else "Track mountain crossing","tip":"Follow the compass diamond to the exchange. Raids take priority.","do":track_exchange})
 	for uid in state.held:
 		var row: Dictionary=state.held[uid]
+		if row.has("camp"):
+			items.append({"line":row.name,"value":"Escort to a travel point" if row.get("escort",false) else "M • Search the yellow zone"})
+			continue
 		var note:="No exchanges on Hard" if mode=="Hard" else "Meet the exchange at the mountain bridge • $%d"%rules.rescue_fee
 		if mode=="Easy": note+="   •   Returns Day %d"%(row.day+rules.easy_return)
 		if row.has("skills"): items.append({"say":row.role+"   /   "+row.skills})

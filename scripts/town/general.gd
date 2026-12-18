@@ -1,13 +1,11 @@
 extends RefCounted
-## Pure campaign clock. The first seven strengths are the designer's explicit sequence.
-static func total(rules: Dictionary, day: int, mode: String, occupied:=0) -> int:
-	var steps: Array=rules.opening
-	var n:=int(steps[clampi(day-1,0,steps.size()-1)])
-	if day<=1: return n
-	for i in range(steps.size(),day):
-		n=ceili(n*float(rules.growth))
-		if n>=rules.reserve_limit: break
-	return mini(int(rules.reserve_limit),ceili(n*float(rules.modes[mode]))+occupied*int(rules.outpost_bonus))
+## Garrisons march on day 5, then every third day (8, 11, 14…): 25 troops, then 20% more each time.
+static func garrison_day(day:int) -> bool:
+	return day>=5 and (day-5)%3==0
+
+static func total(rules:Dictionary,day:int,_mode:String,_occupied:=0) -> int:
+	if not garrison_day(day): return 0
+	return mini(int(rules.reserve_limit),roundi(25*pow(1.2,(day-5)/3)))
 
 static func split(count: int, targets: Array, night:=false, seed_day:=0) -> Dictionary:
 	var out: Dictionary={}
@@ -30,17 +28,14 @@ static func split(count: int, targets: Array, night:=false, seed_day:=0) -> Dict
 		out[targets[index].id]+=1
 	return out
 
-static func kinds(rules: Dictionary, strength: int, size: int) -> Array:
-	var result: Array=[]
-	result.resize(size)
-	result.fill("rifle")
-	var slot:=size-1
-	for key in rules.specialists:
-		var spec: Array=rules.specialists[key]
-		if strength<int(spec[0]): continue
-		for i in maxi(1,size/int(spec[1])):
-			if slot<1: break
-			result[slot]=key
-			slot-=1
+static func kinds(_rules:Dictionary,strength:int,size:int) -> Array:
+	var result=[]
+	var extra=["fast","heavy","sniper","rocket","second","sergeant"]
+	var rank=0
+	while rank<extra.size() and strength>=roundi(25*pow(1.2,rank+1)): rank+=1
+	for i in size:
+		if i%4==2 and rank: result.append(extra[(i/4)%rank])
+		elif i==3 and rank%2==1: result.append("saboteur")
+		elif i==5 and rank>=1: result.append("thief")
+		else: result.append("rifle")
 	return result
-

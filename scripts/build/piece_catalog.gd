@@ -92,10 +92,11 @@ static func _load() -> void:
 	_pieces.append_array(sorted)
 
 ## Build menu rows, by what a piece is for.
-const ROWS := ["Walls & floors","Homes","Defense","Food","Water","Happiness","Utilities"]
+const ROWS := ["Walls & floors","Homes","Defense","Food","Water","Happiness","Utilities","Shops"]
 
 static func row_of(d: Dictionary) -> int:
 	var id: String = String(d.get("base_id", d.get("id", "")))
+	if id in preload("res://scripts/town/shops.gd").LIST: return 7
 	if id in ["cottage","bed","workbench"]: return 1
 	if id in ["barricade","stone_wall","guard_tower","hand_peel","auto_peel"]: return 2
 	if id in ["coop","dairy","butcher","peeler"]: return 3
@@ -105,6 +106,10 @@ static func row_of(d: Dictionary) -> int:
 	return 0
 
 const Services={
+	"stand":["NOT a Banana Stand",4,1,1,"Lv 2 • $0.50 per banana. Bake aging fruit.",0,10],
+	"rum":["Platanera Rum",5,2,1,"Lv 4 • Drinks at $2. Risk of fines.",0,20],
+	"canoe":["Leaf canoes",8,3,2,"Lv 6 • Sell banana leaf boats at $6.",0,35],
+	"arms":["Banana Repeaters",8,6,3,"Lv 8 • $12 per sale. Angers the General.",0,50],
 	"coop":["Chicken coop",0,0,0,"+4 food from eggs",0,30],
 	"dairy":["Dairy cow",0,0,0,"+6 food from milk",0,40],
 	"butcher":["Slaughterhouse",8,5,2,"+8 food from meat",0],
@@ -116,7 +121,7 @@ const Services={
 	"road":["Paved path",0,0,0,"Flat walkable path",0],
 	"generator":["Generator",0,4,0,"Powers up to 4 machines within 14 m by wire. Gears come from watches, crystals from necklaces (workbench).",0,0,{"gear":3,"crystal":2}],
 	"radio_post":["Radio tower",6,4,0,"Needs power. Assign a recruiter to attract citizens",0],
-	"hand_peel":["Peel turret",5,4,1,"+5 defense. Hold T nearby during raids. Uses stored bananas.",5],
+	"hand_peel":["Peel turret",5,4,1,"+5 defense. You or a guard fire it. Load it with banana crates (holds 120).",5],
 	"auto_peel":["Auto turret",8,7,3,"+10 defense. Needs power. Fires during raids using stored bananas.",10]}
 static func menu(row: int) -> Array:
 	if row == 0: return pieces()

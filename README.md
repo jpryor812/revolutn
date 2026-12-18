@@ -2,7 +2,13 @@
 
 Start with $100 and two banana trees in the Republic of Platanera, 1910. The village stays open around the clock.
 
+See the [current player interaction guide](docs/INTERACTION_GUIDE.md) for controls, quests, trade, partnerships and combat.
+
 ## Play on Mac
+
+```sh
+cd ~/Downloads/settlement-defender-game/banana-company && zsh "Play Banana Company.command"
+```
 
 Double-click **Play Banana Company.command** in Finder. The launcher uses the Godot 4.7.2 app in Downloads or Applications. You can also open this folder’s **project.godot** in Godot and run the main scene with F5.
 
@@ -10,7 +16,30 @@ Enter your founder and company names, pick a difficulty and choose **Step Ashore
 
 Choose **Graphics** on the title screen or press **Esc** on foot. Balanced defaults to 30 FPS with reduced shadows and 85% 3D resolution. Low power caps at 24 FPS with 70% resolution and no directional shadows. High restores full resolution, longer shadows and a 60 FPS cap. Menus and text stay at native resolution. The preference is saved separately from your company. Unfocused windows are limited to 10 FPS. Time still runs in the background unless you pause.
 
-For a short recruiting tryout, double-click **Preview Recruiting.command**. This starts a separate staged scenario with $180 and a final-round decision in 20 game minutes (10 seconds of unpaused play). Set a salary, consider one gift, close the menu and check **K → Gazette** when the decision comes through. Preview saves are temporary and separate from the campaign.
+For a short recruiting tryout, double-click **Preview Recruiting.command**. This starts a separate staged scenario with $180 and a final-round decision in 20 game minutes (20 seconds of unpaused play). Make a few pitches and promises, close the menu and check **K** when the decision comes through. Preview saves are temporary and separate from the campaign.
+
+## Current campaign
+
+1. Press E to accept Remedios’s offer. Make the revolver and hire Lupe and Beto as guards. After the opening skirmish, garrisons attack at 11 pm every third day. Watch for a separate weekly river attack.
+2. Meet Chencho. In L → Hiring make him a picker and Tomás a hauler. They replant two crates. Buy the missing cottage materials at the dock, build near the green plot and welcome Nico and Nena as shippers.
+3. Open L → Shipping. Sign the first order, check the departure and arrival days and leave enough cash for wages. One game hour takes a minute at normal speed. Z at a bed or the plaza opens the sleep picker.
+4. Use M to find your way, clear camps and help village councils. Every village uses two requests and a defense. Each partner sends residents and crates, adds a flexible slot and takes a 5% share of completed orders.
+
+## Campaign checks
+
+From this directory run these Godot integration and rules checks.
+
+```sh
+for suite in labor rhythm frontier partners fleet shops campaign_cycle
+do
+  zsh "Play Banana Company.command" --headless --fixed-fps 30 -s "res://tests/test_${suite}.gd" || break
+done
+```
+
+<details>
+<summary>Historical playtest notes and tests for the previous campaign</summary>
+
+The controls, timings, expansion and raid rules below describe the earlier version.
 
 ## On foot
 
@@ -105,10 +134,10 @@ Puerto Platanera and San Plátano share the defense system. The smaller villages
 
 ## The competition
 
-Open Chapter 2 in the journal to start competing with Imperial Fruit, El Dorado and Paradise Produce. **K → Gazette** shows the morning edition, rivals and specialist payroll. Rival companies have simulated budgets, bidding preferences, scouts and research programs.
+Open Chapter 2 in the journal to start competing with Imperial Fruit, El Dorado and Paradise Produce. **K** opens the Specialists sheet. Rival companies have simulated budgets, bidding preferences, scouts and research programs.
 
-- **Recruit.** Ride north to gold flags and press **E**. Each post can reveal one visitor a day. Rivals also scout, so check the public list even if you stay home. One to three people from each of ten professions appear per campaign. A private signing costs 15 times market salary upfront plus 150% of market salary per day, rounded up. Leaving a meeting opens the public auction.
-- **Make an offer.** A positive salary is a live bid. Offer $0 to withdraw. Each round lasts 24 hours from discovery. Spend cash on one action per recruit per round. Each company may purchase each action just once for that recruit. Action points accumulate and spending is final. Current salary scores 1.5 points per dollar per day offered. A raise replaces the previous offer. The finder gets 7.5 extra points. Three preferences apply individual rates to current counts without a cap. Happy residents are estimated from each town’s population and happiness, plus three per paid cooperative. Only competing totals are visible. The winning salary locks at signing. The finder wins a tie for first if they bid. Wages start at 6 pm the day after signing. Unpaid specialist and cooperative wages suspend benefits until settled in the Gazette.
+- **Recruit.** Ride north to gold flags and press **E**. Each post can reveal one visitor a day, and rivals scout too. Every company then has four days to pitch and make promises. The most points signs them, and they move to town.
+- **Win them over.** Three pitches and two promises a day for each specialist. A pitch scores how much they care times your grade. Salary is worth two points a dollar. Promises cost half now and half when they sign. `scripts/town/recruiting.gd` holds every number.
 - **Villages.** Find Santa Esperanza and Las Brisas on the mountain road. Only companies that have visited a council can participate in its five-day vote. Offer a salary for three local jobs. Build on site or reserve funds for a project. A deposit earns two thirds support and is returned if you lose. Physical improvements stay regardless. A cooperative sends $18 plus $4 per improvement daily before wages.
 - **Exports.** A new hotel tender opens every 24 hours. A lower price and higher reputation improve your bid. Winning gives you two days to sign in **O**. Load the order and deliver fresh fruit to earn the revenue. The galley and regular telegrams continue.
 - **Lab.** Fund a $10 trial each day. At midnight gain 20 points plus 12 per botanist and 8 per scientist. At 100 the first company controls the premium and hotel orders for five days. New capital harvests take the selected variety. Old crates keep their identity.
@@ -182,3 +211,5 @@ G="$HOME/Downloads/Godot.app/Contents/MacOS/Godot"
 The defense test covers both raid times, reinforcement waves, interrupted carries, evacuation, occupation, recovery, succession and manual saves. The siege test leaves an evacuated San Plátano to a live 15-person raid with no scripted hits or flag progress.
 
 The campaign test checks the contract, clock, guard posts, knockouts, planting, skills, housing, happiness, project rewards and save restoration. The management test uses a separate temporary save and checks the live mode switch, map discovery, assignment, planting, building, time controls and payday. Run it without `--headless` for windowed captures in /tmp. The Day 1 test walks the full route and uses a dedicated test save.
+
+</details>

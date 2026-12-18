@@ -118,6 +118,8 @@ func bag(row: Dictionary, flying: bool) -> void:
 		Art._box(pants,Vector3(.17,.085,.63),"435776",Vector3(side*.12,.075,.08),Vector3(0,side*.14,0))
 	Art._box(pants,Vector3(.42,.11,.24),"34415e",Vector3(0,.085,-.19))
 	Art._box(n,Vector3(.28,.12,.11),"89482d",Vector3(.13,.08,.54))
+	if int(row.get("orders",0))>0:   # folded orders sticking out: worth searching this one
+		Art._box(n,Vector3(.34,.02,.24),"f4ecd2",Vector3(-.24,.19,.05),Vector3(0,.4,.25))
 	Art._part(n,Fruit.banana(),"ffd336",Vector3(0,.16,.55),Vector3(0,PI/2,0),Vector3.ONE*2.6)
 	for i in 3: Art._tube(n,.085,.085,.035,"ffcb37",Vector3(.12*i,.06,.27))
 	for obj in [cap,pants]:

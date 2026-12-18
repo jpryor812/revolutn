@@ -1,6 +1,8 @@
 extends Node3D
 
 const TITLE_COLOR := Color("f5f1d9")
+var expedition=preload("res://scripts/town/expedition.gd").new()
+var nights=preload("res://scripts/town/night_watch.gd").new()
 var management: CanvasLayer
 var overview: Camera3D
 var survivor: CharacterBody3D
@@ -25,6 +27,7 @@ var world_environment: WorldEnvironment
 var exploring := false
 var night := false
 var photo_mode := false
+var fast_forward := false   # hold F on foot: the world runs at 4x
 var elapsed := 0.0
 var capture_path := ""
 var capture_frame := 0
@@ -324,6 +327,7 @@ func _enter_settlement() -> void:
 	founder.release_focus()
 	firm.release_focus()
 	exploring = true
+	expedition.reset()   # place the starting camps now, not on the first frame after
 	_update_frame_limit()
 	survivor.set_active(true)
 	title_group.visible = false
@@ -418,10 +422,6 @@ func _unhandled_input(event: InputEvent) -> void:
 				_enter_settlement()
 			KEY_TAB:
 				_show_overview()
-			KEY_F:
-				photo_mode = not photo_mode
-				if exploring: hud.visible = not photo_mode
-				else: interface.visible = not photo_mode
 			KEY_N:
 				_toggle_night()
 			KEY_K:
@@ -469,9 +469,9 @@ func _on_trade_news(kind: String, info: Dictionary) -> void:
 			if info.get("where", "") in ["store", "ship"]:
 				story.say("A crate on the %s has turned brown. Ship sooner." % ("pier" if info.where == "ship" else "storehouse"), 4.0)
 
-## K: the heroes list once the rival companies have arrived, the company overview before.
+## K: the specialists list once the rival companies have arrived, the company overview before.
 func _open_heroes() -> void:
-	if company.competition.active: company.competition.ui.show("Heroes")
+	if company.competition.active: company.competition.ui.show("Specialists")
 	else: company.ui.show(company.ui.hub)
 
 ## M: the map of the republic (fog of war) once the rival companies have arrived.
@@ -480,9 +480,9 @@ func _open_map() -> void:
 	else:
 		day.stop_waiting()
 		story.card.open(func():
-			var items: Array = []
+			var items: Array = [{"custom":company.competition.ui.map_view}]
 			campaign.travel_rows(items)
-			return {"title": "Fast travel", "who": "The full map opens in Chapter 2", "items": items})
+			return {"title": "Fast travel", "who": "Search the yellow circle for prisoners. Red dots mark camps.", "items": items})
 
 func _show_overview() -> void:
 	if management and exploring:
@@ -527,12 +527,22 @@ func _process(delta: float) -> void:
 			_apply_daylight(day.clock.daylight())
 			if building:
 				hud.set_settlement_stats(SettlementStats.compute(build_grid, day, town_world.town,company))
-			hud.set_clock(day.clock.label())
+			_fast_forward()
+			hud.set_clock(day.clock.label()+("   ▶▶ 4×" if fast_forward else ""))
 			_show_purse()
 	if not capture_path.is_empty():
 		capture_frame += 1
 		if capture_frame == 100:
 			_capture.call_deferred()
+
+## Hold F to run the world at 4x: not in a fight, a menu or the build menu.
+func _fast_forward() -> void:
+	var want: bool = Input.is_physical_key_pressed(KEY_F) and survivor.active and not survivor.dead \
+		and not story.card.is_open and not inventory_screen.is_open and not (build_mode and build_mode.enabled) \
+		and not town_world.raid.active and not day.imminent()
+	if want == fast_forward: return
+	fast_forward = want
+	Engine.time_scale = 4.0 if want else 1.0
 
 func _show_purse() -> void:
 	var t: RefCounted = town_world.town
@@ -659,6 +669,10 @@ func _build_day() -> void:
 	company = load("res://scripts/town/company.gd").new()
 	add_child(company)
 	company.setup(self)
+	add_child(nights)
+	nights.setup(self)
+	add_child(expedition)
+	expedition.setup(self)
 	updates = load("res://scripts/ui/daily_updates.gd").new()
 	hud.add_child(updates)
 	updates.setup(self)
@@ -842,10 +856,12 @@ func load_settlement(quiet := false) -> void:
 		survivor.respawn()
 	if data.has("day"):
 		day.load_state(data["day"])
-	company.restore(data.get("company",{}))
+	company.restore(data.get("company",{}),true)
 	if data.has("village"):
 		town_world.load_state(data["village"])
-		company.competition.ledger_loaded()
+	expedition.reset()
+	company.competition.restore()
+	company.competition.ledger_loaded()
 	if data.has("story"):
 		story.load_state(data["story"])
 	survivor.health.health = clampf(float(data.get("health",100)),1,100)

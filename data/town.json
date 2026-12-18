@@ -1,5 +1,5 @@
 {
-  "_readme": "Day 1 prices, people and timings. Owned by the gameplay lane; the numbers are proven by tests/test_economy.gd and explained in docs/ECONOMY.md. Minutes are game minutes, seconds are real seconds (1 game minute = 2 real seconds).",
+  "_readme": "Day 1 prices, people and timings. Owned by the gameplay lane; the numbers are proven by tests/test_economy.gd and explained in docs/ECONOMY.md. Minutes are game minutes, seconds are real seconds (1 game minute = 1 real second).",
   "money": {"expansion": 30, "donkey": 12, "start": 100, "plot": 50, "horse": 15, "wage": 1, "wood": 1, "cloth": 1, "scrap_metal": 2, "stone": 2, "hat": 3},
   "market": {"prices": [4, 3, 2], "depth": [16, 12], "_note": "the first 16 crates of a day sell at $4, the next 12 at $3, the rest at $2"},
   "cart": {"cost": {"wood": 12, "scrap_metal": 4}, "capacity": 12, "speed": 3.4, "unload_seconds": 0.8},
@@ -10,12 +10,12 @@
   },
   "field": {"columns": 6, "rows": 8, "old_plants": [39, 44]},
   "growth": {
-    "new_minutes": 240, "old_minutes_left": 95, "neglect": 1.0,
+    "new_minutes": 360, "old_minutes_left": 95, "neglect": 1.0,
     "care_minutes": 100, "care_wanted": 45,
     "_note": "a minded plant grows at full speed for care_minutes after each visit, a neglected one at `neglect` of it"
   },
-  "work": {"plots_per_farmer": 4, "walk": 2.6, "run": 4.6, "carry": 2, "tend": 7.0, "plant": 6.0, "harvest": 5.0, "lift": 1.6, "drop": 1.2, "lumber_minutes": 240, "lumber_yield": 10, "talent_plots": 1, "talent_carry": 1, "talent_aim": 0.12},
-  "bonk_seconds": 24.0,
+  "work": {"plots_per_farmer": 4, "walk": 2.6, "run": 4.6, "carry": 2, "tend": 7.0, "plant": 6.0, "harvest": 5.0, "lift": 1.6, "drop": 1.2, "lumber_minutes": 2880, "lumber_faster": 240, "mine_stone": 5, "mine_metal": 5, "lumber_yield": 10, "talent_plots": 1, "talent_carry": 1, "talent_aim": 0.12},
+  "bonk_seconds": 40.0,
  "raid": {
   "general": {
     "opening": [6,8,11,15,20,26,35], "growth": 1.33, "simultaneous": 40, "reserve_limit": 10000,

@@ -157,7 +157,7 @@ func _need(key: String, row: Array) -> void:
 	if key == "Defense":
 		var guards: Array = g.town.with_job("guard")
 		if not guards.is_empty():
-			have.add_child(_tile(null, "Guards ×%d" % guards.size(), "+%d" % Stats.guard_points(g.town), "Each guard adds their level.\n%s" % ", ".join(guards.map(func(p): return "%s (level %d)" % [p.name, g.town.level(p, "guard")])), "Defense"))
+			have.add_child(_tile(null, "Guards ×%d" % guards.size(), "+%d" % Stats.guard_points(g.town), "Each guard with a gun adds their level.\n%s" % ", ".join(guards.map(func(p): return "%s (%s)" % [p.name, "no gun" if g.town.gun_of(p) == "" else "level %d" % g.town.level(p, "guard")])), "Defense"))
 	if key == "Happiness":
 		if int(g.town.civic.get("bonus_until", 0)) >= g.town.day: have.add_child(_tile(null, "Bonus", "+4", "A bonus paid this week cheers everyone up: +4", "Happiness"))
 		if g.town.owed > 0: have.add_child(_tile(null, "Unpaid wages", "−4", "Owed wages cost 4 happiness until paid.", "Happiness"))
@@ -213,6 +213,12 @@ func _build_tile(def: Dictionary, key: String, each: int) -> Control:
 	if locked: lines.append("Locked: Builder rank %d (L → Skills)" % rank)
 	else: lines.append("Click to place it")
 	var tile := _tile(def, String(def.name), "+%d" % each, "\n".join(lines))
+	# The price under every piece: money first, then materials. Red when you can't pay it yet.
+	var price := Paper.label(Inventory.price_text(def), 11, Paper.LABEL_GREEN if _affordable(def) else Paper.LABEL_RED, Paper.typed(), true)
+	price.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	price.custom_minimum_size.x = TILE + 26
+	price.mouse_filter = Control.MOUSE_FILTER_PASS
+	tile.add_child(price)
 	if locked: tile.modulate = Color(1, 1, 1, 0.45)
 	else:
 		tile.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -220,6 +226,12 @@ func _build_tile(def: Dictionary, key: String, each: int) -> Control:
 			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 				g.map_action(String(def.id)))
 	return tile
+
+func _affordable(def: Dictionary) -> bool:
+	var civic: Dictionary = g.town.civic
+	for id in def.get("parts", {}):
+		if int(civic.get(id, 0)) < int(def.parts[id]): return false
+	return g.town.money >= int(def.get("price", 0)) and Inventory.can_afford(def.get("cost", {}))
 
 ## A picture tile: a rendered model of the piece (or a drawn icon for things that aren't pieces),
 ## its name underneath and its points in the corner.

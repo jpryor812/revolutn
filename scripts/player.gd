@@ -122,6 +122,7 @@ var _step_visual := 0.0
 var active := false
 var use_device_input := true
 ## What the player wants this frame. Filled from the keyboard/mouse, or by tests.
+var mounted := false      # working a Peel turret (peel_turrets.gd): no walking, jumping or own gun
 var intent := {"move": Vector2.ZERO, "sprint": false, "jump": false, "jump_held": false,
 	"cover": false, "crouch_hold": false, "crouch_toggle": false, "aim": false, "fire": false, "reload": false,
 	"focus": false, "mark": false,
@@ -155,6 +156,7 @@ var _cover_press := false
 var _cover_stall := 0.
 var _cover_pose := 0.
 var tired := false
+var exhausted := false
 ## 0..1 knee dip right after landing, scaled by how hard you came down.
 var _land_impact := 0.0
 var _skid_timer := 0.
@@ -226,6 +228,7 @@ var _shoulder_probe := PhysicsShapeQueryParameters3D.new()
 var _death_tween: Tween
 var _assist := 1.0
 var _press_left := 0.0
+var _trigger_latched := false  # the click that placed a piece is still held: it must not become a shot
 var _tap_jump := false
 var _tap_crouch := false
 
@@ -726,15 +729,16 @@ func _physics_process(delta: float) -> void:
 	if not rig:
 		_footsteps(on_floor, delta)
 	_coyote = COYOTE_TIME if on_floor else _coyote - delta
-	_buffer = JUMP_BUFFER if intent.jump else _buffer - delta
+	_buffer = JUMP_BUFFER if intent.jump and not mounted else _buffer - delta
 	_slide_cooldown -= delta
 	var move: Vector2 = intent.move
 	if move.length() > 1.0:
 		move = move.normalized()
 	var horizontal := Vector2(velocity.x, velocity.z)
 
+	if mounted: intent.cover = false
 	_update_cover(move,delta)
-	if cover:
+	if cover or mounted:
 		move = Vector2.ZERO
 	# Crouch and slide.
 	if intent.crouch_toggle:
@@ -761,10 +765,10 @@ func _physics_process(delta: float) -> void:
 	var forward := move.y < -0.5
 	if stamina_locked and stamina >= STAMINA_RESUME:
 		stamina_locked = false
-	sprinting = intent.sprint and not tired and not burdened and forward and not aiming and not crouching and not stamina_locked \
+	sprinting = intent.sprint and not burdened and forward and not aiming and not crouching and not stamina_locked \
 		and _since_shot > 0.3 and stamina > 0.0
 	if sprinting and horizontal.length() > 1.0:
-		stamina = maxf(stamina - STAMINA_DRAIN * delta, 0.0)
+		stamina = maxf(stamina - STAMINA_DRAIN * delta * (1.65 if tired else 1.), 0.0)
 		_regen_wait = STAMINA_REGEN_DELAY
 		if stamina <= 0.0:
 			stamina_locked = true
@@ -1406,6 +1410,10 @@ func start_reload() -> void:
 
 
 func _handle_weapon() -> void:
+	if mounted:
+		_trigger_latched = true   # letting go of the turret doesn't fire your own gun
+		_press_left = 0.0
+		return
 	if focus.firing:
 		# The marked shots are going off; the trigger comes back when they're done.
 		_press_left = 0.0
@@ -1417,13 +1425,21 @@ func _handle_weapon() -> void:
 		else:
 			pick_favorite(int(intent.swap))
 		intent.swap = -1
+	if _building():
+		_trigger_latched = true
+	elif _trigger_latched and not intent.fire:
+		_trigger_latched = false
 	if weapon.is_empty() or _building() or climbing:
 		_press_left = 0.0
 		_fire_held_last = false
 		return
 	if intent.reload:
 		start_reload()
-	var trigger: bool = intent.fire
+	elif mag <= 0 and reserve > 0 and not reloading():
+		start_reload()   # an empty gun reloads itself
+	var trigger: bool = intent.fire and not _trigger_latched
+	if _trigger_latched:
+		_press_left = 0.0
 	var semi: bool = float(weapon.rate) < 3.0  # slow guns fire once per click
 	if trigger and not _fire_held_last and _reload_left <= PRESS_BUFFER:
 		_press_left = PRESS_BUFFER
@@ -1478,7 +1494,7 @@ func shot_spread() -> float:
 ## Fires one shot along the crosshair. Returns the hit (empty if nothing was hit).
 ## `mark` ({alien, point, head}, from focus.gd) sends it at that spot on that alien instead.
 func fire(mark := {}) -> Dictionary:
-	if (cover and not _cover_ready()) or dead or mag <= 0 or weapon.is_empty() or reloading() or _building() or mantling or climbing:
+	if mounted or (cover and not _cover_ready()) or dead or mag <= 0 or weapon.is_empty() or reloading() or _building() or mantling or climbing:
 		return {}
 	var scatter := shot_spread() if mark.is_empty() else 0.0  # before this shot widens it
 	mag -= 1
@@ -1490,6 +1506,9 @@ func fire(mark := {}) -> Dictionary:
 	var space := get_world_3d().direct_space_state
 	var cam := player_camera.get_camera_transform()
 	var aim := -cam.basis.z
+	if exhausted and mark.is_empty():
+		var phase=Time.get_ticks_msec()*.004
+		aim=(aim+cam.basis.x*sin(phase)*.022+cam.basis.y*cos(phase*1.3)*.012).normalized()
 	if scatter > 0.0:
 		# Anywhere inside the crosshair, more often near the middle.
 		var off := Vector2.from_angle(randf() * TAU) * tan(deg_to_rad(scatter)) * randf()

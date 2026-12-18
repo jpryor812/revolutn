@@ -18,7 +18,56 @@ var selected := 0
 const COLUMNS := 5
 var material := 0
 
+## A job for another village (competition.gd): one piece, placed freely inside the marked ring, or
+## snapped onto the broken thing for a repair. {} for ordinary building at home.
+var job: Dictionary = {}
+
+func start_job(next: Dictionary) -> void:
+	if enabled: set_enabled(false)
+	job = next
+	set_enabled(true)
+
+func _nearby_job() -> Dictionary:
+	var co = get_parent().get("company")
+	return co.competition.nearby_job() if co and co.competition else {}
+
+func _job_target(hit: Dictionary) -> void:
+	var at: Vector3 = job.at
+	var point: Vector3 = at if job.repair else hit.position
+	var xform := Transform3D(Basis(Vector3.UP, rotation_steps * PI * 0.5), point)
+	var reason := ""
+	if Vector2(hit.position.x - at.x, hit.position.z - at.z).length() > float(job.ring):
+		reason = "Aim at the yellow marker" if job.repair else "Build inside the yellow ring"
+	elif not job.repair and hit.normal.y < 0.75:
+		reason = "Find flatter ground"
+	elif not job.repair and _job_blocked(xform):
+		reason = "Blocked"
+	elif not Inventory.can_afford(current_def().cost):
+		reason = "Need %s (Captain Hale sells supplies)" % Inventory.format_cost(Inventory.missing(current_def().cost))
+	target = {"slot": "job", "key": null, "transform": xform, "reason": reason}
+
+## Aiming at a knocked-about Peel turret repairs it instead of building.
+const TURRET_REPAIR := {"scrap_metal": 3, "wood": 2}
+
+func _repair_target(piece) -> void:
+	var stock = supplies(piece.global_transform)
+	target = {"slot": "repair", "key": null, "piece": piece, "transform": piece.global_transform,
+		"reason": "" if stock.can_afford(TURRET_REPAIR) else "Repair needs %s" % Inventory.format_cost(stock.missing(TURRET_REPAIR))}
+
+func turret_broke(piece) -> void:
+	if player and player.active: hud.toast("%s broken!  Repair it in build mode (B)" % piece.display_name())
+
+func _job_blocked(xform: Transform3D) -> bool:
+	var query := PhysicsShapeQueryParameters3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(1.4, 0.8, 1.4)
+	query.shape = shape
+	query.transform = xform.translated(Vector3.UP * 1.1)
+	query.collision_mask = 1 | 2
+	return not get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
+
 func change_material() -> void:
+	if not job.is_empty(): return
 	var id: String = current_def().base_id
 	material = (material+1)%Catalog.MATERIALS.size()
 	pieces = Catalog.menu(material)
@@ -86,7 +135,17 @@ func suggest_cottage() -> void:
 		rotation_steps=1
 
 func set_enabled(on: bool) -> void:
-	if on: suggest_cottage()
+	if on:
+		if job.is_empty(): job = _nearby_job()
+		if job.is_empty(): suggest_cottage()
+		else:
+			pieces = [job.def]
+			rotation_steps = 0
+			select(0)
+	elif not job.is_empty():
+		job = {}
+		pieces = Catalog.pieces()
+		select(0)
 	enabled = on
 	ghost.visible = false
 	target = {}
@@ -204,9 +263,13 @@ func _update_aim() -> void:
 		ghost.visible = false
 	var hover_text := ""
 	if piece and piece.player_built:
-		hover_text = "%s   ·   R  scrap  →  %s" % [piece.display_name(), Inventory.format_cost(piece.scrap_yield())]
+		if piece.is_turret(): hover_text = "%d of %d hits left   ·   %d bananas   ·   " % [int(piece.health), int(piece.max_health), piece.rounds]
+		hover_text += "%s   ·   R  scrap  →  %s" % [piece.display_name(), Inventory.format_cost(piece.scrap_yield())]
 	var def := current_def()
 	var status: String = "" if target.is_empty() else (target.reason if target.reason != "" else "LMB  build %s  (%s)" % [def.name, Inventory.price_text(def)])
+	if target.get("slot", "") == "repair":
+		ghost.visible = false
+		if target.reason == "": status = "LMB  repair the turret  (%s)" % Inventory.format_cost(TURRET_REPAIR)
 	hud.set_hover(hover_text, status)
 
 func buildable_from(node) -> Node:
@@ -226,6 +289,12 @@ func _set_hover(piece) -> void:
 		hovered.set_highlighted(true)
 
 func _compute_target(hit: Dictionary, piece, ray: Vector3) -> void:
+	if not job.is_empty():
+		_job_target(hit)
+		return
+	if piece and piece.is_turret() and piece.health < piece.max_health:
+		_repair_target(piece)
+		return
 	var def := current_def()
 	var point: Vector3 = hit.position
 	if def.shape=="cottage" and point.distance_to(VL.at(VL.LOT))<5.5:
@@ -285,7 +354,12 @@ func _compute_target(hit: Dictionary, piece, ray: Vector3) -> void:
 		reason = "Move the furniture first"
 	if Catalog.Services.has(def.shape):
 		var rank_needed:int=def.rank
-		if get_parent().campaign.community.rank("Builder")<rank_needed: reason="Unlock Builder level %d in L → Skills"%rank_needed
+		var cm=get_parent().campaign.community
+		var shops=preload("res://scripts/town/shops.gd")
+		var why=shops.lock_reason(def.shape,cm.progress().level,cm.rank("Builder"))
+		if why!="": reason=why
+		elif def.shape in shops.LIST and cm.built(def.shape)>0: reason="Already open in this village"
+		elif cm.rank("Builder")<rank_needed: reason="Unlock Builder level %d in L → Skills"%rank_needed
 		elif Road.north(xform.origin): reason="Capital improvement only"
 		elif key.z!=0: reason="Place on the ground"
 	if reason=="" and def.shape=="cottage":
@@ -417,6 +491,23 @@ func place() -> void:
 		hud.toast(target.reason)
 		return
 	var def := current_def()
+	if target.slot == "repair":
+		if not is_instance_valid(target.piece) or not supplies(target.transform).spend(TURRET_REPAIR): return
+		target.piece.health = target.piece.max_health
+		target.piece.show_turret()
+		target = {}
+		hud.toast("Turret repaired")
+		return
+	if not job.is_empty():
+		if not Inventory.spend(def.cost): return
+		job.done.call(target.transform)
+		job.left = int(job.left) - 1
+		target = {}
+		constructed.emit()
+		hud.toast("%s finished" % def.name if int(job.left) <= 0 else "%s built   •   %d to go" % [def.name, job.left])
+		if int(job.left) <= 0: set_enabled(false)
+		return
+	if _town() and not _town().wage_ok(int(def.get("price",0)), "build "+String(def.name)): return
 	if not supplies(target.transform).spend(def.cost):
 		return
 	if int(def.get("price", 0)) > 0 and _town():

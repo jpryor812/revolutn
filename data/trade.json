@@ -1,8 +1,10 @@
 {
-  "_readme": "Contracts, freshness, sailings and upgrades. Rules in scripts/town/trade.gd. Hours are game hours (1 game hour = 2 real minutes).",
+  "_readme": "Contracts, freshness, sailings and upgrades. Rules in scripts/town/trade.gd. Hours are game hours (1 game hour = 1 real minute).",
   "shelf_hours": 96,
   "sail_hour": 18,
   "hold": 20,
+  "boat_prices": [150, 300, 500],
+  "_boats_note": "What the second, third and fourth cargo boats cost. Each one carries an order a night and adds two contract slots.",
   "slots": 2,
   "spot": {
     "price": 2,
@@ -204,10 +206,10 @@
       "kind": "office",
       "name": "Telegraph Line",
       "cost": 70,
-      "slots": 1,
+      "slots": 0,
       "offers": 1,
       "rep": 1,
-      "text": "A copper wire to the cable station. One more contract at a time, one more offer every morning."
+      "text": "A copper wire to the cable station. One extra offer every morning."
     }
   ],
   "board": 4,

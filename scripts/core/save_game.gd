@@ -11,12 +11,16 @@ const DEFAULT_PATH := "user://saves/banana_company.json"
 static func capture(grid, inventory: Dictionary, player_position: Vector3) -> Dictionary:
 	var pieces: Array = []
 	for piece in grid.all_pieces():
-		pieces.append({
+		var row := {
 			"id": String(piece.def.get("id", "")),
 			"slot": piece.slot,
 			"key": key_to_array(piece.key),
 			"rot": int(piece.rotation_steps),
-		})
+		}
+		if piece.has_method("is_turret") and piece.is_turret():
+			row["rounds"] = piece.rounds
+			row["hits_left"] = piece.health
+		pieces.append(row)
 	pieces.sort_custom(func(a, b): return str(a.key) + a.slot < str(b.key) + b.slot)
 	var scrapped: Array = grid.scrapped_world.keys()
 	scrapped.sort()
@@ -89,8 +93,13 @@ static func restore(data: Dictionary, grid, spawn: Callable) -> Array:
 		if key == null or grid.is_occupied(slot, key):
 			warnings.append("Skipped bad or duplicate piece: %s" % [entry])
 			continue
-		if spawn.call(String(entry.get("id", "")), slot, key, int(entry.get("rot", 0))) == null:
+		var made = spawn.call(String(entry.get("id", "")), slot, key, int(entry.get("rot", 0)))
+		if made == null:
 			warnings.append("Unknown piece id: %s" % entry.get("id", ""))
+		elif entry.has("rounds"):
+			made.rounds = int(entry.rounds)
+			made.health = float(entry.get("hits_left", made.max_health))
+			made.show_turret()
 	for id in data.get("scrapped_world", []):
 		grid.scrapped_world[String(id)] = true
 	grid.recompute_shelter()

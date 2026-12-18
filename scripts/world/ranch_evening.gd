@@ -12,8 +12,8 @@ var land: Node
 ## hour, sky top, horizon, sun colour, sun energy, ambient colour, ambient energy,
 ## fog colour, fog density, cloud light, cloud shade, saturation
 const DAY := [
-	[0.0, "0a1a3c", "3d6090", "9fc4ff", .95, "6d93e0", .74, "2c4a78", .0011, "5670a0", "16264a", .98],
-	[4.9, "122650", "4f6594", "9fc4ff", .70, "7896d8", .64, "3a5280", .0013, "56688c", "1a2744", .98],
+	[0.0, "0a1a3c", "3d6090", "9fc4ff", .95, "90b6ed", .94, "2c4a78", .0011, "5670a0", "16264a", .98],
+	[4.9, "122650", "4f6594", "9fc4ff", .70, "90b6ed", .90, "3a5280", .0013, "56688c", "1a2744", .98],
 	[5.8, "4a6ea8", "f0a695", "ffb08a", .34, "a0aee4", .46, "b9a4b6", .0016, "ffc3ae", "7a7ba4", .98],
 	[6.5, "4f9fe0", "ffe3cc", "ffd09a", 1.65, "a9c4ee", .62, "d8e0f2", .00060, "fff0e2", "a4a8d0", 1.00],
 	[8.2, "2f82d4", "c4e4f4", "ffe6bc", 1.85, "aac4ee", .64, "b4d2ee", .00052, "fffdf6", "a2b8da", .98],
@@ -23,11 +23,11 @@ const DAY := [
 	[18.7, "4a68ae", "ffb27c", "ff9c50", 2.10, "a89ee0", .74, "c79cb8", .00055, "ffbe86", "8a6c98", 1.02],
 	[19.5, "43407f", "f27a5c", "ff7a48", .34, "8f8ad8", .70, "9a6a98", .0012, "f08a78", "5c4272", 1.02],
 	[20.3, "241f54", "8f5f92", "b6afff", .40, "8488dc", .74, "504480", .0013, "8a5f88", "2b2350", 1.00],
-	[21.4, "0a1a3c", "3d6090", "9fc4ff", .95, "6d93e0", .74, "2c4a78", .0011, "5670a0", "16264a", .98],
-	[24.0, "0a1a3c", "3d6090", "9fc4ff", .95, "6d93e0", .74, "2c4a78", .0011, "5670a0", "16264a", .98],
+	[21.4, "0a1a3c", "3d6090", "9fc4ff", .95, "90b6ed", .94, "2c4a78", .0011, "5670a0", "16264a", .98],
+	[24.0, "0a1a3c", "3d6090", "9fc4ff", .95, "90b6ed", .94, "2c4a78", .0011, "5670a0", "16264a", .98],
 ]
 const DAWN := 5.6
-const DUSK := 19.6
+const DUSK := preload("res://scripts/core/game_clock.gd").DUSK
 
 func setup(game: Node3D) -> void:
 	clock = game.day.clock

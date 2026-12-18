@@ -73,20 +73,15 @@ func steps() -> Array:
 	elif request != "" and not q.heard(request):
 		out.append(["ask_"+request,false,q.nudge(request),VL.at(q.giver_at(request))])
 	elif t.count("cart") > 0 and t.cart.state == "parked" and not t.auto_cart:
-		out.append(["send",false,"Send the loaded cart or turn on auto delivery in J",VL.at(VL.CART_YARD)])
+		out.append(["send",false,"Send the loaded cart or turn on auto delivery in L",VL.at(VL.CART_YARD)])
 	elif request=="alcazar":
 		if q._house_ready(): out.append(["house",false,"E • Tell Nico and Nena their home is ready",VL.at(VL.FAMILY)])
 		elif q.bill()>0: out.append(["house",false,"Visit Hale at the dock • Buy missing cottage supplies for $%d"%q.bill(),VL.at(VL.DOCK)])
 		else: out.append(["house",false,"B near the green plot • Aim Village Cottage at it and left click",VL.at(VL.LOT)])
 	elif request=="":
 		out.append(["business",false,main.campaign.lesson(),Vector3.INF])
-	elif not loose.is_empty() and request=="chencho" and q.planted()<2:
-		out.append(["pickup",false,"E to pick up the glowing crate and plant it on an empty mound",VL.at(loose[0].pos)])
-	elif request=="chencho" and q.planted() >= 2:
-		for pid in q.FARMERS:
-			if not q.farming(pid):
-				out.append(["farmers",false,"L → Hiring • Hire %s as a farmer to tend the new trees" % t.person(pid).name,VL.at(t.person(pid).pos)])
-				break
+	elif request=="chencho":
+		out.append(["grove",false,"L → Hiring • Make Chencho and Tomás farmers. They replant automatically (%d/2)."%q.planted(),VL.at(VL.FIELD.get_center())])
 	elif t.suckers > 0:
 		var i: int = t.next_free_plot()
 		if i >= 0:
@@ -94,7 +89,7 @@ func steps() -> Array:
 	elif t.plants().size() < 4 and t.count("store") > 0:
 		out.append(["grove",false,"L • Reserve a crate to replant" + (", or carry it to the dock to sell." if t.civic.get("shipping", true) else ". Plant now: once the grove is restored you can sell harvests."),VL.at(VL.STOREHOUSE)])
 	elif t.plants().size() < 4 and t.count("store") == 0 and t.count("cart") == 0:
-		out.append(["harvest",false,"L • Restore the grove. Hold E at a green check to harvest. T speeds time.", VL.at(VL.FIELD.get_center())])
+		out.append(["harvest",false,"L • Restore the grove. Assign farmers in Hiring.", VL.at(VL.FIELD.get_center())])
 	elif not t.cart.built:
 		out.append(["cart",false,"Build the horse cart in the yard • 12 wood, 4 metal, $15",VL.at(VL.CART_YARD)])
 	else:
@@ -109,7 +104,7 @@ func _update() -> void:
 	elif raid.active:
 		var front: Node=main.company.front
 		var ridge: bool=raid.targets.has("ridge") and (main.company.at_north() or not raid.targets.has("port") or front.state.sites.ridge.hold>0)
-		next=["fight",false,front.alert(),main.company.scene.loc(Vector2.ZERO) if ridge else (VL.at(VL.PLAZA) if front.state.sites.port.hold>0 else bridge_top())]
+		next=["fight",false,front.alert(),main.company.scene.loc(Vector2.ZERO) if ridge else (VL.at(VL.PLAZA) if front.state.sites.port.hold>0 else VL.at(VL.DOCK) if raid.river else bridge_top())]
 		if raid.opening:
 			var hint:="X by the farm boulder • %d collectors left"%raid.standing()
 			if main.town_world.town.with_job("guard").size()<2: hint="L → Hiring • Choose Guard beside Lupe and Beto • "+hint

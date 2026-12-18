@@ -132,6 +132,9 @@ var rig: Node3D
 var errand: Array = []
 ## On the way home: doesn't stop to fight.
 var leaving := false
+var busy := false               ## raid.gd: on his way to carry someone off; doesn't stop to fight
+const SHAKEN := 0.5             # a rusher below this much health gets behind something, once
+var _sheltered := false
 var hold := false               ## raid.gd: stand here (a rocket man taking aim)
 ## Sees no further than this (0 = the usual): soldiers sent for bananas keep their minds on it.
 var blinkers := 0.0
@@ -245,8 +248,11 @@ func _set_target(who: Node3D) -> void:
 
 var priority_guard: Node3D
 
+func _wants_cover() -> bool:
+	return role=="support" or (role=="rush" and not _sheltered and health.health<health.max_health*SHAKEN)
+
 func _decide() -> void:
-	if leaving:
+	if leaving or busy:
 		target = null
 		target_structure = null
 		state = "advance"
@@ -317,7 +323,7 @@ func _physics_process(delta: float) -> void:
 	if _think <= 0.0 and not cover:
 		_think = THINK_INTERVAL
 		_decide()
-		if role=="support" and state in ["engage","hunt"] and is_on_floor() and _search_in<=0. and _flat_dist(last_seen)<OPEN_FIRE+7.:
+		if _wants_cover() and not hold and state in ["engage","hunt"] and is_on_floor() and _search_in<=0. and _flat_dist(last_seen)<OPEN_FIRE+7.:
 			_find_spot()
 	var dir := Vector3.ZERO
 	var speed := float(stats.get("speed", 4.0))
@@ -349,7 +355,7 @@ func _physics_process(delta: float) -> void:
 			if target and is_instance_valid(target):
 				dir = _engage_dir(delta)
 				_look = _flat(target.global_position - global_position)
-				var limit := BREAK_FIRE if _in_range else OPEN_FIRE
+				var limit := 56. if has_meta("marksman") else (BREAK_FIRE if _in_range else OPEN_FIRE)
 				_in_range = global_position.distance_squared_to(target.global_position) <= limit * limit
 				if _in_range:
 					_shoot(delta, _visible_point, target)
@@ -550,6 +556,7 @@ func _find_spot() -> void:
 			cover = spot
 	if cover:
 		state = "cover"
+		_sheltered = true
 		_cover_phase = "move"
 		_peeks_left = PEEKS_PER_SPOT
 		_phase_left = cover.distance_to(global_position,false)/3.+.85
@@ -749,6 +756,7 @@ func fire_at(aim: Vector3, at: Node3D) -> Dictionary:
 		return {}
 	shots_fired += 1
 	var chance := CombatData.chance_at(stats.get("hit_chance", []), d)
+	if has_meta("marksman"): chance=maxf(chance,.42)
 	if at and at.get("sprinting") == true:
 		chance *= SPRINTING_TARGET_SCALE
 	if cover:
@@ -795,7 +803,7 @@ func fire_at(aim: Vector3, at: Node3D) -> Dictionary:
 			if victim is WallDamage.Buildable:
 				WallDamage.strike(victim, dmg, hit.position, hit.normal, info)
 			else:
-				victim.take_damage(dmg * punch, hit.position, hit.normal, info)
+				victim.take_damage(dmg * punch * (1.6 if has_meta("marksman") else 1.), hit.position, hit.normal, info)
 	return hit
 
 

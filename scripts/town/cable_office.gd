@@ -119,6 +119,9 @@ func _telegram(act: Callable, o: Dictionary) -> Control:
 	var due: String = Paper.when(float(o.due)).to_upper()
 	var body := "WANT %d CRATES SOUND BANANAS LANDED %s BEFORE %s STOP PAY $%d PER CRATE STOP" % [
 		int(o.crates), String(o.city).to_upper(), due, int(o.price)]
+	if o.has("ship_by"):
+		body = "SHIP %d CRATES SOUND BANANAS ON THE DAY %d SAILING STOP PAY $%d PER CRATE ON LANDING DAY %d STOP" % [
+			int(o.crates), int(o.ship_by), int(o.price), trade.pay_day(o)]
 	if String(o.get("note", "")) != "":
 		body += " %s STOP" % String(o.note).to_upper().trim_suffix(".").replace(". ", " STOP ")
 	body += " %s" % String(o.buyer).to_upper()
@@ -362,4 +365,4 @@ func _upgrade_tip(u: Dictionary) -> String:
 		return "New York in %s instead of %s." % [Paper.span(trade.voyage_minutes(trade.port("new_york")) * float(u.voyage)), Paper.span(trade.voyage_minutes(trade.port("new_york")))]
 	if u.has("hold"):
 		return "Every sailing carries %d crates instead of %d." % [trade.hold_size() + int(u.hold), trade.hold_size()]
-	return "%d contracts at once instead of %d." % [trade.slots() + int(u.get("slots", 0)), trade.slots()]
+	return "One extra offer every morning."

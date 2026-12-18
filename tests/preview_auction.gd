@@ -36,24 +36,23 @@ func start() -> void:
 	c.s.last=c.now()
 	league.launch()
 	var h:Dictionary=league.s.heroes[0]
-	h.found=league.now()-5*league.DAY+20
+	h.found=league.now()-4*league.DAY+20
 	h.by=2
-	h.rate=8
-	h.traits=[1,2,4]
-	h.points=[0,25,30,32]
-	h.used=[[],[0,3],[0,1,2],[4]]
-	h.bids=[0,10,8,9]
-	h.acts=[-1,4,4,4]
-	h.updated=4
+	h.ai=[9,9,9,9]
+	h.updated=3
+	h.bids=[0,8,9,7]
+	for i in range(1,4):
+		for k in league.Rules.TOPICS.size(): h.pitches[i].append([k,k/3,league.Rules.pitch_points(h.likes[k],league.grade(i,k))])
 	league.refresh()
 	var bidder:Dictionary=league.s.heroes[1]
 	league.discover(bidder,1)
-	league.print_news("Preview • Esteban decides in 20 minutes. Try a last-minute offer, then visit Recruit for the botanist.")
+	league.print_news("Preview • Esteban decides in 20 minutes. Make a last-minute pitch, then see K for the botanist.")
 	league.ui.show("Offer",0)
 	if "--verify" in OS.get_cmdline_user_args():
 		var card:Node=main.story.card
-		for i in 4: assert(card.choose(": +5"))
-		assert(card.choose("Private hut"))
+		card.choose("Tab: Promises")
+		for i in 8: assert(card.choose("Salary: +5"))
+		assert(card.choose("Promise A statue"))
 		card.close()
 		main.day.clock.advance(21)
 		assert(h.owner==0)

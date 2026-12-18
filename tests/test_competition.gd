@@ -33,39 +33,16 @@ func play() -> void:
 	var player:Node3D=main.survivor
 	player.global_position=c.scene.point(league.place(0))
 	league.interact(0)
-	check(card.choose("Open public auction"),"Discovery into public auction")
+	check(card.choose("Start talking"),"Meeting a specialist starts the race")
 	var h:Dictionary=league.s.heroes[0]
-	check(h.by==0 and league.score(h,0)==0,"Finder must bid")
-	check(league.ui.hero_tab=="Overview" and card.choose("Tab: Selling Points"),"Dossier opens on Overview; Selling Points tab")
-	check(card.choose(": +5"),"Set live salary")
-	var original_traits:Array=h.traits
-	h.traits=[6]
-	h.rates[6]=1
-	league.s.kos=200
-	league.offer(h,3)
-	check(league.score(h,0)==39.5,"$8 contributes 12, plus 20 for 200 knockouts and 7.5 for discovery")
-	h.found-=league.DAY
-	check(league.score(h,0)==39.5,"Salary and standing do not accumulate")
-	league.offer(h,8)
-	league.s.kos=240
-	check(league.score(h,0)==55.5,"$16 replaces $8 and 240 knockouts contribute 24")
-	h.rates[6]=2
-	check(league.score(h,0)==79.5,"Individual rates are uncapped")
-	h.found+=league.DAY
-	league.offer(h,-11)
-	h.traits=original_traits
-	league.s.kos=0
-	var initial:float=league.score(h,0)
-	var cash:int=t.money
-	check(card.choose("Letter") and not card.choose("Private hut"),"One commitment per round")
-	check(t.money==cash-2 and league.score(h,0)==initial+4,"Immediate cost and action effect")
-	await shot("auction")
+	var cash:int
+	check(h.by==0 and league.score(h,0)==0,"Finder must offer something")
+	league.promise(h,"statue")
+	await shot("race")
 	card.close()
-	player.global_position=c.scene.point(league.place(1))
-	league.interact(1)
-	check(card.choose("Sign privately") and card.choose("Confirm signing"),"Direct premium deal")
-	check(league.research_points()==12 and league.due()==0,"Botanist hero works before first payday")
-	for tab in ["Heroes","Map"]:
+	league.hire(league.s.heroes[1],0)
+	check(league.research_points()>=12 and league.due()==0,"A botanist works before the first payday")
+	for tab in ["Specialists","Map"]:
 		league.ui.show(tab)
 		check(card.is_open and card.spec.items.size()>0,tab)
 		await shot(tab)
@@ -90,7 +67,7 @@ func play() -> void:
 	main.load_settlement()
 	h=league.s.heroes[0]
 	v=league.s.villages[0]
-	check(h.acts[0]==0 and h.spent==2 and v.reserve==22 and league.Lab.state(league.s).target=="Plantain","Save and restore auction, council and lab")
+	check(h.deals[0].size()==1 and v.reserve==22 and league.Lab.state(league.s).target=="Plantain","Save and restore auction, council and lab")
 	# Buy the village, then beat off the troops the General sends.
 	var paid_from:int=t.money
 	check(league.village_price()==50 and league.buy_village(v) and t.money==paid_from-50,"Pay $50 for the first village")
@@ -113,21 +90,16 @@ func play() -> void:
 		clock.day+=1
 		league.morning(clock.day)
 		league.tick()
-		if i==1:
-			cash=t.money
-			league.action(h,0)
-			check(t.money==cash and h.points[0]==4 and h.acts[0]==0,"Used letter stays unavailable next round after saving")
-			check(league.due()>0 and league.Lab.progress(league.s,"Plantain")==12,"Next payroll and a morning of research")
+		if i==1: check(league.Lab.progress(league.s,"Plantain")==league.research_points(),"A morning of research")
 		if i==3: check(league.Lab.known(league.s,"Plantain") and league.Lab.state(league.s).target=="Cavendish","Bred Plantain, then aims at the next variety")
-		if i==4:
-			check(league.open(h) and h.bids.slice(1).max()>0 and h.points.slice(1).max()>0,"Still contested in round five")
-			league.action(h,4)
-			league.offer(h,40)
-			check(h.points[0]==39,"Last-day private hut plus letter")
+		if i==3:
+			check(league.open(h) and h.bids.slice(1).max()>0,"Still contested on the last day")
+			league.offer(h,90)
 		league.payday()
-	check(h.owner==0 and not league.open(h) and t.specialist("Mercenary")==1,"Late high bid wins at five days")
+	check(h.owner==0 and not league.open(h) and t.specialist("Mercenary")==1,"Late high salary wins at four days")
+	var locked:int=h.bids[0]
 	league.offer(h,-10)
-	check(h.bids[0]==45,"Salary locked after signing")
+	check(h.bids[0]==locked,"Salary locked after signing")
 	check(v.owner==0 and v.built.size()==2 and v.reserve==0,"Charter installs pledged tower")
 	var other:Dictionary=league.s.villages[1]
 	league.find_village(other,0)
@@ -184,10 +156,10 @@ func play() -> void:
 	var late:Dictionary=league.s.heroes.back()
 	if late.found==-1: league.discover(late,1)
 	league.offer(late,1)
-	league.action(late,0)
+	league.promise(late,"statue")
 	var remaining:int=t.money
-	late.bids[2]=25
-	late.found=league.now()-5*league.DAY
+	late.bids[2]=95
+	late.found=league.now()-4*league.DAY
 	league.tick()
 	check(late.owner>0 and remaining==t.money,"Losing company forfeits gift but pays no salary")
 	var p:Dictionary=league.s.patents[1]

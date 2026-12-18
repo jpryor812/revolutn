@@ -1,15 +1,15 @@
 extends Node
-## Wages settle at six. The clock rolls over at midnight without moving the player.
+## Wages settle at 11:59 pm. The clock rolls over at midnight without moving the player.
 
 signal announce(message: String, seconds: float)
 signal bugle(count: int)          ## dust on the north road: about 15 minutes to go
-signal payday                     ## 6pm: the books
+signal payday                     ## 11:59 pm: the books
 signal morning(day: int)
 
 const GameClock = preload("res://scripts/core/game_clock.gd")
 const CombatData = preload("res://scripts/combat/combat_data.gd")
-const START_HOUR := 6.5           # you step off the ship
-const PAYDAY := 18 * 60
+const START_HOUR := 6.0           # you step off the ship
+const PAYDAY := 23 * 60 + 59
 const HOME_RADIUS := 190.0        # the village, its road and the dock
 const WAIT_SPEED := 6.0
 const MARCH_MINUTES := 9.0        # from forming up to the bridge
@@ -44,47 +44,100 @@ func bind(town_world: Node3D) -> void:
 	world = town_world
 	world.raid.over.connect(func(_r): if waiting: stop_waiting())
 
-func raid_minute() -> float:
-	if first_due != -2.0:
-		return first_due if first_due >= 0 else INF
-	return float(preload("res://scripts/town/town.gd").data().raid.hour) * 60.0 - MARCH_MINUTES
+var river_seed:=randi()
+var last_rush:=-1
+var last_garrison:=0
+## The opening: the scouts on day 1, 8 troops at 11 pm on day 2, then the first garrison on day 5
+## and one every third day after. River rushes only start after the first garrison.
+const SECOND_DAY:=2
+const SECOND_SIZE:=8
+const FIRST_GARRISON:=5
+var second_done:=false
+
+func second_pending() -> bool:
+	return first_due==-2 and not second_done
+
+## What you know about the next attack, from the orders taken off soldiers (0 nothing, 1 the
+## follow-up attack, 2 the garrison).
+func intel() -> int:
+	return int(world.town.civic.get("intel",0)) if world else 2
 
 func company() -> Node:
 	return world.main.get("company") if world and world.get("main") else null
 
+func garrison_day() -> int:
+	if last_garrison==0: return maxi(FIRST_GARRISON,clock.day)
+	return last_garrison+3
+
+## "" until you've read their orders. Then the follow-up attack, then the garrison.
+func countdown() -> String:
+	if company() and company().competition.won: return "Free republic"
+	if world and world.raid.active and world.raid.get("garrison"): return "Garrison attacking"
+	if second_pending():
+		if intel()<1: return ""
+		var soon:=maxi(0,ceili((maxi(SECOND_DAY,clock.day)-clock.day)*1440+1380-clock.minute))
+		return "Troops return in %dh %dm"%[soon/60,soon%60]
+	if intel()<2: return ""
+	var left:=maxi(0,ceili((garrison_day()-clock.day)*1440+1380-clock.minute))
+	return "Garrison in %dd %dh %dm"%[left/1440,(left/60)%24,left%60]
+
+func river_time(week:int) -> int:
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=river_seed+week
+	var d:=week*7+rng.randi_range(2 if week==0 else 1,7)
+	while d%3==0: d+=-1 if d==week*7+7 else 1
+	return (d-1)*1440+rng.randi_range(1260,1680)
+
+func river_week() -> int:
+	var w:=maxi(last_rush+1,(clock.day-1)/7-1)
+	while river_time(w)<(clock.day-1)*1440: w+=1
+	return w
+
+func is_river() -> bool:
+	return first_due==-2 and last_garrison>0 and river_time(river_week())<(garrison_day()-1)*1440+1380
+
+func raid_minute() -> float:
+	if first_due!=-2: return first_due if first_due>=0 and not raided else INF
+	if second_pending(): return (maxi(SECOND_DAY,clock.day)-clock.day)*1440+1380
+	if is_river(): return river_time(river_week())-(clock.day-1)*1440
+	return (garrison_day()-clock.day)*1440+1380
+
 func night_pending() -> bool:
-	return raided and first_due==-2. and not night_done and company()!=null and not company().front.plan(clock.day,true).is_empty()
+	return false
 
 func imminent() -> bool:
-	return (warned and not raided) or (night_warned and not night_done)
+	return warned
 
 func next_march() -> float:
-	if night_pending(): return float(company().front.rules.night_hour)*60.
 	return raid_minute()
 
 func bugle_minute() -> float:
-	if not company(): return raid_minute()-(15. if first_due>=0 else 6.)
-	var g: Dictionary=company().front.rules
-	return next_march()-float(g.scout_minutes if first_due>=0 else g.warning_minutes)
+	return raid_minute()-(15 if first_due>=0 else 30)
 
 func _dispatch() -> void:
-	if not events or world==null or (raided and not night_pending()): return
-	var night:=night_pending()
-	var march:=next_march()
-	if clock.minute<bugle_minute(): return
+	if not events or world==null or clock.minute<bugle_minute(): return
 	var co:=company()
 	if co and (co.front.lost or co.competition.won): return
-	if not imminent():
-		if night: night_warned=true
-		else: warned=true
-		if co: co.s.raid_north=co.front.day_plan().has("ridge")
-		bugle.emit(co.next_size() if co else world.town.raid_size())
-	if clock.minute>=march and not world.raid.active:
-		var targets: Dictionary=co.front.day_plan() if co else {}
-		if night: night_done=true
-		else: raided=true
-		if co: world.raid.begin(targets)
-		else: world.raid.start(world.town.raid_size())
+	var river:=is_river()
+	var second:=second_pending()
+	var n:int=6 if first_due>=0 else (SECOND_SIZE if second else (6+river_week()*2 if river else int(co.front.strength(clock.day)) if co else world.town.raid_size()))
+	if not warned:
+		warned=true
+		if co: co.s.raid_north=false
+		bugle.emit(n)
+		if river:
+			preload("res://scripts/fx/sfx.gd").play_ui(self,"bugle")
+			var spotter:Dictionary=world.town.lookout("dock")
+			announce.emit("Someone's coming   •   30 minutes   •   Nobody is watching the dock" if spotter.is_empty() else "%s, on the dock: boats on the river!   •   30 minutes"%spotter.name,10.)
+	if clock.minute<raid_minute() or world.raid.active: return
+	warned=false
+	raided=true
+	if first_due==-2:
+		if second: second_done=true
+		elif river: last_rush=river_week()
+		else: last_garrison=clock.day
+	if co: world.raid.begin({"port":n},false,false,{},"river" if river else ("second" if second else ("garrison" if first_due==-2 else "tutorial")))
+	else: world.raid.start(n)
 
 ## Sets the clock without running through what happens in between.
 func start_at(hour: float) -> void:
@@ -108,9 +161,9 @@ func _on_minute(_day: int, m: int) -> void:
 		payday.emit()
 
 func _rollover(number: int) -> void:
-	if raided: first_due = -2.0
+	if raided and first_due>=0: first_due = -2.0
 	elif first_due >= 1440: first_due -= 1440
-	warned = false
+	if first_due!=-2: warned = false
 	night_done=false
 	night_warned=false
 	raided = false
@@ -129,11 +182,8 @@ func next_event() -> Array:
 	var now: float = clock.minute
 	if not events or raid_minute() == INF:
 		return []
-	if not raided and not (company() and company().competition.won):
-		return [bugle_minute() if not warned else raid_minute(), "the raid"]
-	if not paid:
-		return [PAYDAY, "wages at 6 pm"]
-	if night_pending(): return [next_march() if night_warned else bugle_minute(),"night raid"]
+	if not paid and PAYDAY<bugle_minute(): return [PAYDAY,"wages at 11:59 pm"]
+	if next_march()<=1440 and (warned or not is_river()): return [next_march() if warned else bugle_minute(),"the raid"]
 	return [1440.0,"midnight"]
 
 func can_wait() -> bool:
@@ -157,10 +207,14 @@ func stop_waiting() -> void:
 		Engine.time_scale = 1.0
 
 func save_state() -> Dictionary:
-	return {"night_done":night_done,"night_warned":night_warned,"continuous":true,"first_due":first_due, "day": clock.day, "minute": clock.minute, "warned": warned, "raided": raided, "paid": paid}
+	return {"second":second_done,"seed":river_seed,"rush":last_rush,"garrison":last_garrison,"night_done":night_done,"night_warned":night_warned,"continuous":true,"first_due":first_due, "day": clock.day, "minute": clock.minute, "warned": warned, "raided": raided, "paid": paid}
 
 func load_state(s: Dictionary) -> void:
 	stop_waiting()
+	river_seed=int(s.get("seed",river_seed))
+	last_rush=int(s.get("rush",-1))
+	last_garrison=int(s.get("garrison",0))
+	second_done=bool(s.get("second",last_garrison>0 or int(s.get("day",1))>SECOND_DAY))
 	night_done=s.get("night_done",false)
 	night_warned=s.get("night_warned",false)
 	first_due = float(s.get("first_due",-1))
