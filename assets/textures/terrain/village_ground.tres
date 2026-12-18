@@ -1,0 +1,22 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://assets/shaders/village_ground.gdshader" id="1"]
+[ext_resource type="Texture2D" path="res://assets/textures/terrain/village_grass.jpg" id="2"]
+[ext_resource type="Texture2D" path="res://assets/textures/terrain/village_earth.jpg" id="3"]
+[ext_resource type="Texture2D" path="res://assets/textures/terrain/village_sand.jpg" id="4"]
+[ext_resource type="Texture2D" path="res://assets/textures/terrain/village_sett.jpg" id="5"]
+[ext_resource type="Texture2D" path="res://assets/textures/terrain/village_rock.jpg" id="6"]
+[ext_resource type="Texture2D" path="res://assets/textures/terrain/village_height_a.jpg" id="7"]
+[ext_resource type="Texture2D" path="res://assets/textures/terrain/village_height_b.jpg" id="8"]
+[ext_resource type="Texture2D" path="res://assets/textures/terrain/village_canopy.jpg" id="9"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/grass_tex = ExtResource("2")
+shader_parameter/earth_tex = ExtResource("3")
+shader_parameter/sand_tex = ExtResource("4")
+shader_parameter/sett_tex = ExtResource("5")
+shader_parameter/rock_tex = ExtResource("6")
+shader_parameter/height_a = ExtResource("7")
+shader_parameter/height_b = ExtResource("8")
+shader_parameter/canopy_tex = ExtResource("9")

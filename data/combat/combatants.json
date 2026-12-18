@@ -1,0 +1,22 @@
+{
+  "_readme": "Combat stats from docs/alien-combat-spec.md (approved 2026-12-10), retuned 2026-12-12: people +25% health, aliens -25% health and damage. health/armor/protection: damage is cut by protection, then soaked by armor, then health. head_multiplier: damage taken on headshots. hit_chance: [distance m, chance] points, interpolated. structure_multiplier: damage dealt to walls and buildings. burst/burst_gap/burst_cycle: shots per burst, seconds between shots, seconds from one burst to the next.",
+  "humans": {
+    "default": {"name": "Settler", "health": 100, "armor": 0, "protection": 0.0, "head_multiplier": 2.0},
+    "rare_armor": {"name": "Settler (rare armor)", "health": 100, "armor": 100, "protection": 0.30, "head_multiplier": 1.25, "speed_scale": 0.95}
+  },
+  "fall_damage": {"safe_speed": 12.0, "per_mps": 6.0},
+  "aliens": {
+    "assault":   {"name": "Assault", "implemented": true, "health": 75, "protection": 0.0, "head_multiplier": 2.0, "speed": 4.0,
+                  "damage": 6.75, "burst": 3, "burst_gap": 0.12, "burst_cycle": 1.25, "range": 60, "sight": 80,
+                  "hit_chance": [[10, 0.65], [30, 0.40], [60, 0.15]], "preferred_range": [18, 40], "reaction": 0.4,
+                  "structure_multiplier": 0.5, "color": "6b4fa0"},
+    "fast":      {"name": "Fast", "health": 45, "speed": 8.0, "damage": 10.5, "attack_rate": 1.5, "range": 2, "leap": 6, "hit_chance": [[2, 0.85]], "structure_multiplier": 0.0},
+    "heavy":     {"name": "Heavy", "health": 225, "protection": 0.40, "head_multiplier": 1.5, "speed": 2.8, "damage": 21, "attack_rate": 0.8, "range": 45, "splash": 2.5, "hit_chance": [[10, 0.75], [30, 0.50], [60, 0.25]], "structure_multiplier": 2.0},
+    "sniper":    {"name": "Sniper", "health": 52.5, "speed": 3.5, "damage": 33.75, "attack_rate": 0.25, "range": 220, "warning": 1.5, "head_chance": 0.35, "hit_chance": [[10, 0.9], [30, 0.75], [60, 0.55]], "structure_multiplier": 0.5},
+    "breacher":  {"name": "Breacher", "health": 90, "speed": 5.5, "blast_damage": 112.5, "blast_radius": 4, "structure_damage": 400, "fuse": 1.0, "dropped_scale": 0.5, "dropped_fuse": 1.5},
+    "jetpack":   {"name": "Jetpack", "health": 60, "speed": 6.0, "damage": 7.5, "attack_rate": 2.0, "range": 40, "hover": [8, 15], "hit_chance": [[10, 0.55], [30, 0.30], [60, 0.10]], "structure_multiplier": 0.5},
+    "two_lives": {"name": "Two lives", "health": 75, "lives": 2, "revive_delay": 3.0, "speed": 4.0, "damage": 6.75, "range": 60, "structure_multiplier": 0.5},
+    "healer":    {"name": "Healer", "health": 67.5, "speed": 4.0, "damage": 3.75, "attack_rate": 1.0, "range": 30, "revive_range": 15, "revive_time": 3.0, "revive_health": 0.5, "structure_multiplier": 0.0},
+    "infected":  {"name": "Infected human", "health": 45, "speed": 5.2, "damage": 9, "attack_rate": 1.2, "range": 2, "hit_chance": [[2, 0.8]], "structure_multiplier": 0.0}
+  }
+}

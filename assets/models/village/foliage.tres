@@ -1,0 +1,12 @@
+[gd_resource type="ShaderMaterial" load_steps=5 format=3]
+
+[ext_resource type="Shader" path="res://assets/shaders/village_foliage.gdshader" id="1"]
+[ext_resource type="Texture2D" path="res://assets/textures/terrain/village_height_b.jpg" id="2"]
+[ext_resource type="Texture2D" path="res://assets/textures/terrain/village_leaves.png" id="3"]
+[ext_resource type="Texture2D" path="res://assets/textures/terrain/village_banana.png" id="4"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/mottle = ExtResource("2")
+shader_parameter/leaves = ExtResource("3")
+shader_parameter/banana = ExtResource("4")

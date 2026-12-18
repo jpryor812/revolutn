@@ -1,0 +1,224 @@
+{
+ "nights": [
+  {
+   "night": 1,
+   "total": 15,
+   "new_type": "assault",
+   "counts": {
+    "assault": 15,
+    "fast": 0,
+    "heavy": 0,
+    "sniper": 0,
+    "breacher": 0,
+    "jetpack": 0,
+    "two_lives": 0,
+    "healer": 0
+   },
+   "note": "Baseline attack; tests the first defenses"
+  },
+  {
+   "night": 2,
+   "total": 18,
+   "new_type": "fast",
+   "counts": {
+    "assault": 11,
+    "fast": 7,
+    "heavy": 0,
+    "sniper": 0,
+    "breacher": 0,
+    "jetpack": 0,
+    "two_lives": 0,
+    "healer": 0
+   },
+   "note": "Fast aliens force close-range coverage"
+  },
+  {
+   "night": 3,
+   "total": 22,
+   "new_type": "heavy",
+   "counts": {
+    "assault": 8,
+    "fast": 7,
+    "heavy": 7,
+    "sniper": 0,
+    "breacher": 0,
+    "jetpack": 0,
+    "two_lives": 0,
+    "healer": 0
+   },
+   "note": "Heavies need stronger weapons"
+  },
+  {
+   "night": 4,
+   "total": 27,
+   "new_type": "sniper",
+   "counts": {
+    "assault": 9,
+    "fast": 7,
+    "heavy": 7,
+    "sniper": 4,
+    "breacher": 0,
+    "jetpack": 0,
+    "two_lives": 0,
+    "healer": 0
+   },
+   "note": "Snipers punish exposed guard towers"
+  },
+  {
+   "night": 5,
+   "total": 34,
+   "new_type": "breacher",
+   "counts": {
+    "assault": 10,
+    "fast": 7,
+    "heavy": 7,
+    "sniper": 5,
+    "breacher": 5,
+    "jetpack": 0,
+    "two_lives": 0,
+    "healer": 0
+   },
+   "note": "Breachers threaten walls and clustered defenders"
+  },
+  {
+   "night": 6,
+   "total": 41,
+   "new_type": "jetpack",
+   "counts": {
+    "assault": 11,
+    "fast": 6,
+    "heavy": 8,
+    "sniper": 4,
+    "breacher": 4,
+    "jetpack": 8,
+    "two_lives": 0,
+    "healer": 0
+   },
+   "note": "Jetpacks bypass ground walls"
+  },
+  {
+   "night": 7,
+   "total": 50,
+   "new_type": "two_lives",
+   "counts": {
+    "assault": 8,
+    "fast": 8,
+    "heavy": 8,
+    "sniper": 5,
+    "breacher": 5,
+    "jetpack": 8,
+    "two_lives": 8,
+    "healer": 0
+   },
+   "note": "Two-lives aliens drain ammo"
+  },
+  {
+   "night": 8,
+   "total": 61,
+   "new_type": "healer",
+   "counts": {
+    "assault": 10,
+    "fast": 9,
+    "heavy": 9,
+    "sniper": 6,
+    "breacher": 6,
+    "jetpack": 6,
+    "two_lives": 9,
+    "healer": 6
+   },
+   "note": "Healers appear; priority targets"
+  },
+  {
+   "night": 9,
+   "total": 75,
+   "new_type": null,
+   "counts": {
+    "assault": 10,
+    "fast": 11,
+    "heavy": 11,
+    "sniper": 8,
+    "breacher": 8,
+    "jetpack": 8,
+    "two_lives": 11,
+    "healer": 8
+   },
+   "note": "Full mix; last rehearsal before the final horde"
+  },
+  {
+   "night": 10,
+   "total": 150,
+   "new_type": null,
+   "counts": {
+    "assault": 21,
+    "fast": 23,
+    "heavy": 23,
+    "sniper": 15,
+    "breacher": 15,
+    "jetpack": 15,
+    "two_lives": 23,
+    "healer": 15
+   },
+   "note": "Final horde: waves of 50, 50, 50 and 100 (see Final horde)"
+  }
+ ],
+ "final_horde": {
+  "waves": [
+   {
+    "wave": 1,
+    "size": 50,
+    "infected_humans": 10,
+    "hive_aliens": 40
+   },
+   {
+    "wave": 2,
+    "size": 50,
+    "infected_humans": 10,
+    "hive_aliens": 40
+   },
+   {
+    "wave": 3,
+    "size": 50,
+    "infected_humans": 10,
+    "hive_aliens": 40
+   },
+   {
+    "wave": 4,
+    "size": 100,
+    "infected_humans": 20,
+    "hive_aliens": 80
+   }
+  ],
+  "notes": [],
+  "total": 250
+ },
+ "settings": {
+  "nights_in_this_version": {
+   "value": 10,
+   "note": "Simulated run length. The real final horde comes the night the bomb is finished; nights scale by days elapsed"
+  },
+  "first_night_size": {
+   "value": 15,
+   "note": "Your estimate: about 20 aliens at first"
+  },
+  "largest_regular_night": {
+   "value": 75,
+   "note": "Assumption: size of the last night before the final horde"
+  },
+  "final_horde_size": {
+   "value": 150,
+   "note": "Final horde size: waves of 50, 50, 50 and 100"
+  },
+  "human_npcs_in_world": {
+   "value": 100,
+   "note": "Recruitable humans"
+  },
+  "recruited_npcs": {
+   "value": 50,
+   "note": "Working range: 25 to 75 over a run"
+  },
+  "hatching_deadline": {
+   "value": 40,
+   "note": "Placeholder failsafe: if the bomb is not done by this night, the Hive hatches and the final horde starts"
+  }
+ }
+}

@@ -1,0 +1,774 @@
+[
+ {
+  "id": "derringer",
+  "name": "Derringer",
+  "class": "Pistol",
+  "availability": "Found",
+  "ammo": ".38",
+  "damage": 1,
+  "range": 1,
+  "fire_rate": 2,
+  "magazine": 2,
+  "cost": {
+   "scrap_metal": 3,
+   "wood": 1
+  },
+  "notes": "Tiny backup gun",
+  "melee": false
+ },
+ {
+  "id": "38_revolver",
+  "name": "Banana Revolver",
+  "class": "Revolver",
+  "availability": "Found",
+  "ammo": "bananas",
+  "damage": 2,
+  "range": 2,
+  "fire_rate": 2,
+  "magazine": 6,
+  "cost": {
+   "scrap_metal": 5,
+   "wood": 2
+  },
+  "notes": "Six bananas, double action. Kicks like a fruit bat.",
+  "melee": false
+ },
+ {
+  "id": "old_service_pistol",
+  "name": "Old service pistol",
+  "class": "Pistol",
+  "availability": "Found",
+  "ammo": ".45",
+  "damage": 3,
+  "range": 2,
+  "fire_rate": 2,
+  "magazine": 7,
+  "cost": {
+   "scrap_metal": 6,
+   "wood": 2
+  },
+  "notes": "Hits harder than the .38",
+  "melee": false
+ },
+ {
+  "id": "peacemaker_revolver",
+  "name": "Peacemaker revolver",
+  "class": "Revolver",
+  "availability": "Found",
+  "ammo": ".45",
+  "damage": 3,
+  "range": 3,
+  "fire_rate": 1,
+  "magazine": 6,
+  "cost": {
+   "scrap_metal": 6,
+   "wood": 3
+  },
+  "notes": "Frontier-style; accurate with a slow reload",
+  "melee": false
+ },
+ {
+  "id": "44_revolver",
+  "name": ".44 revolver",
+  "class": "Revolver",
+  "availability": "Found",
+  "ammo": ".44",
+  "damage": 4,
+  "range": 3,
+  "fire_rate": 1,
+  "magazine": 6,
+  "cost": {
+   "scrap_metal": 8,
+   "wood": 2
+  },
+  "notes": "Shares ammo with the lever-action rifle",
+  "melee": false
+ },
+ {
+  "id": "early_semi_auto_pistol",
+  "name": "Early semi-auto pistol",
+  "class": "Pistol",
+  "availability": "Found (rare)",
+  "ammo": "9mm",
+  "damage": 2,
+  "range": 2,
+  "fire_rate": 3,
+  "magazine": 8,
+  "cost": {
+   "scrap_metal": 7,
+   "leather": 1,
+   "gears": 1
+  },
+  "notes": "Fast follow-up shots",
+  "melee": false
+ },
+ {
+  "id": "hunting_rifle",
+  "name": "Banana Repeater",
+  "class": "Bolt-action rifle",
+  "availability": "Found",
+  "ammo": "bananas",
+  "damage": 4,
+  "range": 4,
+  "fire_rate": 1,
+  "magazine": 5,
+  "cost": {
+   "scrap_metal": 8,
+   "wood": 6
+  },
+  "notes": "One banana at a time, but it arrives.",
+  "melee": false
+ },
+ {
+  "id": "scoped_bolt_action_rifle",
+  "name": "Scoped bolt-action rifle",
+  "class": "Bolt-action rifle",
+  "availability": "Crafted",
+  "ammo": ".30",
+  "damage": 5,
+  "range": 5,
+  "fire_rate": 1,
+  "magazine": 5,
+  "cost": {
+   "scrap_metal": 12,
+   "wood": 6,
+   "gears": 2
+  },
+  "notes": "Sniper; a hunting rifle with a scope",
+  "melee": false
+ },
+ {
+  "id": "lever_action_rifle",
+  "name": "Lever-action rifle",
+  "class": "Rifle",
+  "availability": "Found",
+  "ammo": ".44",
+  "damage": 3,
+  "range": 3,
+  "fire_rate": 2,
+  "magazine": 10,
+  "cost": {
+   "scrap_metal": 7,
+   "wood": 5
+  },
+  "notes": "Fast follow-up shots",
+  "melee": false
+ },
+ {
+  "id": "early_semi_auto_rifle",
+  "name": "Early semi-auto rifle",
+  "class": "Semi-auto rifle",
+  "availability": "Found (rare)",
+  "ammo": ".30",
+  "damage": 3,
+  "range": 3,
+  "fire_rate": 3,
+  "magazine": 5,
+  "cost": {
+   "scrap_metal": 10,
+   "wood": 5,
+   "gears": 2
+  },
+  "notes": "Rare find",
+  "melee": false
+ },
+ {
+  "id": "big_game_rifle",
+  "name": "Big-game rifle",
+  "class": "Rifle",
+  "availability": "Found (rare)",
+  "ammo": ".50 big-game",
+  "damage": 5,
+  "range": 4,
+  "fire_rate": 1,
+  "magazine": 2,
+  "cost": {
+   "scrap_metal": 14,
+   "wood": 6
+  },
+  "notes": "One or two shots on a heavy",
+  "melee": false
+ },
+ {
+  "id": "single_shot_shotgun",
+  "name": "Single-shot shotgun",
+  "class": "Shotgun",
+  "availability": "Found",
+  "ammo": "12-gauge",
+  "damage": 4,
+  "range": 1,
+  "fire_rate": 1,
+  "magazine": 1,
+  "cost": {
+   "scrap_metal": 4,
+   "wood": 3
+  },
+  "notes": "Cheap and common",
+  "melee": false
+ },
+ {
+  "id": "double_barrel_shotgun",
+  "name": "Double-barrel shotgun",
+  "class": "Shotgun",
+  "availability": "Found",
+  "ammo": "12-gauge",
+  "damage": 5,
+  "range": 1,
+  "fire_rate": 1,
+  "magazine": 2,
+  "cost": {
+   "scrap_metal": 6,
+   "wood": 4
+  },
+  "notes": "Two huge shots, then reload",
+  "melee": false
+ },
+ {
+  "id": "sawed_off_shotgun",
+  "name": "Sawed-off shotgun",
+  "class": "Shotgun",
+  "availability": "Crafted",
+  "ammo": "12-gauge",
+  "damage": 4,
+  "range": 1,
+  "fire_rate": 1,
+  "magazine": 2,
+  "cost": {
+   "scrap_metal": 4,
+   "wood": 2
+  },
+  "notes": "Easy to craft; very short range",
+  "melee": false
+ },
+ {
+  "id": "pump_shotgun",
+  "name": "Pump shotgun",
+  "class": "Shotgun",
+  "availability": "Found",
+  "ammo": "12-gauge",
+  "damage": 4,
+  "range": 1,
+  "fire_rate": 2,
+  "magazine": 5,
+  "cost": {
+   "scrap_metal": 7,
+   "wood": 5
+  },
+  "notes": "Classic close defense",
+  "melee": false
+ },
+ {
+  "id": "semi_auto_shotgun",
+  "name": "Semi-auto shotgun",
+  "class": "Shotgun",
+  "availability": "Found (rare)",
+  "ammo": "12-gauge",
+  "damage": 3,
+  "range": 2,
+  "fire_rate": 3,
+  "magazine": 5,
+  "cost": {
+   "scrap_metal": 9,
+   "wood": 4,
+   "gears": 2
+  },
+  "notes": "Fast follow-ups",
+  "melee": false
+ },
+ {
+  "id": "gatling_gun",
+  "name": "Gatling gun",
+  "class": "Placed machine gun",
+  "availability": "Placed (found or crafted)",
+  "ammo": ".30",
+  "damage": 3,
+  "range": 3,
+  "fire_rate": 5,
+  "magazine": 100,
+  "cost": {
+   "scrap_metal": 30,
+   "wood": 10,
+   "gears": 8
+  },
+  "notes": "Fixed in the settlement; a citizen mans it",
+  "melee": false
+ },
+ {
+  "id": "automatic_rifle",
+  "name": "Automatic rifle (BAR-style)",
+  "class": "Automatic rifle",
+  "availability": "Skilled craft",
+  "ammo": ".30",
+  "damage": 4,
+  "range": 3,
+  "fire_rate": 4,
+  "magazine": 20,
+  "cost": {
+   "scrap_metal": 16,
+   "wood": 6,
+   "gears": 6
+  },
+  "notes": "Never found in the world; needs gear-crafting skill or a skilled NPC",
+  "melee": false
+ },
+ {
+  "id": "light_machine_gun",
+  "name": "Light machine gun (Lewis-style)",
+  "class": "Machine gun",
+  "availability": "Skilled craft",
+  "ammo": ".30",
+  "damage": 3,
+  "range": 4,
+  "fire_rate": 5,
+  "magazine": 47,
+  "cost": {
+   "scrap_metal": 20,
+   "wood": 6,
+   "gears": 8
+  },
+  "notes": "Never found; pan magazine",
+  "melee": false
+ },
+ {
+  "id": "trench_smg",
+  "name": "Trench SMG (MP18-style)",
+  "class": "SMG",
+  "availability": "Skilled craft",
+  "ammo": "9mm",
+  "damage": 2,
+  "range": 2,
+  "fire_rate": 5,
+  "magazine": 32,
+  "cost": {
+   "scrap_metal": 12,
+   "wood": 4,
+   "gears": 5
+  },
+  "notes": "Never found in the world",
+  "melee": false
+ },
+ {
+  "id": "dynamite_bundle",
+  "name": "Dynamite bundle",
+  "class": "Thrown explosive",
+  "availability": "Crafted",
+  "ammo": null,
+  "damage": 4,
+  "range": 2,
+  "fire_rate": 1,
+  "magazine": null,
+  "cost": {
+   "gunpowder": 3,
+   "cloth": 1
+  },
+  "notes": "Area blast; breaks walls",
+  "melee": false
+ },
+ {
+  "id": "bomb_mortar",
+  "name": "Bomb mortar",
+  "class": "Launcher",
+  "availability": "Skilled craft",
+  "ammo": "Mortar shell",
+  "damage": 4,
+  "range": 3,
+  "fire_rate": 1,
+  "magazine": 1,
+  "cost": {
+   "scrap_metal": 18,
+   "gears": 4,
+   "gunpowder": 4
+  },
+  "notes": "Arcing area damage",
+  "melee": false
+ },
+ {
+  "id": "alien_rocket_launcher",
+  "name": "Alien rocket launcher",
+  "class": "Launcher",
+  "availability": "Alien",
+  "ammo": "Rocket",
+  "damage": 5,
+  "range": 3,
+  "fire_rate": 1,
+  "magazine": 1,
+  "cost": {
+   "alien_tissue": 6,
+   "scrap_metal": 14,
+   "gears": 4
+  },
+  "notes": "Big blast; needs an alien crafter",
+  "melee": false
+ },
+ {
+  "id": "acid_spitter",
+  "name": "Acid spitter",
+  "class": "Alien weapon",
+  "availability": "Alien",
+  "ammo": "Acid sacs",
+  "damage": 3,
+  "range": 2,
+  "fire_rate": 3,
+  "magazine": 20,
+  "cost": {
+   "alien_tissue": 6,
+   "scrap_metal": 4
+  },
+  "notes": "Corrodes armor over time",
+  "melee": false
+ },
+ {
+  "id": "plasma_pistol",
+  "name": "Plasma pistol",
+  "class": "Alien weapon",
+  "availability": "Alien",
+  "ammo": "Plasma cell",
+  "damage": 3,
+  "range": 2,
+  "fire_rate": 3,
+  "magazine": 18,
+  "cost": {
+   "alien_tissue": 5,
+   "alien_metal": 3
+  },
+  "notes": "Energy sidearm",
+  "melee": false
+ },
+ {
+  "id": "plasma_rifle",
+  "name": "Plasma rifle",
+  "class": "Alien weapon",
+  "availability": "Alien",
+  "ammo": "Plasma cell",
+  "damage": 4,
+  "range": 4,
+  "fire_rate": 3,
+  "magazine": 30,
+  "cost": {
+   "alien_tissue": 8,
+   "alien_metal": 5
+  },
+  "notes": "Strong mid-range energy rifle",
+  "melee": false
+ },
+ {
+  "id": "arc_rifle",
+  "name": "Arc rifle",
+  "class": "Alien weapon",
+  "availability": "Alien",
+  "ammo": "Plasma cell",
+  "damage": 3,
+  "range": 3,
+  "fire_rate": 3,
+  "magazine": 25,
+  "cost": {
+   "alien_tissue": 7,
+   "alien_metal": 5,
+   "copper_wire": 4
+  },
+  "notes": "Lightning chains between nearby aliens",
+  "melee": false
+ },
+ {
+  "id": "seeker_launcher",
+  "name": "Seeker launcher",
+  "class": "Alien weapon",
+  "availability": "Alien",
+  "ammo": "Seeker pod",
+  "damage": 5,
+  "range": 5,
+  "fire_rate": 1,
+  "magazine": 3,
+  "cost": {
+   "alien_tissue": 10,
+   "alien_metal": 6
+  },
+  "notes": "Homing projectiles",
+  "melee": false
+ },
+ {
+  "id": "hive_shredder",
+  "name": "Hive shredder",
+  "class": "Alien weapon",
+  "availability": "Alien",
+  "ammo": "Hive shells",
+  "damage": 5,
+  "range": 1,
+  "fire_rate": 2,
+  "magazine": 6,
+  "cost": {
+   "alien_tissue": 10,
+   "scrap_metal": 8
+  },
+  "notes": "Alien shotgun with living shells",
+  "melee": false
+ },
+ {
+  "id": "baseball_bat",
+  "name": "Baseball bat",
+  "class": "Melee (blunt)",
+  "availability": "Found",
+  "ammo": null,
+  "damage": 2,
+  "range": 1,
+  "fire_rate": 3,
+  "magazine": null,
+  "cost": {
+   "wood": 4
+  },
+  "notes": "Easy early weapon",
+  "melee": true
+ },
+ {
+  "id": "frying_pan",
+  "name": "Frying pan",
+  "class": "Melee (blunt)",
+  "availability": "Found",
+  "ammo": null,
+  "damage": 1,
+  "range": 1,
+  "fire_rate": 3,
+  "magazine": null,
+  "cost": {
+   "scrap_metal": 3
+  },
+  "notes": "Funny but staggers weaker aliens",
+  "melee": true
+ },
+ {
+  "id": "crowbar",
+  "name": "Crowbar",
+  "class": "Melee (blunt)",
+  "availability": "Found",
+  "ammo": null,
+  "damage": 2,
+  "range": 1,
+  "fire_rate": 3,
+  "magazine": null,
+  "cost": {
+   "scrap_metal": 4
+  },
+  "notes": "Also opens locked containers",
+  "melee": true
+ },
+ {
+  "id": "pipe_wrench",
+  "name": "Pipe wrench",
+  "class": "Melee (blunt)",
+  "availability": "Found",
+  "ammo": null,
+  "damage": 2,
+  "range": 1,
+  "fire_rate": 2,
+  "magazine": null,
+  "cost": {
+   "scrap_metal": 5
+  },
+  "notes": "Solid and cheap",
+  "melee": true
+ },
+ {
+  "id": "bowie_knife",
+  "name": "Bowie knife",
+  "class": "Melee (blade)",
+  "availability": "Found",
+  "ammo": null,
+  "damage": 1,
+  "range": 1,
+  "fire_rate": 5,
+  "magazine": null,
+  "cost": {
+   "scrap_metal": 3
+  },
+  "notes": "Fast and quiet",
+  "melee": true
+ },
+ {
+  "id": "machete",
+  "name": "Machete",
+  "class": "Melee (blade)",
+  "availability": "Found",
+  "ammo": null,
+  "damage": 2,
+  "range": 1,
+  "fire_rate": 4,
+  "magazine": null,
+  "cost": {
+   "scrap_metal": 5,
+   "leather": 1
+  },
+  "notes": "Good all-rounder",
+  "melee": true
+ },
+ {
+  "id": "tomahawk",
+  "name": "Tomahawk",
+  "class": "Melee (blade)",
+  "availability": "Found",
+  "ammo": null,
+  "damage": 3,
+  "range": 1,
+  "fire_rate": 3,
+  "magazine": null,
+  "cost": {
+   "scrap_metal": 4,
+   "wood": 2
+  },
+  "notes": "Can be thrown",
+  "melee": true
+ },
+ {
+  "id": "cavalry_saber",
+  "name": "Cavalry saber",
+  "class": "Melee (blade)",
+  "availability": "Found",
+  "ammo": null,
+  "damage": 3,
+  "range": 1,
+  "fire_rate": 4,
+  "magazine": null,
+  "cost": {
+   "scrap_metal": 8
+  },
+  "notes": "Fast and sharp",
+  "melee": true
+ },
+ {
+  "id": "fire_axe",
+  "name": "Fire axe",
+  "class": "Melee (blade)",
+  "availability": "Found",
+  "ammo": null,
+  "damage": 4,
+  "range": 1,
+  "fire_rate": 2,
+  "magazine": null,
+  "cost": {
+   "scrap_metal": 7,
+   "wood": 4
+  },
+  "notes": "Heavy swings",
+  "melee": true
+ },
+ {
+  "id": "samurai_sword",
+  "name": "Samurai sword",
+  "class": "Melee (blade)",
+  "availability": "Found (rare)",
+  "ammo": null,
+  "damage": 4,
+  "range": 1,
+  "fire_rate": 4,
+  "magazine": null,
+  "cost": {
+   "scrap_metal": 12,
+   "cloth": 2
+  },
+  "notes": "Rare find; fast and strong",
+  "melee": true
+ },
+ {
+  "id": "sledgehammer",
+  "name": "Sledgehammer",
+  "class": "Melee (blunt)",
+  "availability": "Found",
+  "ammo": null,
+  "damage": 5,
+  "range": 1,
+  "fire_rate": 1,
+  "magazine": null,
+  "cost": {
+   "scrap_metal": 10,
+   "wood": 5
+  },
+  "notes": "Slowest, hardest-hitting melee",
+  "melee": true
+ },
+ {
+  "id": "steam_powered_saw",
+  "name": "Steam-powered saw",
+  "class": "Melee (powered)",
+  "availability": "Skilled craft",
+  "ammo": null,
+  "damage": 4,
+  "range": 1,
+  "fire_rate": 5,
+  "magazine": null,
+  "cost": {
+   "scrap_metal": 16,
+   "kerosene": 4,
+   "gears": 4
+  },
+  "notes": "Uses kerosene",
+  "melee": true
+ },
+ {
+  "id": "spiked_club",
+  "name": "Spiked club",
+  "class": "Melee (blunt)",
+  "availability": "Crafted",
+  "ammo": null,
+  "damage": 3,
+  "range": 1,
+  "fire_rate": 3,
+  "magazine": null,
+  "cost": {
+   "wood": 5,
+   "scrap_metal": 4
+  },
+  "notes": "Crude but effective",
+  "melee": true
+ },
+ {
+  "id": "shovel",
+  "name": "Shovel",
+  "class": "Melee (blunt)",
+  "availability": "Found",
+  "ammo": null,
+  "damage": 2,
+  "range": 1,
+  "fire_rate": 2,
+  "magazine": null,
+  "cost": {
+   "scrap_metal": 5,
+   "wood": 3
+  },
+  "notes": "Also digs",
+  "melee": true
+ },
+ {
+  "id": "pickaxe",
+  "name": "Pickaxe",
+  "class": "Melee (blunt)",
+  "availability": "Found",
+  "ammo": null,
+  "damage": 3,
+  "range": 1,
+  "fire_rate": 2,
+  "magazine": null,
+  "cost": {
+   "scrap_metal": 6,
+   "wood": 3
+  },
+  "notes": "Also mines ore",
+  "melee": true
+ },
+ {
+  "id": "chainsaw",
+  "name": "Chainsaw",
+  "class": "Melee (powered)",
+  "availability": "Modern",
+  "ammo": null,
+  "damage": 4,
+  "range": 1,
+  "fire_rate": 5,
+  "magazine": null,
+  "cost": {
+   "scrap_metal": 16,
+   "fuel": 4,
+   "plastic": 3
+  },
+  "notes": "Uses fuel",
+  "melee": true
+ }
+]

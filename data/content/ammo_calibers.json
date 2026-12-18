@@ -1,0 +1,141 @@
+[
+ {
+  "id": "bananas",
+  "name": "bananas",
+  "used_by": "Everything with a barrel",
+  "batch": 20,
+  "cost": {}
+ },
+ {
+  "id": "38",
+  "name": ".38",
+  "used_by": "Derringer",
+  "batch": 10,
+  "cost": {
+   "scrap_metal": 1,
+   "gunpowder": 1
+  }
+ },
+ {
+  "id": "44",
+  "name": ".44",
+  "used_by": ".44 revolver, lever-action rifle",
+  "batch": 10,
+  "cost": {
+   "scrap_metal": 2,
+   "gunpowder": 1
+  }
+ },
+ {
+  "id": "45",
+  "name": ".45",
+  "used_by": "Old service pistol, Peacemaker revolver",
+  "batch": 10,
+  "cost": {
+   "scrap_metal": 1,
+   "gunpowder": 1
+  }
+ },
+ {
+  "id": "9mm",
+  "name": "9mm",
+  "used_by": "Early semi-auto pistol, trench SMG",
+  "batch": 10,
+  "cost": {
+   "scrap_metal": 1,
+   "gunpowder": 1
+  }
+ },
+ {
+  "id": "30",
+  "name": ".30",
+  "used_by": "Hunting rifle, scoped bolt-action, early semi-auto rifle, automatic rifle, light machine gun, Gatling gun",
+  "batch": 10,
+  "cost": {
+   "scrap_metal": 2,
+   "gunpowder": 1
+  }
+ },
+ {
+  "id": "50_big_game",
+  "name": ".50 big-game",
+  "used_by": "Big-game rifle",
+  "batch": 5,
+  "cost": {
+   "scrap_metal": 4,
+   "gunpowder": 2
+  }
+ },
+ {
+  "id": "12_gauge",
+  "name": "12-gauge",
+  "used_by": "All shotguns",
+  "batch": 10,
+  "cost": {
+   "scrap_metal": 2,
+   "leather": 1,
+   "gunpowder": 1
+  }
+ },
+ {
+  "id": "mortar_shell",
+  "name": "Mortar shell",
+  "used_by": "Bomb mortar",
+  "batch": 2,
+  "cost": {
+   "scrap_metal": 5,
+   "gunpowder": 3
+  }
+ },
+ {
+  "id": "rocket",
+  "name": "Rocket",
+  "used_by": "Alien rocket launcher",
+  "batch": 2,
+  "cost": {
+   "scrap_metal": 5,
+   "gunpowder": 2,
+   "alien_tissue": 1
+  }
+ },
+ {
+  "id": "plasma_cell",
+  "name": "Plasma cell",
+  "used_by": "Plasma pistol, plasma rifle, arc rifle",
+  "batch": 10,
+  "cost": {
+   "alien_metal": 1,
+   "alien_tissue": 1
+  }
+ },
+ {
+  "id": "acid_sacs",
+  "name": "Acid sacs",
+  "used_by": "Acid spitter",
+  "batch": 10,
+  "cost": {
+   "alien_tissue": 2,
+   "chemicals": 1
+  }
+ },
+ {
+  "id": "seeker_pod",
+  "name": "Seeker pod",
+  "used_by": "Seeker launcher",
+  "batch": 3,
+  "cost": {
+   "alien_tissue": 3,
+   "alien_metal": 1
+  }
+ },
+ {
+  "id": "hive_shells",
+  "name": "Hive shells",
+  "used_by": "Hive shredder",
+  "batch": 6,
+  "cost": {
+   "alien_tissue": 2,
+   "scrap_metal": 1
+  }
+ }
+]

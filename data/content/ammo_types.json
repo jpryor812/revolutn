@@ -1,0 +1,169 @@
+[
+ {
+  "id": "standard",
+  "name": "Standard",
+  "works_with": "All bullets",
+  "effect": "Baseline damage",
+  "extra_cost": {},
+  "alien": false
+ },
+ {
+  "id": "hollow_point",
+  "name": "Hollow point",
+  "works_with": "Pistols, rifles",
+  "effect": "More damage to unarmored aliens, less to heavies",
+  "extra_cost": {
+   "chemicals": 1
+  },
+  "alien": false
+ },
+ {
+  "id": "armor_piercing",
+  "name": "Armor-piercing",
+  "works_with": "Pistols, rifles",
+  "effect": "Cuts through heavy armor",
+  "extra_cost": {
+   "scrap_metal": 2
+  },
+  "alien": false
+ },
+ {
+  "id": "incendiary",
+  "name": "Incendiary",
+  "works_with": "Bullets, shotgun shells",
+  "effect": "Sets aliens on fire",
+  "extra_cost": {
+   "kerosene": 1
+  },
+  "alien": false
+ },
+ {
+  "id": "explosive",
+  "name": "Explosive",
+  "works_with": "Rifles, big-game rifle",
+  "effect": "Small blast on impact",
+  "extra_cost": {
+   "gunpowder": 2
+  },
+  "alien": false
+ },
+ {
+  "id": "tracer",
+  "name": "Tracer",
+  "works_with": "Bullets",
+  "effect": "Glowing trails help aim at night",
+  "extra_cost": {
+   "chemicals": 1
+  },
+  "alien": false
+ },
+ {
+  "id": "buckshot",
+  "name": "Buckshot",
+  "works_with": "Shotguns",
+  "effect": "Standard spread",
+  "extra_cost": {},
+  "alien": false
+ },
+ {
+  "id": "slug",
+  "name": "Slug",
+  "works_with": "Shotguns",
+  "effect": "Single projectile, long range",
+  "extra_cost": {
+   "scrap_metal": 1
+  },
+  "alien": false
+ },
+ {
+  "id": "nail_shot",
+  "name": "Nail shot",
+  "works_with": "Shotguns",
+  "effect": "Scrap pellets hit multiple aliens",
+  "extra_cost": {
+   "scrap_metal": 2
+  },
+  "alien": false
+ },
+ {
+  "id": "fire_shells",
+  "name": "Fire shells",
+  "works_with": "Shotguns",
+  "effect": "Burning cone at close range",
+  "extra_cost": {
+   "kerosene": 1
+  },
+  "alien": false
+ },
+ {
+  "id": "frag_shell",
+  "name": "Frag shell",
+  "works_with": "Mortar shells",
+  "effect": "Big area blast",
+  "extra_cost": {},
+  "alien": false
+ },
+ {
+  "id": "cluster_shell",
+  "name": "Cluster shell",
+  "works_with": "Mortar shells",
+  "effect": "Many small blasts against groups",
+  "extra_cost": {
+   "scrap_metal": 2
+  },
+  "alien": false
+ },
+ {
+  "id": "acid_coated",
+  "name": "Acid-coated",
+  "works_with": "Any bullets",
+  "effect": "Corrodes armor over time",
+  "extra_cost": {
+   "alien_tissue": 1
+  },
+  "alien": true
+ },
+ {
+  "id": "hive_spore",
+  "name": "Hive-spore",
+  "works_with": "Any bullets",
+  "effect": "Poison damage over time",
+  "extra_cost": {
+   "alien_tissue": 1
+  },
+  "alien": true
+ },
+ {
+  "id": "null_rounds",
+  "name": "Null rounds",
+  "works_with": "Any bullets",
+  "effect": "Hits briefly stop Healer revives and Two-lives second lives",
+  "extra_cost": {
+   "alien_tissue": 2,
+   "gears": 1
+  },
+  "alien": true
+ },
+ {
+  "id": "plasma_infused",
+  "name": "Plasma-infused",
+  "works_with": "Any bullets",
+  "effect": "Extra energy damage that ignores some armor",
+  "extra_cost": {
+   "alien_tissue": 2,
+   "alien_metal": 1
+  },
+  "alien": true
+ },
+ {
+  "id": "seeker_tipped",
+  "name": "Seeker-tipped",
+  "works_with": "Rockets, mortar shells",
+  "effect": "Projectiles home in on aliens",
+  "extra_cost": {
+   "alien_tissue": 2,
+   "alien_metal": 1
+  },
+  "alien": true
+ }
+]

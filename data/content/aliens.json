@@ -1,0 +1,58 @@
+[
+ {
+  "id": "assault",
+  "name": "Assault",
+  "trait": "Fires assault rifles; the baseline alien",
+  "first_night": 1,
+  "counter": "Cover and sustained turret fire"
+ },
+ {
+  "id": "fast",
+  "name": "Fast",
+  "trait": "Moves faster than other aliens",
+  "first_night": 2,
+  "counter": "Close-range turrets and traps"
+ },
+ {
+  "id": "heavy",
+  "name": "Heavy",
+  "trait": "Bigger, stronger, more health",
+  "first_night": 3,
+  "counter": "High-damage weapons"
+ },
+ {
+  "id": "sniper",
+  "name": "Sniper",
+  "trait": "Long-range attacks",
+  "first_night": 4,
+  "counter": "Cover, and guard towers placed out of long sight lines"
+ },
+ {
+  "id": "breacher",
+  "name": "Breacher",
+  "trait": "Destroys walls, or runs at people with a bomb and blows up near them",
+  "first_night": 5,
+  "counter": "Kill at range before it reaches walls and clustered defenders"
+ },
+ {
+  "id": "jetpack",
+  "name": "Jetpack",
+  "trait": "Flies over defenses",
+  "first_night": 6,
+  "counter": "Defenses that cover roofs and the air above walls"
+ },
+ {
+  "id": "two_lives",
+  "name": "Two lives",
+  "trait": "Revives once after dying",
+  "first_night": 7,
+  "counter": "Spare ammo for longer fights"
+ },
+ {
+  "id": "healer",
+  "name": "Healer",
+  "trait": "Revives fallen aliens",
+  "first_night": 8,
+  "counter": "Kill first so the others stay down"
+ }
+]

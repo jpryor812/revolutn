@@ -1,0 +1,311 @@
+[
+ {
+  "id": "bed",
+  "name": "Bed",
+  "category": "survival",
+  "cost": {
+   "wood": 2,
+   "cloth": 2
+  },
+  "power": 0,
+  "available_from_night": 1,
+  "unlock": null,
+  "purpose": "Shelter for one settler"
+ },
+ {
+  "id": "farm_plot",
+  "name": "Farm plot",
+  "category": "survival",
+  "cost": {
+   "wood": 5
+  },
+  "power": 0,
+  "available_from_night": 1,
+  "unlock": null,
+  "purpose": "Grows food from found seeds"
+ },
+ {
+  "id": "hand_pump",
+  "name": "Hand pump",
+  "category": "survival",
+  "cost": {
+   "scrap_metal": 8,
+   "leather": 2
+  },
+  "power": 0,
+  "available_from_night": 1,
+  "unlock": null,
+  "purpose": "Basic water"
+ },
+ {
+  "id": "water_purifier",
+  "name": "Water purifier",
+  "category": "survival",
+  "cost": {
+   "scrap_metal": 10,
+   "cloth": 3,
+   "gears": 2
+  },
+  "power": 2,
+  "available_from_night": 2,
+  "unlock": null,
+  "purpose": "More water per settler"
+ },
+ {
+  "id": "steam_generator",
+  "name": "Steam generator",
+  "category": "power",
+  "cost": {
+   "scrap_metal": 15,
+   "gears": 3,
+   "kerosene": 5
+  },
+  "power": -6,
+  "available_from_night": 1,
+  "unlock": null,
+  "purpose": "Makes power"
+ },
+ {
+  "id": "power_pole",
+  "name": "Power pole",
+  "category": "power",
+  "cost": {
+   "wood": 3,
+   "copper_wire": 2
+  },
+  "power": 0,
+  "available_from_night": 1,
+  "unlock": null,
+  "purpose": "Extends the power line (length is a soft limit)"
+ },
+ {
+  "id": "wall",
+  "name": "Wall",
+  "category": "defense",
+  "cost": {
+   "wood": 4,
+   "scrap_metal": 4
+  },
+  "power": 0,
+  "available_from_night": 1,
+  "unlock": null,
+  "purpose": "Blocks ground aliens; breachers target it"
+ },
+ {
+  "id": "gate",
+  "name": "Gate",
+  "category": "defense",
+  "cost": {
+   "wood": 4,
+   "scrap_metal": 6
+  },
+  "power": 0,
+  "available_from_night": 1,
+  "unlock": null,
+  "purpose": "Entry point that can be closed"
+ },
+ {
+  "id": "guard_tower",
+  "name": "Guard tower",
+  "category": "defense",
+  "cost": {
+   "wood": 10,
+   "scrap_metal": 8
+  },
+  "power": 0,
+  "available_from_night": 2,
+  "unlock": null,
+  "purpose": "A citizen mans it; exposed to snipers"
+ },
+ {
+  "id": "dynamite_trap",
+  "name": "Dynamite trap",
+  "category": "defense",
+  "cost": {
+   "gunpowder": 3,
+   "wood": 2
+  },
+  "power": 0,
+  "available_from_night": 2,
+  "unlock": null,
+  "purpose": "One-time blast on a path"
+ },
+ {
+  "id": "gatling_gun_emplacement",
+  "name": "Gatling gun emplacement",
+  "category": "defense",
+  "cost": {
+   "scrap_metal": 30,
+   "wood": 10,
+   "gears": 8
+  },
+  "power": 0,
+  "available_from_night": 4,
+  "unlock": null,
+  "purpose": "Heavy fire; a citizen mans it"
+ },
+ {
+  "id": "telegraph_station",
+  "name": "Telegraph station",
+  "category": "intel",
+  "cost": {
+   "scrap_metal": 20,
+   "copper_wire": 6,
+   "gears": 2
+  },
+  "power": 3,
+  "available_from_night": 3,
+  "unlock": null,
+  "purpose": "Recruits humans; gives nightly intel"
+ },
+ {
+  "id": "signal_beacon",
+  "name": "Signal beacon",
+  "category": "intel",
+  "cost": {
+   "scrap_metal": 15,
+   "copper_wire": 4,
+   "alien_metal": 3
+  },
+  "power": 3,
+  "available_from_night": 5,
+  "unlock": null,
+  "purpose": "Recruits aliens from other worlds"
+ },
+ {
+  "id": "lookout_tower",
+  "name": "Lookout tower",
+  "category": "intel",
+  "cost": {
+   "wood": 12,
+   "scrap_metal": 6,
+   "gears": 1
+  },
+  "power": 0,
+  "available_from_night": 2,
+  "unlock": null,
+  "purpose": "Shows incoming aliens"
+ },
+ {
+  "id": "workbench",
+  "name": "Workbench",
+  "category": "utility",
+  "cost": {
+   "scrap_metal": 10,
+   "wood": 5
+  },
+  "power": 0,
+  "available_from_night": 1,
+  "unlock": null,
+  "purpose": "Crafts weapons and parts"
+ },
+ {
+  "id": "forge",
+  "name": "Forge",
+  "category": "utility",
+  "cost": {
+   "scrap_metal": 25,
+   "wood": 5
+  },
+  "power": 0,
+  "available_from_night": 2,
+  "unlock": null,
+  "purpose": "Smelts scrap and makes gears"
+ },
+ {
+  "id": "gunsmith_bench",
+  "name": "Gunsmith bench",
+  "category": "utility",
+  "cost": {
+   "scrap_metal": 15,
+   "wood": 8,
+   "gears": 3
+  },
+  "power": 0,
+  "available_from_night": 3,
+  "unlock": null,
+  "purpose": "Mods guns and crafts automatic weapons"
+ },
+ {
+  "id": "storage",
+  "name": "Storage",
+  "category": "utility",
+  "cost": {
+   "wood": 6
+  },
+  "power": 0,
+  "available_from_night": 1,
+  "unlock": null,
+  "purpose": "Holds materials"
+ },
+ {
+  "id": "electric_lamp",
+  "name": "Electric lamp",
+  "category": "utility",
+  "cost": {
+   "copper_wire": 1,
+   "scrap_metal": 2
+  },
+  "power": 1,
+  "available_from_night": 1,
+  "unlock": null,
+  "purpose": "Lights the base at night"
+ },
+ {
+  "id": "physicist_s_lab",
+  "name": "Physicist's lab",
+  "category": "story",
+  "cost": {
+   "wood": 20,
+   "scrap_metal": 25,
+   "gears": 6,
+   "copper_wire": 6
+  },
+  "power": 3,
+  "available_from_night": null,
+  "unlock": "When the physicist joins",
+  "purpose": "Where the nuclear physicist works"
+ },
+ {
+  "id": "engineer_s_workshop",
+  "name": "Engineer's workshop",
+  "category": "story",
+  "cost": {
+   "wood": 25,
+   "scrap_metal": 40,
+   "gears": 10
+  },
+  "power": 2,
+  "available_from_night": null,
+  "unlock": "When the engineer joins",
+  "purpose": "Where the mechanical engineer works"
+ },
+ {
+  "id": "bomb_assembly",
+  "name": "Bomb assembly",
+  "category": "story",
+  "cost": {
+   "uranium": 10,
+   "alien_metal": 10,
+   "scrap_metal": 30
+  },
+  "power": 4,
+  "available_from_night": null,
+  "unlock": "After the physicist and an alien join",
+  "purpose": "Builds the bomb; a recruited alien helps finish it"
+ },
+ {
+  "id": "launch_mortar",
+  "name": "Launch mortar",
+  "category": "story",
+  "cost": {
+   "scrap_metal": 80,
+   "gears": 20,
+   "alien_metal": 5
+  },
+  "power": 0,
+  "available_from_night": null,
+  "unlock": "After the engineer joins",
+  "purpose": "Fires the bomb at the Hive"
+ }
+]

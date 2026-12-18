@@ -1,0 +1,93 @@
+[
+ {
+  "id": "scrap_metal",
+  "name": "Metal",
+  "source": "Ruins, wagons, mines",
+  "rarity": "Common",
+  "uses": "Walls, guns, gears"
+ },
+ {
+  "id": "wood",
+  "name": "Wood",
+  "source": "Forests, homes",
+  "rarity": "Common",
+  "uses": "Walls, beds, stocks, farm plots"
+ },
+ {
+  "id": "cloth",
+  "name": "Cloth",
+  "source": "Homes, general store",
+  "rarity": "Common",
+  "uses": "Beds, bandages"
+ },
+ {
+  "id": "leather",
+  "name": "Leather",
+  "source": "Stables, homes, hunting",
+  "rarity": "Common",
+  "uses": "Grips, straps, magazines"
+ },
+ {
+  "id": "gears",
+  "name": "Gears",
+  "source": "Clocks, machinery, workshops",
+  "rarity": "Uncommon",
+  "uses": "Gatling guns, early automatics, mechanisms"
+ },
+ {
+  "id": "copper_wire",
+  "name": "Copper wire",
+  "source": "Telegraph lines, homes",
+  "rarity": "Uncommon",
+  "uses": "Lamps, telegraph, shock mods"
+ },
+ {
+  "id": "gunpowder",
+  "name": "Gunpowder",
+  "source": "General store, mines, crafted",
+  "rarity": "Uncommon",
+  "uses": "Ammo, dynamite, mortar shells"
+ },
+ {
+  "id": "chemicals",
+  "name": "Chemicals",
+  "source": "Doctor's office, pharmacy",
+  "rarity": "Uncommon",
+  "uses": "Medicine, acid mods, paint"
+ },
+ {
+  "id": "kerosene",
+  "name": "Kerosene",
+  "source": "Lamp stores, farms, depots",
+  "rarity": "Uncommon",
+  "uses": "Lamps, steam power, incendiary ammo"
+ },
+ {
+  "id": "uranium",
+  "name": "Uranium",
+  "source": "Rare deposits in mines and the crater",
+  "rarity": "Rare",
+  "uses": "Nuclear bomb"
+ },
+ {
+  "id": "alien_metal",
+  "name": "Alien metal",
+  "source": "Asteroid fragments around the crater",
+  "rarity": "Rare",
+  "uses": "Nuclear bomb, alien devices"
+ },
+ {
+  "id": "alien_tissue",
+  "name": "Alien tissue",
+  "source": "Dead aliens only",
+  "rarity": "Drop",
+  "uses": "Alien mods, special healing"
+ },
+ {
+  "id": "stone",
+  "name": "Stone",
+  "source": "Rock piles, creek beds, old stone walls",
+  "rarity": "Common",
+  "uses": "Stone walls (low cover)"
+ }
+]

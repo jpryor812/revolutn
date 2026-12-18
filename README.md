@@ -1,0 +1,184 @@
+# Banana Company
+
+Start with $100 and two banana trees in the Republic of Platanera, 1910. The village stays open around the clock.
+
+## Play on Mac
+
+Double-click **Play Banana Company.command** in Finder. The launcher uses the Godot 4.7.2 app in Downloads or Applications. You can also open this folder’s **project.godot** in Godot and run the main scene with F5.
+
+Enter your founder and company names, pick a difficulty and choose **Step Ashore** or press Enter for a fresh start. **Resume Saved Game** appears after your first manual save. Esc opens the pause menu on foot. The manual save uses a single slot under `user://saves/banana_company.json` in the Banana Company user data directory. Use F5 to save and F9 to load during play. On Macs with media keys, use fn with the function keys.
+
+Choose **Graphics** on the title screen or press **Esc** on foot. Balanced defaults to 30 FPS with reduced shadows and 85% 3D resolution. Low power caps at 24 FPS with 70% resolution and no directional shadows. High restores full resolution, longer shadows and a 60 FPS cap. Menus and text stay at native resolution. The preference is saved separately from your company. Unfocused windows are limited to 10 FPS. Time still runs in the background unless you pause.
+
+For a short recruiting tryout, double-click **Preview Recruiting.command**. This starts a separate staged scenario with $180 and a final-round decision in 20 game minutes (10 seconds of unpaused play). Set a salary, consider one gift, close the menu and check **K → Gazette** when the decision comes through. Preview saves are temporary and separate from the campaign.
+
+## On foot
+
+| Control | Action |
+|---|---|
+| WASD, mouse | Walk and look around |
+| Shift, Space | Sprint and jump |
+| E | Talk or interact. Hold when a progress bar appears. |
+| Tab | Open management where you stand |
+| J | Hire and assign the local crew |
+| K | Company overview, supplies, village council, San Plátano crew and freight |
+| G | Ride or dismount Canela after buying her from Remedios for $12 |
+| L | Business journal with Overview, Hiring, Shipping, Settlement and Recruiting |
+| O | Cable Office: buyers' telegrams, your contracts, the pier and sea chart, improvements |
+| H | Eat one banana to restore 10 health, up to 100 |
+| P | Inventory and current objective |
+| B | Construction |
+| Z | Rest at the plaza or within 3 m of a bed |
+| T | Wait for the next event or cancel waiting |
+| Esc | Close a card or open the pause menu |
+| F | Hide or restore the interface |
+
+## First morning
+
+1. Follow the gold diamond up the road. Press **E** at Doña Remedios in the plaza. Accepting the $50 field and defense deal means soldiers reach the village **one game hour later** (30 real seconds). Menus pause the clock.
+2. Go to the workbench in the old house. Use her reserved kit for the Banana Revolver. She gives you 20 bananas: six loaded and 14 spare.
+3. Open **J**. Click Guard beside Lupe and Beto. Each worker is paid **$1 a day per skill level** in their job at 6 pm: Lupe is a level 2 guard, so she costs $2.
+4. Defend the north road. Left click throws a banana, **R** reloads, **X** at the boulder takes cover, **H** eats a banana for 10 health. Knock down all six. The first group stays until all six are down. Near the farm boulder the marker tracks the nearest collector.
+
+## Chapter 1 · A place to stay
+
+1. Talk to Don Chencho after the raid. Harvest both trees with **E** and plant those two crates on empty mounds with **E**. Assign Chencho and Tomás to Farm in **J**. Captain Hale opens the dock.
+2. Find Nico and Nena beside their bags in the square. They fled an occupied village. Visit Hale and buy the missing cottage supplies. He counts what you already own toward 8 wood, 2 metal, 2 cloth and 2 stone.
+3. Press **B** near the green lot. The build menu selects **Village Cottage**. Aim at the plot and left-click the green preview to place a two-resident home. Return to the couple in person. They join as shippers. The well works from the start and your bed is behind the chapel.
+
+## Chapter 2 · The banana business
+
+Press **L** for the live overhead journal. Choose **Open Shipping**. Compare the next 24 hours with the mature grove’s potential. Four mature trees picked promptly yield up to 24 crates per day. New trees take a full day to bear fruit.
+
+Shipping lists signed orders first. Green offers fit alongside them, red offers show the shortfall or restriction. The forecast models one buyer per evening, freshness, available workers and one trip per hour at each shipper’s carry limit. It assumes prompt harvesting and uninterrupted work. The captain loads only what's needed and moves to the next signed order. Incoming cash is an estimate until delivery. Daily profit is sales less all booked costs including purchases, excluding loot.
+
+Choose **Sign and load** on the New Orleans order. Signing turns on Dock delivery and clears manual reserves. You have two evening sailings. Time continues while you watch from above. Check **L → Shipping** for the number of fresh crates missing, the last sailing and the arrival time. A late order pays only a quarter. Six good crates earn $36 on arrival. Compare that payment with daily wages in **J**.
+
+Reinvest by planting a fifth tree or expanding your field. A harvested crate costs you a possible sale. Hale’s $8 planting stock cannot be resold. The field starts at eight plots including the two original trees. Expand to 16 for $30 and then 48 for $100.
+
+Exploration is optional during the lesson. A new village can bring workers and farmland. Buy Canela from Remedios for a quicker journey. Specialist bidding opens through discovery and is optional.
+
+## Running the village
+
+At normal speed, one hour takes 30 seconds and a full day takes 12 minutes. **L → Shipping** sets harvest priority. **Replant** queues stored crates for farmers until the field fills. **Dock** resumes sales. Both settings enable delivery and reset manual reserves. Crates already committed to planting stay queued.
+
+Sell watches ($2) and necklaces ($3) to Hale after opening the dock. Soldiers can also drop cash, bananas and at most one each of wood, metal and stone.
+
+- **Replant two trees.** White timers show hours and minutes until harvest. A green check means ripe. Hold **E** at a ripe tree to cut and carry one crate of ten bananas. Hold **E** again at an empty field mound. After the raid, accept Don Chencho’s request. The dock opens once you have planted both trees and assigned Don Chencho and Tomás as farmers. Saplings take 24 game hours to produce their first bunch. Mature trees regrow a bunch in four hours, including after theft.
+- **Hire in J.** Gold cells suggest assignments. Green cells show current jobs. Point at a job to preview the cost or click a name to see details and release someone. Farmers harvest, tend and plant. Pick up a highlighted crate with **E** or let a shipper carry it. Shippers hold the first two crates in storage for the grove. Use **Tab → Field** to plant from storage. You can also pick a crate up at the storehouse and plant by hand. The first two planting crates come from the harvest.
+- **Sell surplus fruit.** Let Nico and Nena handle shipping once they move in. Keep Chencho and Tomás farming and Lupe and Beto guarding. Shippers automatically walk to the dock until you build a cart for 12 wood, four metal and $15. Change automatic delivery and reserves in **J → Sales & profit**. To try Sun Gold, hold back two crates and cross them with a level 3 farmer. It pays $4 more per crate.
+- **Manage wages and sleep.** Pay the first day on hire, then $1 per job level at 6 pm. Idle staff cost $1 a day. Check **J → Payroll** for the cost of keeping the crew. The clock rolls past midnight with no planning screen. The dock trades around the clock. After 16 hours awake you lose sprinting. Use **Z** beside a bed or in the plaza to sleep for up to eight hours. Workers keep going and the warning bugle wakes you.
+- **Improve happiness.** Use **L → Settlement → Public works & dividends** for public works, statues or a $1 dividend per citizen. A dividend lasts through the next day. Restoring the grove and welcoming the family improve village happiness.
+
+## Contracts, rot and shipping
+
+Four level 2 workers cost $8 a day. Four regular galley sales bring in exactly $8. To save for a donkey ($12) or field expansion ($30), compare export orders in **J → Sales & profit**. Check fresh crates at the pier and the last sailing before you sign. Keep cash for wages while the fruit travels. **Resume galley** pauses contract loading for new cash sales. The order deadline still applies.
+
+- **Fruit rots.** A crate starts ageing when it's cut and turns brown after 4 game days (96 hours), wherever it is: field, storehouse, pier or ship. Brown crates are worth nothing.
+- **Sign contracts in the Cable Office (O, or Cables from above).** Each telegram names a city, how many crates, the price per crate and a deadline. You can hold two at a time (three with the Telegraph Line).
+- **The pier loads for one contract.** Crates taken to the dock wait on the pier. At 6 pm Captain Hale sails for the contract marked LOADING, carrying only crates that will still be sound when they land. Havana is 18 hours away, New Orleans 30, New York 84, Boston 96 and Liverpool 200. Farther ports pay more and unlock as your reputation grows.
+- **Meet it or lose most of it.** A contract met in full pays its price for every crate landed. Miss the deadline and the buyer pays a quarter, and your reputation drops two stars. With nothing loading, the galley buys four crates a day at $2.
+- **Improvements** (Cable Office → Improvements): Paraffin Dip and Pick Them Green make fruit last longer, Ice Hold halves ageing at sea, the Twin-Screw Steamer cuts voyages by 30%, a Second Hold carries 20 more crates and the Telegraph Line adds a contract slot.
+
+## The General’s campaign
+
+**O** opens the Cable Office. Check the forecast before signing. Choose the source village for each new order. Only sound crates from that village can sail against it. A red warning marks a threatened source. The overhead ticker carries the forecast too.
+
+**L → Settlement → Repairs, evacuations & captives** shows dispatches, depot condition and captives. Before a raid, you can evacuate San Plátano by road. Production pauses until the crew returns. Use Recall to send them home.
+
+- **Normal** starts with 6, 8, 11, 15, 20, 26 and 35 collectors. Each later day multiplies the previous total by 1.33, rounded up. The General divides one noon force between owned villages. Stored fruit and recent knockouts influence the split. Normal gives day-ahead estimates. At strength 20 a second raid at 9 pm targets one village with 35% of the daytime strength, rounded up.
+- **Easy** keeps the first six, then scales strength to 78%. It gives exact forecasts, protects the last three stored crates and lets a broke grower ask for a cutting. Captives return after two days.
+- **Hard** keeps the first six, then scales to 120%. It only warns on the day of the raid. There are no prisoner exchanges. Captives who reach the road stay gone in this build.
+- Day 1 starts when you agree to help Remedios. Expect the first group near the farm about one game hour later. Later raids give a three-hour warning. Up to 40 collectors are deployed at once. Reserves arrive as space opens. Retreat can send unused reserves home. A technical limit of 10,000 applies to the total order.
+
+### Saving people and territory
+
+Snatchers carry downed residents away. Stop the carrier before the road exit to save the captive and preserve their job. From strength 8 look for torch carriers. From 12, watch for banana rockets targeting structures and depots. Sergeants at 16 can rally a fallen ally once. At 24, slow armoured carts absorb extra hits.
+
+A village is in danger when its depot takes two hits, at least one crop has burned within 12 game hours and the local crew is down or absent. Collectors must hold the plaza for 30 seconds in San Plátano or 60 in Puerto Platanera. Get within 15 metres of the plaza, drive them off or repair the depot in the journal with four local wood and one metal. A standing resident can also stop the countdown.
+
+If San Plátano falls, the General takes its surplus fruit and remaining nearby residents, halts production and adds two collectors to his force. Go to the flag, press **E**, clear the garrison and use **E** again. Fields take 12 game hours to recover. Captives stay on the list. Losing Puerto Platanera ends the run. Reload a manual save or return to the title.
+
+On Normal and Easy, choose **Track mountain crossing** under Repairs, evacuations & captives. Follow the diamond to the south bank and pay $8 per captive. Reassign freed workers. If carried off yourself or knocked out far from a friendly settlement, choose a resident to lead. If nobody is available, Remedios calls a relief organizer. Once the founder is free, you can switch back from the journal.
+
+Puerto Platanera and San Plátano share the defense system. The smaller villages run their own cooperatives.
+
+## The competition
+
+Open Chapter 2 in the journal to start competing with Imperial Fruit, El Dorado and Paradise Produce. **K → Gazette** shows the morning edition, rivals and specialist payroll. Rival companies have simulated budgets, bidding preferences, scouts and research programs.
+
+- **Recruit.** Ride north to gold flags and press **E**. Each post can reveal one visitor a day. Rivals also scout, so check the public list even if you stay home. One to three people from each of ten professions appear per campaign. A private signing costs 15 times market salary upfront plus 150% of market salary per day, rounded up. Leaving a meeting opens the public auction.
+- **Make an offer.** A positive salary is a live bid. Offer $0 to withdraw. Each round lasts 24 hours from discovery. Spend cash on one action per recruit per round. Each company may purchase each action just once for that recruit. Action points accumulate and spending is final. Current salary scores 1.5 points per dollar per day offered. A raise replaces the previous offer. The finder gets 7.5 extra points. Three preferences apply individual rates to current counts without a cap. Happy residents are estimated from each town’s population and happiness, plus three per paid cooperative. Only competing totals are visible. The winning salary locks at signing. The finder wins a tie for first if they bid. Wages start at 6 pm the day after signing. Unpaid specialist and cooperative wages suspend benefits until settled in the Gazette.
+- **Villages.** Find Santa Esperanza and Las Brisas on the mountain road. Only companies that have visited a council can participate in its five-day vote. Offer a salary for three local jobs. Build on site or reserve funds for a project. A deposit earns two thirds support and is returned if you lose. Physical improvements stay regardless. A cooperative sends $18 plus $4 per improvement daily before wages.
+- **Exports.** A new hotel tender opens every 24 hours. A lower price and higher reputation improve your bid. Winning gives you two days to sign in **O**. Load the order and deliver fresh fruit to earn the revenue. The galley and regular telegrams continue.
+- **Lab.** Fund a $10 trial each day. At midnight gain 20 points plus 12 per botanist and 8 per scientist. At 100 the first company controls the premium and hotel orders for five days. New capital harvests take the selected variety. Old crates keep their identity.
+- **Freedom.** Charter San Plátano, earn $300 in completed export orders and set aside $200 beyond wages. Resolve any strike, occupation or arrears. Meet Remedios in the plaza and fund the national strike to overthrow Bombardón. This is the only victory. Trade, recruiting and exploration continue afterward without government raids.
+
+Run the integrated campaign check with `Godot --headless --fixed-fps 30 -s res://tests/test_competition.gd`.
+
+## Building
+
+Press **B** on foot or overhead. **← →** change pieces, **↑ ↓** or the wheel change rows, and **M** cycles Standard, Wood, Metal and Stone. Rotate with **Q/E** on foot or **R** overhead. Click a green preview to build. On foot, **R** scraps the targeted piece.
+
+- **Beds** are in the second row. On foot with Standard selected, press **9** then **→**. A standard bed costs 2 wood and 2 cloth. Captain Hale sells cloth. Aim at the floor to place a bed.
+- **Homes** for the Alcázars need a cottage or two sheltered beds at the green plot. Lay floors, enclose all exterior edges with walls and a doorway, cover the space with roof tiles, then speak to the family in the plaza.
+- **Stairs** use two cells. Leave both clear overhead. Select a floor and aim at the stairs to snap a landing beyond the top step.
+- **Water pump** needs the brass seal across the north bridge. Choose the pump in row three and place it on dry ground within 8 m of the river. Try east of the field. The standard pump costs 4 wood and 4 metal.
+
+## Settlement and growth
+
+**L → Settlement** compares capacity and demand for the capital. Early on, four homes, the kitchen garden, the well and two guards cover four residents. A cottage houses two more. In Chapter 2 a shortage starts one shared 48-hour countdown. Fix every shortage before it ends or one resident leaves. A continuing shortage starts another countdown. A kitchen crate feeds three people for the rest of the day. The kitchen takes stored fruit before planting and sales.
+
+Pick a building under Settlement, hover over known land and click a green preview. Click the chapel or a home outside build mode to inspect it. Paved paths are decorative. Farms and utilities add capacity when placed. Manual peel turrets need you nearby holding **T**. Turrets share ten shots per stored crate.
+
+Build a radio tower and use **Hiring** to assign a recruiter. Each level supplies one broadcast point per day up to three across all staffed towers. A recruiter specialist adds one point to a staffed operation. Raids pause broadcasting. Three points bring an applicant to **Recruiting**. Choose the capital or a signed, unoccupied San Plátano. The placement is permanent. The first roster has twelve applicants.
+
+Open **Skills** to spend one point per level. Level 2 costs 20 XP, then level 3 costs another 30 XP. Each enemy knockout grants 1 XP, a crate sold locally or delivered on time earns 0.5 XP, placing a new build earns 3 XP, and discovering San Plátano earns 10 XP. Grove and welcome bonuses also count. Each skill has three ranks. Negotiation applies to newly generated offers.
+
+## From above
+
+Press **L** for the live overhead map with the business journal on the left 40% of the screen. Press **L** again to hide or show the panel. **Tab** on foot opens the map alone. Both views start at normal speed. Detailed reports, auctions and dialogue pause while open. Move with WASD, turn with Q and E, and scroll to zoom. Home recenters on the entrepreneur. Walk through the world to uncover clouds. Moving the camera alone never surveys new land.
+
+- Click a name to see what that person is doing, hire them or change jobs. **Crew** lists everyone. Click an assigned role again to leave someone idle.
+- Click a field mound to inspect its growth or plant there. **Field** lets you reserve harvested crates. Farmers plant available stock and tend the field while time is running.
+- **Warehouse** sets how much fruit stays in storage. **Cart** lets you buy the horse, dispatch a load or change automatic delivery. A shipper must be available. A parked cart earns nothing.
+- **Books** estimates trading profit if the unreserved harvest reaches the ship. The estimate excludes land and equipment. Sales and costs update through the day.
+- **Build** opens the piece selector. Use the arrows, hover over known village ground, and click to place a green preview. R rotates furniture. Right-click or Done exits construction.
+- Space pauses and resumes at your last speed. Keys 0, 1, 2 and 3 select ½×, 1×, 2× and 4×. A raid alert returns accelerated time to normal speed. Tab returns to your character.
+
+## Optional expansion · San Plátano
+
+1. Open Chapter 2 and buy Canela from **Doña Remedios** in the plaza. Explore the northern road.
+2. For a convenient first trip, use **K → Supplies → Keep 3**. Once there are three good harvested crates, stand at the capital warehouse and pack them in the relief row. Return the reserve to your preferred level. You can also earn trust through construction without donating fruit.
+3. Press **G** with empty hands to ride Canela. Cross the north bridge, follow the winding dirt road through the pass and use **E** to meet specialists and councils. Bring 10 wood and 4 metal from the capital warehouse for both repairs. The rock crossing is passable on Canela before the cart bridge is repaired.
+4. Meet **Doña Luz** by the flag. In **K → Supplies**, unload the wood, metal and cloth. **Council** lists four requests. Repairing the bridge, reopening the sawmill and donating the three crates earn 65 trust including the initial five. The alternative housing project needs two beds in fully enclosed, roofed rooms with floors and a doorway. Build with **B** or from explored ground in **Tab**. Each village uses its own supplies and housing.
+5. At 60 trust, negotiate a permanent charter. Adjust the signing grant, daily wages, guaranteed jobs, share of red banana sales and optional clinic. The council requires 85 support. Sign in person with Luz. The company pays both villages from one treasury. Unpaid wages or very low trust or happiness can lead to a strike. Use **Council** to settle back pay and issue a dividend.
+6. Open **K → Crew**. Choose a name to appoint a manager. Higher leadership shortens trips. Delegation fills guaranteed jobs and lets the manager buy metal at dawn within your daily budget. Use **K → Company → View** to inspect either village. Your character stays where you left them. Sleep with **Z** at the northern depot or near a bed.
+7. Plant red bananas with **E** at a vacant mound. Luz supplies the first cutting with the charter, then each tree costs one local red crate. A new tree takes 24 game hours, with four hours between later harvests. A working mill raises local production to 15 wood per logger every four hours.
+8. Keep a shipper in **each** town. The mountain cart automatically takes surplus wood and red fruit to the capital. By default it leaves 10 wood and one red crate, and brings back spare cloth and metal. Change those settings in **K → Freight**. Capital shippers handle the last leg to the dock. Each fresh red crate earns a $3 premium. The negotiated share applies to premiums and sales proceeds.
+9. After signing, check the wire for the split between both villages. Assign guards in both crews. Local guards take available towers and otherwise patrol. Escaping collectors can cost you red fruit or timber.
+
+The two villages stay separate. The original Settlement Defender and WIP projects remain independent.
+
+## Local verification
+
+From this folder, with Godot 4.7.2 installed in Downloads, run the following commands.
+
+```sh
+G="$HOME/Downloads/Godot.app/Contents/MacOS/Godot"
+"$G" --headless --import
+"$G" --headless -s res://tests/test_campaign.gd
+"$G" --headless --fixed-fps 30 -s res://tests/test_first_steps.gd
+"$G" --headless -s res://tests/test_company.gd
+"$G" --headless --fixed-fps 30 -s res://tests/test_defense.gd
+"$G" --headless --fixed-fps 30 -s res://tests/test_siege.gd
+"$G" --headless --fixed-fps 30 -s res://tests/test_road.gd
+"$G" --headless -s res://tests/test_management.gd
+"$G" --headless -s res://tests/test_continuous.gd
+"$G" --headless -s res://tests/test_trade.gd
+"$G" --headless -s res://tests/test_day_one.gd
+```
+
+The defense test covers both raid times, reinforcement waves, interrupted carries, evacuation, occupation, recovery, succession and manual saves. The siege test leaves an evacuated San Plátano to a live 15-person raid with no scripted hits or flag progress.
+
+The campaign test checks the contract, clock, guard posts, knockouts, planting, skills, housing, happiness, project rewards and save restoration. The management test uses a separate temporary save and checks the live mode switch, map discovery, assignment, planting, building, time controls and payday. Run it without `--headless` for windowed captures in /tmp. The Day 1 test walks the full route and uses a dedicated test save.

@@ -1,0 +1,756 @@
+extends Node
+## The collection raid: General Bombardon's soldiers come down the north road, blow a bugle, and
+## try to walk off with the bananas. How they fight is scripts/combat/alien.gd; this says how
+## many come, what each one is after, and when they've had enough. A crate a soldier carries
+## drops where he's knocked out, and is only lost if he gets it over the bridge.
+
+signal knockout
+signal sighted(count: int)        ## the bugle: they're on the road
+signal arrived                    ## first one over the bridge
+signal over(report: Dictionary)   ## {sent, knocked_out, ran, stolen, dropped}
+
+const VL = preload("res://scripts/world/village_layout.gd")
+const RL = preload("res://scripts/world/ranch_layout.gd")
+const Sfx = preload("res://scripts/fx/sfx.gd")
+const Fire = preload("res://scripts/fx/fire_fx.gd")
+const Bananas = preload("res://scripts/fx/banana_fx.gd")
+const FROM := 58.0                 # metres north of the bridge's foot where they form up
+const THINK := 0.25
+const REACH := 1.9
+const LOOTER_SIGHT := 10.0
+const PATIENCE := 32.0             # game minutes of fighting before they all remember the bananas
+const TROOP_OFF := 30.0            # game minutes to be gone after the retreat sounds
+const GONE := 40.0                 # this far past the bridge's foot they're home free
+
+var world: Node3D                  # town_world.gd
+var town: RefCounted
+var director: Node
+var active := false
+var retreating := false
+var sent := 0
+var started_at := 0.0              # game minute
+var report := {}
+var _turned := 0.0                # when they were called back
+var soldiers: Array = []           # {who, want, kind, phase, left, crates}
+var _think := 0.0
+var _arrived := false
+
+func setup(town_world: Node3D, combat_director: Node) -> void:
+	world = town_world
+	town = world.town
+	director = combat_director
+	add_to_group("raid")
+	director.horde_arrived.connect(_on_arrived)
+
+const Road = preload("res://scripts/world/north_road.gd")
+var northern:=false
+
+var targets: Dictionary={}
+var reserves: Dictionary={}
+var retake:=false
+var opening:=false
+var front: Node:
+	get: return world.main.company.front
+
+# Single-site entry for scripted encounters. The campaign sends a target map.
+func start(count: int,near:=false,force_north:=false) -> Array:
+	var id:="ridge" if force_north or world.main.company.s.raid_north else "port"
+	return begin({id:count},false,near)
+
+func begin(order: Dictionary,counter:=false,near:=false,resume: Dictionary={}) -> Array:
+	if active or order.is_empty(): return []
+	active=true
+	retake=counter
+	opening=not counter and town.civic.accepted and not town.civic.get("first_defense",true)
+	retreating=false
+	_arrived=false
+	targets=order.duplicate()
+	northern=targets.has("ridge")
+	sent=front.total(order)
+	started_at=world.clock.minute
+	report={"north":northern,"retake":counter,"local":{},"sent":sent,"knocked_out":0,"ran":0,"stolen":0,"dropped":0,"burned":0,"blasted":0}
+	soldiers.clear()
+	reserves.clear()
+	var made: Array=[]
+	for id in targets:
+		var n:=int(targets[id])
+		report.local[id]={"held":0,"stolen":0,"burned":0,"blasted":0}
+		var roles: Array=front.General.kinds(front.rules,sent,n)
+		if counter or opening: roles.fill("rifle")
+		elif n>int(front.rules.simultaneous)/targets.size():
+			# Distribute specialists throughout the waves, including the first.
+			var rng:=RandomNumberGenerator.new()
+			rng.seed=hash("%s/%s/%s"%[id,town.day,n])
+			for j in range(roles.size()-1,0,-1):
+				var k:=rng.randi_range(0,j)
+				var temp=roles[j]
+				roles[j]=roles[k]
+				roles[k]=temp
+		reserves[id]=roles
+		if resume.has(id): reserves[id]=resume[id].duplicate()
+		if id=="port": town.set_alarm(true)
+		else: front.sites[id].town.alarm=true
+		made.append_array(reinforce(id,near))
+	# (The bugle call is off until it has a better sound.)
+	sighted.emit(sent)
+	return made
+
+func reinforce(id: String,near:=false) -> Array:
+	var group: Array=reserves[id]
+	var limit:=maxi(1,int(front.rules.simultaneous)/targets.size())
+	var engaged:=remaining(id)-group.size()
+	var count:=clampi(limit-engaged,0,group.size())
+	if count==0: return []
+	var from:=VL.at(Vector2(0,-47 if opening else -76))
+	var route:Array=[VL.at(Vector2(0,-21))]
+	var goal:Vector3=world.home
+	if id!="port":
+		var plaza: Vector2=front.sites[id].plaza
+		from=VL.at(plaza+Vector2(0,-16 if retake else -48))
+		route=[]
+		goal=VL.at(plaza)
+	var made: Array=director.start_party(count,from,route,goal)
+	for i in made.size():
+		var a: Node3D=made[i]
+		if id=="port":
+			a.follow_pass=false
+			a.global_position=world._on_ground(Vector2((i%3-1)*1.8,(-47 if opening else -76)-2*(i/3)))+Vector3.UP*.15
+		if id!="port":
+			a.set_meta("ridge",true)
+			a.follow_pass=false
+			a.errand=[goal]
+		var role=group.pop_front()
+		var saved: Dictionary=role if role is Dictionary else {"kind":role}
+		var s:={"site":id,"who":a,"want":{},"phase":"in","left":0.,"crates":[],"kind":saved.kind,"looter":i%2==1 and not retake,"bottles":saved.get("bottles",2),"reload":3.,"revived":saved.get("revived",false)}
+		if opening:
+			s.looter=false
+			a.set_meta("first_party",true)
+			s.guard_slot=saved.get("slot",i if i<2 else -1)
+		if s.kind!="rifle":
+			s.looter=false
+			_equip(s)
+		if not town.civic.get("first_defense",true) or town.day==1:
+			a.health.max_health=float(town.data().raid.first_health)
+			a.health.health=a.health.max_health
+		var punches: Array=town.data().raid.punch
+		a.punch=float(punches[clampi(town.day-1,0,punches.size()-1)])
+		if s.looter: a.blinkers=LOOTER_SIGHT
+		soldiers.append(s)
+		a.died.connect(_on_knocked_out.bind(s))
+		if saved.has("pos"):
+			a.global_position=Vector3(saved.pos[0],saved.pos[1],saved.pos[2])
+			a.health.health=float(saved.hp)
+			a.errand=[]
+			if saved.get("arrived",false):
+				a.arrived=true
+				a.route=[]
+			if saved.get("returning",false):
+				_go_home(s)
+				s.taken=saved.get("taken",false)
+				if saved.get("captive","")!="": front.pick_up(s,saved.captive)
+				for crate in saved.get("crates",[]):
+					var c: Dictionary=town.crate(int(crate))
+					if not c.is_empty():
+						town._move(c,"soldier")
+						c.soldier=a
+						s.crates.append(int(crate))
+	return made
+
+func remaining(id: String) -> int:
+	return reserves.get(id,[]).size()+soldiers.filter(func(s):return s.site==id and is_instance_valid(s.who) and s.who.is_alive() and not s.who.is_queued_for_deletion()).size()
+
+func _on_arrived() -> void:
+	if active and not _arrived:
+		_arrived=true
+		arrived.emit()
+
+func standing() -> int:
+	var num:=0
+	for id in targets: num+=remaining(id)
+	return num
+
+func _physics_process(dt: float) -> void:
+	if not active or not world.live: return
+	for s in soldiers:
+		if s.phase=="grab": s.left-=dt
+		s.reload-=dt
+	_think-=dt
+	if _think>0.: return
+	_think=THINK
+	for s in soldiers:
+		if is_instance_valid(s.who) and s.who.is_alive() and not s.who.is_queued_for_deletion():
+			_command(s)
+	for id in targets:
+		var q: Array=reserves[id]
+		var limit_here:=maxi(1,int(front.rules.simultaneous)/targets.size())
+		if not retreating and not q.is_empty() and remaining(id)-q.size()<=limit_here-mini(4,limit_here):
+			reinforce(id)
+		if not retake:
+			var near_flag:=false
+			for s in soldiers:
+				if s.site==id and s.phase!="home" and is_instance_valid(s.who) and s.who.is_alive() and _local(s.who).distance_to(front.sites[id].plaza)<front.rules.contest:
+					near_flag=true
+					break
+			front.check_flag(id,near_flag,THINK)
+	var up:=standing()
+	var elapsed: float=world.clock.minute-started_at
+	var limit: float=float(town.data().raid.retreat_minutes)
+	var broken:=up<=mini(sent,int(front.rules.simultaneous))/4 and reserves.values().all(func(q):return q.is_empty())
+	# Don't abort a live flag contest just because the raid clock expired.
+	var contest:=targets.keys().any(func(id):return front.state.sites[id].hold>0)
+	if not opening and not retreating and up>0 and not retake and (broken or (elapsed>limit+50. and not contest)):
+		retreat()
+	if retake and (not front.co.at_north() or world.main.survivor.dead or world.main.day.imminent()) and not retreating: retreat()
+	if retreating and up>0 and world.clock.minute-_turned>TROOP_OFF:
+		for s in soldiers:
+			if is_instance_valid(s.who) and s.who.is_alive() and not s.who.is_queued_for_deletion():
+				front.relinquish(s,false)
+				report.ran+=1
+				for crate in s.crates: town.crate_dropped(int(crate),_local(s.who))
+				s.crates=[]
+				director.despawn(s.who)
+		up=0
+	if up==0: _finish()
+
+func _local(who: Node3D) -> Vector2:
+	return Vector2(who.global_position.x, who.global_position.z) - RL.CENTER
+
+func _north_command(s: Dictionary) -> void:
+	var co: Node=world.main.company
+	var who: Node3D=s.who
+	var at:=_local(who)
+	if s.phase=="home":
+		if who.global_position.z<Road.CENTER.y-45.:
+			front.relinquish(s,true)
+			if s.get("taken",false):
+				if co.s.fruit>0:
+					co.take_fruit(1)
+					report.local.ridge.stolen+=1
+					report.stolen+=1
+				elif co.stock.spend({"wood":3}):
+					report.local.ridge.stolen+=1
+					report.stolen+=1
+			report.ran+=1
+			director.despawn(who)
+		elif who.errand.is_empty(): who.errand=_escape(at)
+		return
+	var goal: Vector2=co.ORIGIN+Road.DEPOT+Vector2(1.8,1.2)
+	if at.distance_to(goal)<2.8 or s.phase=="grab":
+		if s.phase!="grab":
+			_on_arrived()
+			s.phase="grab"
+			s.left=float(town.data().raid.grab_seconds)
+			who.errand=[]
+		elif s.left<=0:
+			s["taken"]=true
+			_go_home(s)
+	elif who.errand.is_empty():
+		who.errand=Array(co.nav.path(at,goal)).map(func(p): return VL.at(p))
+		if who.errand.is_empty(): who.errand=[VL.at(goal)]
+
+func _escape(at: Vector2) -> Array:
+	var co: Node=world.main.company
+	var path:=Array(co.nav.path(at,co.ORIGIN+Vector2(0,-40))).map(func(p): return VL.at(p))
+	path.append(co.scene.loc(Vector2(0,-56)))
+	return path
+
+func _rescue_target(s: Dictionary,at: Vector2) -> bool:
+	var site: Dictionary=front.sites[s.site]
+	var pos:=Vector2.INF
+	var uid:=""
+	var best:=INF
+	for p in site.town.present():
+		if p.bonked<=0: continue
+		var d:=at.distance_to(p.pos)
+		if d<best:
+			best=d
+			pos=p.pos
+			uid=p.id
+	if front.player.dead and front.player_carry=="" and not front.state.get("selecting",false):
+		var here: Vector2=front.co.here-RL.CENTER
+		if at.distance_to(here)<minf(best,float(front.rules.recall)):
+			pos=here
+			uid="player"
+	if uid=="": return false
+	if at.distance_to(pos)<REACH:
+		front.pick_up(s,uid)
+		_go_home(s)
+	else:
+		s.who.blinkers=1.
+		if s.who.errand.is_empty() or s.get("pursuit","")!=uid:
+			s.pursuit=uid
+			s.who.errand=path_for(s.site,at,pos)
+	return true
+
+func path_for(id: String,at: Vector2,goal: Vector2) -> Array:
+	return Array(front.sites[id].nav.path(at,goal)).map(func(p):return VL.at(p))
+
+func _command(s: Dictionary) -> void:
+	var who=s.who
+	var at:=_local(who)
+	if opening and s.phase!="home":
+		var guards: Array=town.with_job("guard")
+		var slot:int=s.get("guard_slot",-1)
+		var preferred: Node3D=null
+		if slot>=0 and slot<guards.size(): preferred=world.bodies[guards[slot].id]
+		who.priority_guard=preferred
+		if at.y>=-88. and who.errand.is_empty():
+			var goal: Vector2=guards[slot].pos if preferred and preferred.is_alive() else VL.BOULDER+Vector2(-3,-3)
+			if at.distance_to(goal)>3.: who.errand=path_for("port",at,goal)
+			who.hold=at.distance_to(goal)<=3.
+		if at.distance_to(VL.BOULDER)<22.: _on_arrived()
+		return
+	if retake and s.phase!="home":
+		if who.errand.is_empty(): who.errand=[VL.at(front.sites[s.site].plaza)]
+		return
+	if s.phase=="home":
+		if s.site=="ridge":
+			_north_command(s)
+			return
+		# Stuck on the way out (a jam at the bridge) and well out of your sight: he's gone.
+		# "Stuck" is no headway: standing still, or jiggling on the same spot, for six game minutes.
+		var jammed:=false
+		var here:=Vector2(who.global_position.x,who.global_position.z)
+		# On the bridge, weaving across the road does not count as progress toward the exit.
+		var previous:Vector2=s.get("still_at",here)
+		var progress:=previous.y-here.y if at.y< -84. else here.distance_to(previous)
+		if not s.has("still") or progress>2.:
+			s.still=world.clock.minute
+			s.still_at=here
+		jammed=world.clock.minute-float(s.still)>6. and who.global_position.distance_to(world.player.global_position)>40.
+		# Already over the bridge and out of sight: no need to watch him walk the last stretch.
+		var over: bool = who.global_position.z<RL.bridge_foot().y and who.global_position.distance_to(world.player.global_position)>60.
+		if who.global_position.z<RL.bridge_foot().y-GONE or jammed or over:
+			front.relinquish(s,true)
+			for id in s.crates:
+				town.crate_lost(int(id))
+				report.stolen+=1
+				report.local.port.stolen+=1
+			s.crates=[]
+			report.ran+=1
+			director.despawn(who)
+		elif who.errand.is_empty(): who.errand=_home_from(at)
+		return
+	if not front.owned(s.site):
+		_go_home(s)
+		return
+	# Standing about with nowhere to go, nobody to fight and you nowhere near: after a while
+	# they get bored and march home rather than wait in the village for ever.
+	if who.errand.is_empty() and not who.hold and Vector2(who.velocity.x,who.velocity.z).length()<.3 and s.phase!="grab":
+		if not s.has("still"): s.still=world.clock.minute
+		elif world.clock.minute-float(s.still)>12. and world.clock.minute-started_at>PATIENCE and _idle_site(s.site) and who.global_position.distance_to(world.player.global_position)>25.:
+			_go_home(s)
+			return
+	else:
+		s.erase("still")
+	var site: Dictionary=front.sites[s.site]
+	var rec: Dictionary=front.state.sites[s.site]
+	if s.kind=="sergeant":
+		for ally in soldiers:
+			if ally.site!=s.site or ally.revived or not is_instance_valid(ally.who) or ally.who.is_alive() or ally.who.leaving: continue
+			if at.distance_to(_local(ally.who))<front.rules.revive_radius:
+				ally.revived=true
+				ally.who.set_meta("rally",true)
+				break
+	if s.site=="port" and at.y< -88.: return
+	var empty: bool=front.co.s.fruit==0 if s.site=="ridge" else town.count("loose")+town.count("store")+town.count("cart")==0
+	if s.crates.is_empty() and (s.kind=="snatcher" or (empty and s.kind=="rifle")) and _rescue_target(s,at): return
+	if s.has("pursuit"):
+		s.erase("pursuit")
+		who.blinkers=LOOTER_SIGHT
+		who.errand=[]
+	if rec.fire>front.co.now() and rec.damage>=front.rules.depot_hp and not front.rallied(site):
+		who.hold=false
+		if at.distance_to(site.plaza)<front.rules.contest: who.hold=true
+		elif not s.get("taking",false) or who.errand.is_empty(): who.errand=path_for(s.site,at,site.plaza)
+		s.taking=true
+		return
+	if s.erase("taking"): who.hold=false
+	if s.kind=="torch":
+		who.blinkers=2.
+		if s.site=="port": _torch_command(s,at)
+		else: _ridge_fire(s,at)
+		return
+	if s.kind=="rocket":
+		who.blinkers=2.
+		_rocket_command(s,at)
+		return
+	if s.kind in ["cart","sergeant","snatcher"] or (not s.looter and (empty or world.clock.minute-started_at<PATIENCE)):
+		# Patrol towards occupied homes. The other half of the party raids the stores.
+		if who.errand.is_empty():
+			var goal: Vector2=site.plaza
+			var nearest:=INF
+			for p in site.town.present():
+				if p.bonked>0 or p.state in ["hauling","driving"]: continue
+				var d:=at.distance_to(p.pos)
+				if d<nearest:
+					nearest=d
+					goal=p.pos
+			if at.distance_to(goal)>2.: who.errand=path_for(s.site,at,goal)
+		return
+	if s.site=="ridge":
+		_north_command(s)
+		return
+	if at.y < -88.0 or not who.state in ["advance", "grab"]:
+		if s.phase == "grab":
+			s.phase = "in"
+		return
+	if s.phase == "grab":
+		who.velocity.x = 0.0
+		who.velocity.z = 0.0
+		if s.left <= 0.0:
+			_take(s, at)
+		return
+	if not _still_there(s.want):
+		s.want = _pick(at)
+		who.errand = _walk(at, s.want.pos) if not s.want.is_empty() else []
+		if s.want.is_empty() and not s.crates.is_empty():
+			_go_home(s)
+	if not s.want.is_empty():
+		if at.distance_to(s.want.pos) < REACH:
+			s.phase = "grab"
+			s.left = float(town.data().raid.grab_seconds)
+			who.errand = []
+		elif who.errand.is_empty():
+			who.errand = _walk(at, s.want.pos)
+
+func _take(s: Dictionary, at: Vector2) -> void:
+	s.phase = "in"
+	var want: Dictionary = s.want
+	s.want = {}
+	var id := 0
+	if want.kind == "crate" and town.steal_crate(int(want.id)):
+		id = int(want.id)
+	elif want.kind == "plant":
+		id = town.strip_plant(int(want.id))
+	if id > 0:
+		s.crates.append(id)
+		town.crate(id)["soldier"] = s.who
+		Sfx.play(world, "pluck", s.who.global_position, -4.0, 0.1, 40.0)
+	if s.crates.size() >= int(town.data().raid.soldier_carry):
+		_go_home(s)
+	elif not s.crates.is_empty():
+		# The second only if it's close by; greed has its limits.
+		var next := _pick(at)
+		if next.is_empty() or at.distance_to(next.pos) > 14.0:
+			_go_home(s)
+
+# ---------------------------------------------------------------- torch men and rocket men
+
+## A lit torch or a banana launcher on the shoulder, so you can tell who to bonk first.
+func _equip(s: Dictionary) -> void:
+	var who: Node3D = s.who
+	var holder: Node3D = who.get("visual") if who.get("visual") else who
+	if s.kind in ["snatcher","sergeant","cart"]:
+		front.co.scene.words(who,{"snatcher":"CAPTOR","sergeant":"SERGEANT","cart":"ARMOURED CART"}[s.kind],2.35,50.)
+		if s.kind=="cart":
+			var cart:=preload("res://scripts/town/town_art.gd").cart()
+			holder.add_child(cart)
+			cart.scale*=.72
+			who.health.max_health=float(front.rules.cart_health)
+			who.health.health=who.health.max_health
+			who.set_meta("pace",front.rules.cart_speed)
+			who.died.connect(func(_a):cart.hide())
+		else:
+			var art=preload("res://scripts/town/town_art.gd")
+			art._box(holder,Vector3(.5,.48,.24),"de972e" if s.kind=="snatcher" else "9f2926",Vector3(0,1,-.24))
+	elif s.kind == "torch":
+		var t := Fire.torch()
+		t.position = Vector3(0.32, 1.05, 0.25)
+		t.rotation = Vector3(0.5, 0.0, -0.25)
+		holder.add_child(t)
+	else:
+		var tube := MeshInstance3D.new()
+		var c := CylinderMesh.new()
+		c.top_radius = 0.11
+		c.bottom_radius = 0.11
+		c.height = 1.3
+		tube.mesh = c
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color("3f5a2e")
+		tube.material_override = m
+		var mouth := MeshInstance3D.new()
+		var b: Mesh = Bananas.banana()
+		mouth.mesh = b
+		mouth.scale = Vector3.ONE * 1.6
+		mouth.position = Vector3(0, 0.7, 0)
+		tube.add_child(mouth)
+		tube.position = Vector3(0.22, 1.62, 0.05)
+		tube.rotation = Vector3(PI * 0.5, 0, 0)
+		holder.add_child(tube)
+	who.set_meta("raider", s.kind)
+
+## Torch men walk to the field and throw a fire bottle at a growing plant, twice, then run.
+func _ridge_fire(s: Dictionary,at: Vector2) -> void:
+	var co: Node=front.co
+	if s.bottles<=0:
+		_go_home(s)
+		return
+	var target:=-1
+	var best:=INF
+	for i in co.s.grove.size():
+		if co.s.grove[i]<0 or co.s.grove[i]>co.now()+240.: continue
+		var d:=at.distance_to(co.ORIGIN+Road.plot(i))
+		if d<best:
+			best=d
+			target=i
+	if target<0:
+		_go_home(s)
+		return
+	var goal: Vector2=co.ORIGIN+Road.plot(target)
+	if best<7. and s.reload<=0:
+		co.s.grove[target]=co.now()+float(front.rules.rebuild_hours)*60.
+		Fire.blaze(world,VL.at(goal),9.,1.2)
+		report.burned+=1
+		report.local.ridge.burned+=1
+		front.burn("ridge")
+		s.bottles-=1
+		s.reload=3.
+		s.who.errand=[]
+	elif s.get("tree",-1)!=target or s.who.errand.is_empty():
+		s.tree=target
+		s.who.errand=path_for(s.site,at,goal)
+		if s.who.errand.is_empty(): s.who.errand=[VL.at(goal)]
+
+func _torch_command(s: Dictionary, at: Vector2) -> void:
+	var who = s.who
+	if int(s.bottles) <= 0:
+		_go_home(s)
+		return
+	var want: Dictionary = s.want
+	if want.is_empty() or not town.plots[int(want.id)].planted or float(town.plots[int(want.id)].get("due", 0)) > 0:
+		want = _pick_plant(at)
+		s.want = want
+		if want.is_empty():
+			s.bottles = 0
+			return
+		who.errand = _walk(at, want.pos)
+	if at.distance_to(want.pos) < 7.0 and float(s.reload) <= 0.0:
+		who.errand = []
+		var to: Vector3 = VL.at(want.pos) + Vector3.UP * 0.5
+		var from: Vector3 = who.global_position + Vector3.UP * 1.6
+		var i := int(want.id)
+		Bananas.shot(world, from, to, func():
+			Fire.blaze(world, to - Vector3.UP * 0.4, 9.0, 1.2)
+			Sfx.play(world, "splat", to, -2.0, 0.2, 50.0)
+			if town.burn_plot(i):
+				report.local.port.burned+=1
+				front.burn("port")
+				report.burned += 1, 0.6)
+		s.bottles = int(s.bottles) - 1
+		s.reload = 3.0
+		s.want = {}
+	elif who.errand.is_empty():
+		who.errand = _walk(at, want.pos)
+
+func _pick_plant(at: Vector2) -> Dictionary:
+	var taken := soldiers.map(func(x): return x.want.get("id", -1) if x.get("kind", "") == "torch" else -1)
+	var best := {}
+	var best_d := INF
+	for q in town.plots:
+		if q.planted and float(q.get("due", 0)) <= 0.0 and not taken.has(int(q.i)):
+			var d := at.distance_to(q.pos) - 6.0 * float(q.stage)   # the fullest plants first
+			if d < best_d:
+				best_d = d
+				best = {"kind": "burn", "id": int(q.i), "pos": q.pos}
+	return best
+
+## Rocket men stop within range of something built and fire a banana rocket every few seconds:
+## your towers and walls first, then the storehouse.
+func _rocket_command(s: Dictionary, at: Vector2) -> void:
+	var who = s.who
+	var k: Dictionary = town.data().raid.kinds
+	var aim := _rocket_target(at,s.site)
+	if aim.is_empty():
+		who.hold = false
+		return
+	if at.distance_to(aim.pos) > float(k.rocket_range):
+		who.hold = false
+		if who.errand.is_empty():
+			who.errand = path_for(s.site,at,aim.pos)
+		return
+	who.hold = true
+	who.errand = []
+	if float(s.reload) > 0.0:
+		return
+	s.reload = float(k.rocket_reload)
+	var to: Vector3 = aim.at
+	var from: Vector3 = who.global_position + Vector3.UP * 1.7
+	Sfx.play(world, "rifle", from, 2.0, 0.1, 80.0)
+	Bananas.shot(world, from, to, _rocket_land.bind(to, aim), 3.2)
+
+func _rocket_target(at: Vector2,id:="port") -> Dictionary:
+	var best := {}
+	var best_d := INF
+	var grid = world.main.get("build_grid") if world.get("main") else null
+	if grid:
+		for piece in grid.all_pieces():
+			if not is_instance_valid(piece) or not piece.visible or float(piece.get("health")) <= 0.0:
+				continue
+			var p: Vector3 = piece.global_position
+			if Road.north(p)!=(id=="ridge") or not piece.player_built: continue
+			var d := at.distance_to(Vector2(p.x, p.z) - RL.CENTER)
+			if d < best_d:
+				best_d = d
+				best = {"pos": Vector2(p.x, p.z) - RL.CENTER, "at": p + Vector3.UP, "piece": piece}
+	var store: Vector2 = front.sites[id].depot
+	if best.is_empty() or at.distance_to(store) + 10.0 < best_d:
+		best = {"pos": store, "at": VL.at(store) + Vector3.UP * 2.0, "store": true}
+	best["site"]=id
+	return best
+
+func _rocket_land(to: Vector3, aim: Dictionary) -> void:
+	var k: Dictionary = town.data().raid.kinds
+	Fire.boom(world, to, 1.3)
+	Sfx.play(world, "impact_wood", to, 6.0, 0.1, 90.0)
+	var id: String=aim.get("site","port")
+	if not active or not report.local.has(id): return
+	report.blasted += 1
+	report.local[id].blasted+=1
+	if aim.get("store", false):
+		front.damage(id)
+		if id=="port": town.blast_store()
+		else: front.co.take_fruit(2)
+	var grid = world.main.get("build_grid") if world.get("main") else null
+	if grid:
+		for piece in grid.all_pieces():
+			if is_instance_valid(piece) and piece.global_position.distance_to(to) < float(k.rocket_radius):
+				piece.take_damage(float(k.rocket_damage), to, Vector3.UP, {"source": "rocket"})
+	for p in front.sites[id].town.present():
+		if p.state != "bonked" and VL.at(p.pos).distance_to(to) < 2.5:
+			front.sites[id].town.bonk(String(p.id))
+
+func _still_there(want: Dictionary) -> bool:
+	if want.is_empty():
+		return false
+	if want.kind == "crate":
+		var c: Dictionary = town.crate(int(want.id))
+		return town.lootable(c)
+	var q: Dictionary = town.plots[int(want.id)]
+	return q.planted and q.get("due",0) <= 0 and int(q.stage) >= 2
+
+## The nearest thing worth stealing that nobody else has their eye on.
+func _pick(at: Vector2) -> Dictionary:
+	var taken := soldiers.map(func(s): return [s.want.get("kind", ""), s.want.get("id", -1)])
+	var best := {}
+	var best_d := INF
+	for c in town.crates:
+		if not town.lootable(c) or taken.has(["crate", int(c.id)]):
+			continue
+		var pos: Vector2 = town.cart_pos() if c.at == "cart" else c.pos
+		var d := at.distance_to(pos)
+		if d < best_d:
+			best_d = d
+			best = {"kind": "crate", "id": int(c.id), "pos": pos}
+	for q in town.plots:
+		if q.planted and q.get("due",0) <= 0 and int(q.stage) >= 2 and not taken.has(["plant", int(q.i)]):
+			var d: float = at.distance_to(q.pos) + 8.0   # cutting a bunch is work; crates first
+			if d < best_d:
+				best_d = d
+				best = {"kind": "plant", "id": int(q.i), "pos": q.pos}
+	return best
+
+func _walk(from: Vector2, to: Vector2) -> Array:
+	return Array(world.nav.path(from, to)).map(func(p): return VL.at(p))
+
+func _home_from(at: Vector2) -> Array:
+	var out: Array = []
+	if at.y > -84.0:
+		out = _walk(at, Vector2(0.0, -86.0))
+	var foot := RL.bridge_foot()
+	if at.y > foot.y - RL.CENTER.y:
+		out.append(Vector3(foot.x, 0.0, foot.y))
+	out.append(Vector3(foot.x, 0.0, foot.y - GONE - 12.0))
+	return out
+
+## For a soldier who has just come round (alien.gd).
+func way_home(who: Node3D, out: Array) -> void:
+	out.append_array(_escape(_local(who)) if who.has_meta("ridge") else _home_from(_local(who)))
+
+## True when no resident of the site is standing to fight.
+func _idle_site(id: String) -> bool:
+	var site_town: RefCounted=town if id=="port" else front.sites[id].town
+	for p in site_town.present():
+		if p.get("job","")=="guard" and float(p.get("bonked",0))<=0.: return false
+	return true
+
+func _go_home(s: Dictionary) -> void:
+	s.erase("still")
+	s.phase = "home"
+	s.want = {}
+	s.who.leaving = true
+	s.who.cover = null
+	s.who._stance(false)
+	s.who.hold=false
+	s.who.errand = _escape(_local(s.who)) if s.site=="ridge" else _home_from(_local(s.who))
+
+func retreat() -> void:
+	if retreating:
+		return
+	retreating = true
+	for q in reserves.values():
+		report.ran+=q.size()
+		q.clear()
+	_turned = world.clock.minute
+	Sfx.play_ui(self, "retreat", -5.0)
+	for s in soldiers:
+		if is_instance_valid(s.who) and s.who.is_alive() and s.phase != "home":
+			_go_home(s)
+
+func _on_knocked_out(who: Node, s: Dictionary) -> void:
+	front.relinquish(s,false)
+	report.knocked_out += 1
+	knockout.emit()
+	for id in s.crates:
+		town.crate(int(id)).erase("soldier")
+		town.crate_dropped(int(id), _local(who) + Vector2(0.6, 0.4) * float(s.crates.find(id) + 1))
+		report.dropped += 1
+	s.crates = []
+	if not s.revived: world.main.campaign.drop(_local(who))
+
+func _finish() -> void:
+	active = false
+	for s in soldiers:
+		for id in s.crates:  # he was despawned with it
+			town.crate_lost(int(id))
+	soldiers.clear()
+	if targets.has("ridge"): world.main.company.north.alarm=false
+	if targets.has("port"): town.set_alarm(false)
+	over.emit(report)
+
+# ---------------------------------------------------------------- saving
+
+func save_state() -> Dictionary:
+	var live: Dictionary={}
+	for id in targets:
+		live[id]=[]
+		for s in soldiers:
+			if s.site!=id or not is_instance_valid(s.who) or not s.who.is_alive() or s.who.is_queued_for_deletion(): continue
+			var pos: Vector3=s.who.global_position
+			live[id].append({"slot":s.get("guard_slot",-1),"pos":[pos.x,pos.y,pos.z],"hp":s.who.health.health,"arrived":s.who.arrived,"kind":s.kind,"revived":s.revived,"bottles":s.bottles,"taken":s.get("taken",false),"returning":s.phase=="home","captive":s.get("captive",""),"crates":s.crates.duplicate()})
+		live[id].append_array(reserves[id])
+	return {"active":active,"north":northern,"standing":standing(),"live":live,"retake":retake,"report":report.duplicate(true),"started_at":started_at,"retreat":retreating,"turned":_turned}
+
+func load_state(s: Dictionary) -> void:
+	for x in soldiers:
+		if is_instance_valid(x.who): director.despawn(x.who)
+	soldiers.clear()
+	targets.clear()
+	reserves.clear()
+	active=false
+	northern=false
+	retake=false
+	front.player.visual.show()
+	if not s.get("active",false) or int(s.get("standing",0))<=0: return
+	var order: Dictionary={}
+	for id in s.get("live",{}):
+		if s.live[id].size()>0: order[id]=s.live[id].size()
+	if order.is_empty(): order["ridge" if s.get("north",false) else "port"]=int(s.standing)
+	begin(order,s.get("retake",false),false,s.get("live",{}))
+	started_at=float(s.get("started_at",world.clock.minute))
+	report.merge(s.get("report",{}),true)
+	sent=int(report.sent)
+	retreating=s.get("retreat",false)
+	_turned=float(s.get("turned",0))
+	for key in report:
+		if typeof(report[key])==TYPE_FLOAT: report[key]=int(report[key])

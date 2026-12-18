@@ -1,0 +1,215 @@
+{
+  "_readme": "Contracts, freshness, sailings and upgrades. Rules in scripts/town/trade.gd. Hours are game hours (1 game hour = 2 real minutes).",
+  "shelf_hours": 96,
+  "sail_hour": 18,
+  "hold": 20,
+  "slots": 2,
+  "spot": {
+    "price": 2,
+    "per_day": 4,
+    "_note": "Captain Hale buys a few crates outright for the ship's galley. No contract needed, barely worth it."
+  },
+  "salvage": 0.25,
+  "offers_per_day": 1,
+  "offer_days": 2,
+  "ports": [
+    {
+      "id": "havana",
+      "city": "Havana",
+      "hours": 18,
+      "buyers": [
+        "Casa Montalvo & Hijos",
+        "The Malecón Fruit Bar"
+      ],
+      "price": [
+        4,
+        5
+      ],
+      "size": [
+        4,
+        8
+      ],
+      "rep": 0,
+      "level": 1
+    },
+    {
+      "id": "miami",
+      "city": "Miami",
+      "hours": 24,
+      "buyers": [
+        "Flagler Hotel Kitchens",
+        "Biscayne Fruit Stand"
+      ],
+      "price": [
+        4,
+        6
+      ],
+      "size": [
+        4,
+        8
+      ],
+      "rep": 0,
+      "level": 1
+    },
+    {
+      "id": "new_orleans",
+      "city": "New Orleans",
+      "hours": 30,
+      "buyers": [
+        "Gulf & Caribbean Fruit Co.",
+        "Vaccaro's Wharf Exchange"
+      ],
+      "price": [
+        5,
+        7
+      ],
+      "size": [
+        6,
+        12
+      ],
+      "rep": 0,
+      "level": 1
+    },
+    {
+      "id": "houston",
+      "city": "Houston",
+      "hours": 36,
+      "buyers": [
+        "Bayou City Grocers",
+        "Galveston Wharf Co."
+      ],
+      "price": [
+        5,
+        7
+      ],
+      "size": [
+        6,
+        12
+      ],
+      "rep": 0,
+      "level": 2
+    },
+    {
+      "id": "new_york",
+      "city": "New York",
+      "hours": 84,
+      "buyers": [
+        "Atlantic Banana Trust",
+        "Delmonico's Kitchens"
+      ],
+      "price": [
+        7,
+        9
+      ],
+      "size": [
+        10,
+        18
+      ],
+      "rep": 2,
+      "level": 3
+    },
+    {
+      "id": "boston",
+      "city": "Boston",
+      "hours": 96,
+      "buyers": [
+        "Boston Fruit Exchange",
+        "Harvard Club Breakfast Committee"
+      ],
+      "price": [
+        8,
+        10
+      ],
+      "size": [
+        12,
+        20
+      ],
+      "rep": 3,
+      "level": 4
+    },
+    {
+      "id": "liverpool",
+      "city": "Liverpool",
+      "hours": 200,
+      "buyers": [
+        "Elder, Dempster & Co.",
+        "The Royal Fruit Auction"
+      ],
+      "price": [
+        12,
+        15
+      ],
+      "size": [
+        16,
+        26
+      ],
+      "rep": 5,
+      "level": 5
+    }
+  ],
+  "starter": {
+    "port": "new_orleans",
+    "buyer": "Gulf & Caribbean Fruit Co.",
+    "crates": 6,
+    "price": 6,
+    "days": 3,
+    "note": "Our grocers are tired of apologising for apples."
+  },
+  "upgrades": [
+    {
+      "id": "wax",
+      "kind": "banana",
+      "name": "Paraffin Dip",
+      "cost": 30,
+      "shelf": 12,
+      "text": "Every bunch dipped in hot wax. Keeps the air out and the shine in. +12 hours before it turns."
+    },
+    {
+      "id": "green",
+      "kind": "banana",
+      "name": "Pick Them Green",
+      "cost": 60,
+      "shelf": 24,
+      "rep": 1,
+      "text": "Farmers cut the bunch a week before anyone would eat it. +24 hours on the road."
+    },
+    {
+      "id": "ice",
+      "kind": "ship",
+      "name": "Ice Hold",
+      "cost": 90,
+      "voyage_age": 0.5,
+      "rep": 2,
+      "text": "Sawdust, ice from Maine and a very cold purser. Fruit ages half as fast at sea."
+    },
+    {
+      "id": "steam",
+      "kind": "ship",
+      "name": "Twin-Screw Steamer",
+      "cost": 120,
+      "voyage": 0.7,
+      "rep": 3,
+      "text": "Captain Hale charters something faster than prayer. Voyages take 30% less time."
+    },
+    {
+      "id": "hold",
+      "kind": "ship",
+      "name": "Second Hold",
+      "cost": 50,
+      "hold": 20,
+      "text": "Room for twenty more crates on every sailing."
+    },
+    {
+      "id": "wire",
+      "kind": "office",
+      "name": "Telegraph Line",
+      "cost": 70,
+      "slots": 1,
+      "offers": 1,
+      "rep": 1,
+      "text": "A copper wire to the cable station. One more contract at a time, one more offer every morning."
+    }
+  ],
+  "board": 4,
+  "_offers_note": "One new offer each morning while the board holds fewer than `board`; each lasts `offer_days`. A port appears once your best shipper reaches its `level`."
+}

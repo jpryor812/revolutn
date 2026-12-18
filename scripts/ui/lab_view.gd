@@ -1,0 +1,89 @@
+extends Control
+## The Lab screen, after the notebook sketch: a tree of banana varieties from Gros Michel at the top
+## to the legendary Golden Emperor at the bottom. Click an open variety to research toward it; click
+## a bred one to grow it in new harvests. Hover any variety for what it does.
+const Paper = preload("res://scripts/ui/paper.gd")
+const Lab = preload("res://scripts/town/lab_tree.gd")
+var s: Dictionary          ## the league save (holds s.tree and s.strain)
+var points := 0            ## research points per morning
+var on_target: Callable    ## (name) research toward this
+var on_grow: Callable      ## (name) grow this in new harvests
+var _hover := ""
+
+const R := 30.0
+const TIER_INK := {"Start": Color("6b5a32"), "Common": Color("2f6b45"), "Rare": Color("2a5d8c"), "Very rare": Color("7b3f9a"), "Legendary": Color("b8860b")}
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	custom_minimum_size = Vector2(520, 470)
+
+func _at(name: String) -> Vector2:
+	var v: Dictionary = Lab.VARIETIES[name]
+	var top := 46.0
+	var step := (size.y - top - 70.0) / 4.0
+	return Vector2(size.x * (0.18 + 0.32 * float(v.col)), top + step * float(v.row))
+
+func _nearest(p: Vector2) -> String:
+	for name in Lab.VARIETIES:
+		if p.distance_to(_at(name)) <= R + 6.0: return name
+	return ""
+
+func _gui_input(e: InputEvent) -> void:
+	if e is InputEventMouseMotion:
+		var h := _nearest(e.position)
+		if h != _hover:
+			_hover = h
+			tooltip_text = _tip(h) if h != "" else ""
+			queue_redraw()
+	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+		var n := _nearest(e.position)
+		if n == "": return
+		if Lab.open(s, n) and on_target.is_valid(): on_target.call(n)
+		elif Lab.known(s, n) and on_grow.is_valid(): on_grow.call(n)
+		accept_event()
+
+func _tip(name: String) -> String:
+	var v: Dictionary = Lab.VARIETIES[name]
+	var lines := ["%s   •   %s" % [name, v.tier], String(v.note)]
+	lines.append("Dock price  %s a crate   •   Keeps  %s" % ["+$%d" % int(v.price) if int(v.price) > 0 else "base", ("%+d h" % int(v.shelf)) if int(v.shelf) != 0 else "as usual"])
+	if not v.needs.is_empty(): lines.append("Needs: " + ", ".join(v.needs))
+	if Lab.known(s, name): lines.append("Bred. Click to grow it in new harvests.")
+	elif Lab.open(s, name): lines.append("%d / %d research. Click to research toward it." % [Lab.progress(s, name), int(v.cost)])
+	else: lines.append("%d research once its parents are bred." % int(v.cost))
+	return "\n".join(lines)
+
+func _banana(c: Vector2, col: Color, scale := 1.0) -> void:
+	for k in 3:   # a little bunch: three curved fingers
+		var off := Vector2((k - 1) * 7.0, 0) * scale
+		draw_arc(c + off + Vector2(0, -2) * scale, 11.0 * scale, deg_to_rad(20 + k * 8), deg_to_rad(150 + k * 8), 10, col, 4.0 * scale, true)
+
+func _draw() -> void:
+	var font: Font = Paper.plate()
+	var growing: String = String(s.get("strain", "")) if String(s.get("strain", "")) != "" else "Gros Michel"
+	var target: String = Lab.state(s).target
+	for name in Lab.VARIETIES:   # branches first
+		for parent in Lab.VARIETIES[name].needs:
+			var lit: bool = Lab.known(s, parent)
+			draw_line(_at(parent), _at(name), Color("5e7f4f") if lit else Color("bcae8c"), 3.0 if lit else 2.0, true)
+	for name in Lab.VARIETIES:
+		var v: Dictionary = Lab.VARIETIES[name]
+		var c := _at(name)
+		var known := Lab.known(s, name)
+		var open := Lab.open(s, name)
+		var fill := Color("dfe9cf") if known else (Color("fff3d0") if open else Color("e6dfcd"))
+		var ink: Color = TIER_INK[v.tier] if (known or open) else Color("a59a80")
+		var r := R * (1.15 if v.tier == "Legendary" else 1.0)
+		draw_circle(c, r, fill)
+		draw_arc(c, r, 0, TAU, 36, ink, 3.0 if (name == target or name == _hover) else 1.6, true)
+		if name == target: draw_arc(c, r + 5, 0, TAU, 36, Color("e0a420"), 2.5, true)
+		if name == growing: draw_arc(c, r + 5, 0, TAU, 36, Paper.LABEL_GREEN, 2.5, true)
+		_banana(c + Vector2(0, 2), Color("e9c22c") if (known or open) else Color("c9bd9c"))
+		var w := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		draw_string(font, c + Vector2(-w * 0.5, r + 17), name, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, ink)
+		var sub := "Growing" if name == growing else ("Bred" if known else ("%d/%d" % [Lab.progress(s, name), int(v.cost)] if open else String(v.tier)))
+		var sw := font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+		draw_string(font, c + Vector2(-sw * 0.5, r + 31), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Paper.LABEL_GREEN if name == growing else Color(ink, 0.85))
+		if name == target:   # progress bar under the target
+			var bar := Rect2(c + Vector2(-34, r + 36), Vector2(68, 7))
+			draw_rect(bar, Color("d7caaa"))
+			draw_rect(Rect2(bar.position, Vector2(bar.size.x * float(Lab.progress(s, name)) / float(v.cost), bar.size.y)), Color("e0a420"))

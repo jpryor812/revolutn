@@ -1,0 +1,164 @@
+{
+ "_readme": "Buildable pieces. slot: edge (walls on cell edges), cell (floors/roofs on a 2x2 m cell), furniture (one per cell). shape picks the placeholder geometry until a model exists. wall: counts toward shelter. stacks: a second one can be placed on top of the first (half walls). supports: can hold up a roof above it (defaults to wall). cost: materials to build; scrapping a player-built piece refunds cost, world pieces return salvage. building: id in the spreadsheet's Buildings tab; when set, its cost there replaces the cost here.",
+ "pieces": [
+  {
+   "id": "wood_wall",
+   "name": "Wood Wall",
+   "category": "Walls",
+   "slot": "edge",
+   "shape": "wall",
+   "cost": {
+    "wood": 3
+   },
+   "health": 200,
+   "wall": true,
+   "color": "8f7350"
+  },
+  {
+   "id": "wood_doorway",
+   "name": "Wood Doorway",
+   "category": "Walls",
+   "slot": "edge",
+   "shape": "doorway",
+   "cost": {
+    "wood": 3
+   },
+   "health": 200,
+   "wall": true,
+   "color": "9a7b55"
+  },
+  {
+   "id": "wood_window",
+   "name": "Window Wall",
+   "category": "Walls",
+   "slot": "edge",
+   "shape": "window",
+   "cost": {
+    "wood": 2,
+    "scrap_metal": 1
+   },
+   "health": 200,
+   "wall": true,
+   "color": "a0825a"
+  },
+  {
+   "id": "scrap_wall",
+   "name": "Scrap Metal Wall",
+   "category": "Walls",
+   "slot": "edge",
+   "shape": "wall",
+   "cost": {
+    "scrap_metal": 4
+   },
+   "health": 350,
+   "wall": true,
+   "color": "7d8a86"
+  },
+  {
+   "id": "barricade",
+   "name": "Barricade",
+   "category": "Defense",
+   "slot": "edge",
+   "shape": "half_wall",
+   "cost": {
+    "wood": 2,
+    "scrap_metal": 1
+   },
+   "health": 200,
+   "wall": false,
+   "supports": false,
+   "color": "6f5c46"
+  },
+  {
+   "id": "stone_wall",
+   "name": "Stone Wall",
+   "category": "Defense",
+   "slot": "edge",
+   "shape": "half_wall",
+   "cost": {
+    "stone": 6
+   },
+   "health": 450,
+   "wall": false,
+   "stacks": true,
+   "supports": false,
+   "color": "8a8478"
+  },
+  {
+   "id": "guard_tower",
+   "name": "Guard Tower",
+   "category": "Defense",
+   "slot": "furniture",
+   "shape": "tower",
+   "defense": 3,
+   "cost": {
+    "wood": 12,
+    "scrap_metal": 2
+   },
+   "health": 500,
+   "wall": false,
+   "supports": false,
+   "color": "7a5a3c"
+  },
+  {
+   "id": "wood_floor",
+   "name": "Wood Floor",
+   "category": "Floors",
+   "slot": "cell",
+   "shape": "slab",
+   "role": "floor",
+   "cost": {
+    "wood": 3
+   },
+   "health": 250,
+   "color": "7a6346"
+  },
+  {
+   "id": "metal_roof",
+   "name": "Sheet Metal Roof",
+   "category": "Roofs",
+   "slot": "cell",
+   "shape": "slab",
+   "role": "roof",
+   "cost": {
+    "scrap_metal": 2,
+    "wood": 1
+   },
+   "health": 300,
+   "color": "5f6f73"
+  },
+  {
+   "id": "bed",
+   "name": "Bed",
+   "category": "Furniture",
+   "slot": "furniture",
+   "shape": "bed",
+   "cost": {"wood": 2, "cloth": 2},
+   "health": 200,
+   "bed": true,
+   "color": "b9a27c"
+  },
+  {
+   "id": "workbench",
+   "name": "Workbench",
+   "building": "workbench",
+   "category": "Furniture",
+   "slot": "furniture",
+   "shape": "bench",
+   "cost": {
+    "wood": 4,
+    "scrap_metal": 4
+   },
+   "health": 300,
+   "color": "6d5a44"
+  },
+  {
+   "id":"stairs", "name":"Stairs", "category":"Floors", "slot":"furniture",
+   "shape":"stairs", "cost":{"wood":6}, "health":280, "color":"ad7143"
+  },
+  {
+   "id":"water_pump", "name":"Water pump", "category":"Utilities", "slot":"furniture",
+   "shape":"pump", "cost":{"wood":4,"scrap_metal":4}, "health":300, "color":"298780"
+  }
+ ]
+}

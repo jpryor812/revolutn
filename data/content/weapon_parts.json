@@ -1,0 +1,727 @@
+[
+ {
+  "id": "barrel_standard",
+  "slot": "barrel",
+  "name": "Standard",
+  "fits": "All guns",
+  "effect": "Baseline",
+  "cost": {
+   "scrap_metal": 2
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "barrel_short",
+  "slot": "barrel",
+  "name": "Short",
+  "fits": "Pistols, shotguns, SMGs",
+  "effect": "Faster handling, less range",
+  "cost": {
+   "scrap_metal": 3
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "barrel_long",
+  "slot": "barrel",
+  "name": "Long",
+  "fits": "Pistols, rifles",
+  "effect": "More range and accuracy, slower aim",
+  "cost": {
+   "scrap_metal": 4
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "barrel_heavy",
+  "slot": "barrel",
+  "name": "Heavy",
+  "fits": "Rifles, automatic rifles",
+  "effect": "Less recoil, heavier",
+  "cost": {
+   "scrap_metal": 6
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "barrel_rifled",
+  "slot": "barrel",
+  "name": "Rifled",
+  "fits": "Rifles",
+  "effect": "Better accuracy at long range",
+  "cost": {
+   "scrap_metal": 5,
+   "gears": 1
+  },
+  "unlock": "skilled"
+ },
+ {
+  "id": "barrel_choke",
+  "slot": "barrel",
+  "name": "Choke",
+  "fits": "Shotguns",
+  "effect": "Tighter spread, more range",
+  "cost": {
+   "scrap_metal": 4
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "barrel_sawed_off",
+  "slot": "barrel",
+  "name": "Sawed-off",
+  "fits": "Shotguns",
+  "effect": "Wide spread, close-range damage",
+  "cost": {
+   "scrap_metal": 2
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "barrel_hive_bone",
+  "slot": "barrel",
+  "name": "Hive-bone",
+  "fits": "Any gun",
+  "effect": "Alien: bonus damage to armored aliens",
+  "cost": {
+   "alien_tissue": 3,
+   "scrap_metal": 3
+  },
+  "unlock": "alien"
+ },
+ {
+  "id": "barrel_plasma_lined",
+  "slot": "barrel",
+  "name": "Plasma-lined",
+  "fits": "Energy guns",
+  "effect": "Alien: more energy damage",
+  "cost": {
+   "alien_tissue": 3,
+   "alien_metal": 2
+  },
+  "unlock": "alien"
+ },
+ {
+  "id": "grip_or_stock_standard",
+  "slot": "grip_or_stock",
+  "name": "Standard",
+  "fits": "All guns",
+  "effect": "Baseline",
+  "cost": {
+   "wood": 2
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "grip_or_stock_steady_stock",
+  "slot": "grip_or_stock",
+  "name": "Steady stock",
+  "fits": "Rifles, shotguns, automatic rifles",
+  "effect": "Less recoil",
+  "cost": {
+   "wood": 3,
+   "leather": 2
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "grip_or_stock_heavy_stock",
+  "slot": "grip_or_stock",
+  "name": "Heavy stock",
+  "fits": "Rifles",
+  "effect": "Big recoil cut, slower aim",
+  "cost": {
+   "wood": 5
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "grip_or_stock_skeleton_stock",
+  "slot": "grip_or_stock",
+  "name": "Skeleton stock",
+  "fits": "Rifles, automatic rifles",
+  "effect": "Light and fast to aim, more recoil",
+  "cost": {
+   "scrap_metal": 3
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "grip_or_stock_leather_wrapped_grip",
+  "slot": "grip_or_stock",
+  "name": "Leather-wrapped grip",
+  "fits": "Pistols, revolvers",
+  "effect": "Better handling",
+  "cost": {
+   "leather": 2
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "grip_or_stock_wood_grip",
+  "slot": "grip_or_stock",
+  "name": "Wood grip",
+  "fits": "Pistols, revolvers",
+  "effect": "Steadier aim",
+  "cost": {
+   "wood": 2
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "grip_or_stock_shoulder_stock",
+  "slot": "grip_or_stock",
+  "name": "Shoulder stock",
+  "fits": "Pistols",
+  "effect": "Turns a pistol into a steadier carbine",
+  "cost": {
+   "wood": 3,
+   "leather": 1
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "magazine_standard",
+  "slot": "magazine",
+  "name": "Standard",
+  "fits": "Magazine guns",
+  "effect": "Baseline",
+  "cost": {
+   "scrap_metal": 2
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "magazine_extended",
+  "slot": "magazine",
+  "name": "Extended",
+  "fits": "Pistols, rifles",
+  "effect": "About 50% more ammo",
+  "cost": {
+   "scrap_metal": 3,
+   "leather": 1
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "magazine_stripper_clip",
+  "slot": "magazine",
+  "name": "Stripper clip",
+  "fits": "Rifles",
+  "effect": "Faster reload",
+  "cost": {
+   "scrap_metal": 2
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "magazine_speed_loader",
+  "slot": "magazine",
+  "name": "Speed loader",
+  "fits": "Revolvers",
+  "effect": "Reload all chambers fast",
+  "cost": {
+   "scrap_metal": 4
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "magazine_extended_tube",
+  "slot": "magazine",
+  "name": "Extended tube",
+  "fits": "Shotguns",
+  "effect": "Two extra shells",
+  "cost": {
+   "scrap_metal": 4
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "magazine_drum_or_pan_magazine",
+  "slot": "magazine",
+  "name": "Drum or pan magazine",
+  "fits": "Automatic rifles, SMGs, machine guns",
+  "effect": "About 150% more ammo, slower reload",
+  "cost": {
+   "scrap_metal": 6,
+   "gears": 2
+  },
+  "unlock": "skilled"
+ },
+ {
+  "id": "magazine_plasma_cell_pack",
+  "slot": "magazine",
+  "name": "Plasma cell pack",
+  "fits": "Energy guns",
+  "effect": "More shots per cell",
+  "cost": {
+   "alien_metal": 2,
+   "alien_tissue": 1
+  },
+  "unlock": "alien"
+ },
+ {
+  "id": "optic_iron_sights",
+  "slot": "optic",
+  "name": "Iron sights",
+  "fits": "All guns",
+  "effect": "Baseline",
+  "cost": {},
+  "unlock": "early"
+ },
+ {
+  "id": "optic_peep_sight",
+  "slot": "optic",
+  "name": "Peep sight",
+  "fits": "Rifles",
+  "effect": "Sharper aim at mid range",
+  "cost": {
+   "scrap_metal": 2
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "optic_2x_scope",
+  "slot": "optic",
+  "name": "2x scope",
+  "fits": "Rifles",
+  "effect": "Mid-range zoom",
+  "cost": {
+   "scrap_metal": 2,
+   "gears": 1
+  },
+  "unlock": "skilled"
+ },
+ {
+  "id": "optic_4x_scope",
+  "slot": "optic",
+  "name": "4x scope",
+  "fits": "Rifles",
+  "effect": "Long-range zoom",
+  "cost": {
+   "scrap_metal": 3,
+   "gears": 2
+  },
+  "unlock": "skilled"
+ },
+ {
+  "id": "optic_long_range_scope",
+  "slot": "optic",
+  "name": "Long-range scope",
+  "fits": "Bolt-action and big-game rifles",
+  "effect": "Maximum zoom, narrow view",
+  "cost": {
+   "scrap_metal": 4,
+   "gears": 3
+  },
+  "unlock": "skilled"
+ },
+ {
+  "id": "optic_alien_night_lens",
+  "slot": "optic",
+  "name": "Alien night lens",
+  "fits": "Rifles, shotguns",
+  "effect": "See in the dark during night attacks",
+  "cost": {
+   "alien_metal": 2,
+   "alien_tissue": 1
+  },
+  "unlock": "alien"
+ },
+ {
+  "id": "optic_alien_scanner",
+  "slot": "optic",
+  "name": "Alien scanner",
+  "fits": "Any gun with an optic mount",
+  "effect": "Shows alien types and weaknesses",
+  "cost": {
+   "alien_metal": 2,
+   "alien_tissue": 2
+  },
+  "unlock": "alien"
+ },
+ {
+  "id": "optic_alien_lock_on_sight",
+  "slot": "optic",
+  "name": "Alien lock-on sight",
+  "fits": "Launchers",
+  "effect": "Locks on to aliens for guided shots",
+  "cost": {
+   "alien_metal": 3,
+   "alien_tissue": 2
+  },
+  "unlock": "alien"
+ },
+ {
+  "id": "muzzle_suppressor",
+  "slot": "muzzle",
+  "name": "Suppressor",
+  "fits": "Pistols, rifles",
+  "effect": "Quieter shots, less damage",
+  "cost": {
+   "scrap_metal": 3,
+   "cloth": 2,
+   "gears": 1
+  },
+  "unlock": "skilled"
+ },
+ {
+  "id": "muzzle_bayonet",
+  "slot": "muzzle",
+  "name": "Bayonet",
+  "fits": "Rifles, shotguns",
+  "effect": "Melee attack while holding the gun",
+  "cost": {
+   "scrap_metal": 3
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "trigger_hair_trigger",
+  "slot": "trigger",
+  "name": "Hair trigger",
+  "fits": "Pistols, revolvers, rifles",
+  "effect": "Faster fire, less accuracy",
+  "cost": {
+   "scrap_metal": 2
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "trigger_match_trigger",
+  "slot": "trigger",
+  "name": "Match trigger",
+  "fits": "Rifles",
+  "effect": "Better accuracy",
+  "cost": {
+   "scrap_metal": 3,
+   "gears": 1
+  },
+  "unlock": "skilled"
+ },
+ {
+  "id": "trigger_burst_trigger",
+  "slot": "trigger",
+  "name": "Burst trigger",
+  "fits": "Pistols, SMGs, automatic rifles",
+  "effect": "Three-round bursts",
+  "cost": {
+   "scrap_metal": 3,
+   "gears": 2
+  },
+  "unlock": "skilled"
+ },
+ {
+  "id": "trigger_full_auto_kit",
+  "slot": "trigger",
+  "name": "Full-auto kit",
+  "fits": "Semi-auto guns",
+  "effect": "Converts to full-auto, more recoil",
+  "cost": {
+   "scrap_metal": 4,
+   "gears": 4
+  },
+  "unlock": "skilled"
+ },
+ {
+  "id": "gun_mod_shock_coil",
+  "slot": "gun_mod",
+  "name": "Shock coil",
+  "fits": "Any gun",
+  "effect": "Hits arc electricity to nearby aliens",
+  "cost": {
+   "copper_wire": 3,
+   "gears": 2
+  },
+  "unlock": "skilled"
+ },
+ {
+  "id": "gun_mod_flame_chamber",
+  "slot": "gun_mod",
+  "name": "Flame chamber",
+  "fits": "Any gun",
+  "effect": "Hits set aliens on fire",
+  "cost": {
+   "kerosene": 3,
+   "scrap_metal": 3
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "gun_mod_explosive_chamber",
+  "slot": "gun_mod",
+  "name": "Explosive chamber",
+  "fits": "Rifles, shotguns",
+  "effect": "Rounds explode on impact, uses more ammo",
+  "cost": {
+   "gunpowder": 4,
+   "scrap_metal": 3
+  },
+  "unlock": "skilled"
+ },
+ {
+  "id": "gun_mod_acid_reservoir",
+  "slot": "gun_mod",
+  "name": "Acid reservoir",
+  "fits": "Any gun",
+  "effect": "Hits corrode armor",
+  "cost": {
+   "alien_tissue": 2,
+   "chemicals": 2
+  },
+  "unlock": "alien"
+ },
+ {
+  "id": "gun_mod_suppression_module",
+  "slot": "gun_mod",
+  "name": "Suppression module",
+  "fits": "Any gun",
+  "effect": "Hits briefly stop Healer revives and Two-lives second lives",
+  "cost": {
+   "alien_tissue": 3,
+   "alien_metal": 2
+  },
+  "unlock": "alien"
+ },
+ {
+  "id": "gun_mod_seeker_module",
+  "slot": "gun_mod",
+  "name": "Seeker module",
+  "fits": "Launchers, rifles",
+  "effect": "Projectiles home in on aliens",
+  "cost": {
+   "alien_tissue": 3,
+   "alien_metal": 3
+  },
+  "unlock": "alien"
+ },
+ {
+  "id": "gun_mod_plasma_chamber",
+  "slot": "gun_mod",
+  "name": "Plasma chamber",
+  "fits": "Any gun",
+  "effect": "Adds energy damage that ignores some armor",
+  "cost": {
+   "alien_tissue": 4,
+   "alien_metal": 3
+  },
+  "unlock": "alien"
+ },
+ {
+  "id": "gun_mod_hive_spore_sac",
+  "slot": "gun_mod",
+  "name": "Hive-spore sac",
+  "fits": "Any gun",
+  "effect": "Poison damage over time",
+  "cost": {
+   "alien_tissue": 3
+  },
+  "unlock": "alien"
+ },
+ {
+  "id": "melee_mod_spikes",
+  "slot": "melee_mod",
+  "name": "Spikes",
+  "fits": "Blunt melee",
+  "effect": "More damage, slower swing",
+  "cost": {
+   "scrap_metal": 3
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "melee_mod_barbed_wire",
+  "slot": "melee_mod",
+  "name": "Barbed wire",
+  "fits": "Blunt melee",
+  "effect": "Bleed damage",
+  "cost": {
+   "scrap_metal": 2,
+   "cloth": 1
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "melee_mod_serrated_edge",
+  "slot": "melee_mod",
+  "name": "Serrated edge",
+  "fits": "Blades",
+  "effect": "Bleed damage",
+  "cost": {
+   "scrap_metal": 3
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "melee_mod_weighted_head",
+  "slot": "melee_mod",
+  "name": "Weighted head",
+  "fits": "Blunt melee, axes",
+  "effect": "More damage, slower swing",
+  "cost": {
+   "scrap_metal": 4
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "melee_mod_electrified",
+  "slot": "melee_mod",
+  "name": "Electrified",
+  "fits": "Any melee",
+  "effect": "Shocks on hit and briefly stuns",
+  "cost": {
+   "copper_wire": 3,
+   "gears": 1
+  },
+  "unlock": "skilled"
+ },
+ {
+  "id": "melee_mod_flame_coated",
+  "slot": "melee_mod",
+  "name": "Flame-coated",
+  "fits": "Any melee",
+  "effect": "Hits set aliens on fire",
+  "cost": {
+   "kerosene": 3,
+   "cloth": 1
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "melee_mod_acid_coated",
+  "slot": "melee_mod",
+  "name": "Acid-coated",
+  "fits": "Any melee",
+  "effect": "Hits corrode armor",
+  "cost": {
+   "alien_tissue": 2,
+   "chemicals": 2
+  },
+  "unlock": "alien"
+ },
+ {
+  "id": "melee_mod_vibro_edge",
+  "slot": "melee_mod",
+  "name": "Vibro edge",
+  "fits": "Blades",
+  "effect": "Alien: cuts through armor",
+  "cost": {
+   "alien_tissue": 3,
+   "alien_metal": 2
+  },
+  "unlock": "alien"
+ },
+ {
+  "id": "melee_mod_hive_bone_edge",
+  "slot": "melee_mod",
+  "name": "Hive-bone edge",
+  "fits": "Blades, blunt melee",
+  "effect": "Alien: bonus damage to aliens",
+  "cost": {
+   "alien_tissue": 4
+  },
+  "unlock": "alien"
+ },
+ {
+  "id": "skin_rust",
+  "slot": "skin",
+  "name": "Rust",
+  "fits": "Any weapon",
+  "effect": "Cosmetic only",
+  "cost": {
+   "chemicals": 1
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "skin_blued_steel",
+  "slot": "skin",
+  "name": "Blued steel",
+  "fits": "Any weapon",
+  "effect": "Cosmetic only",
+  "cost": {
+   "chemicals": 1
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "skin_nickel_plated",
+  "slot": "skin",
+  "name": "Nickel plated",
+  "fits": "Any weapon",
+  "effect": "Cosmetic only",
+  "cost": {
+   "scrap_metal": 2,
+   "chemicals": 1
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "skin_gold_plated",
+  "slot": "skin",
+  "name": "Gold plated",
+  "fits": "Any weapon",
+  "effect": "Cosmetic only",
+  "cost": {
+   "scrap_metal": 3,
+   "chemicals": 2
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "skin_wood_grain",
+  "slot": "skin",
+  "name": "Wood grain",
+  "fits": "Any weapon",
+  "effect": "Cosmetic only",
+  "cost": {
+   "wood": 1
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "skin_engraved",
+  "slot": "skin",
+  "name": "Engraved",
+  "fits": "Any weapon",
+  "effect": "Cosmetic only",
+  "cost": {
+   "scrap_metal": 1
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "skin_painted_stripes",
+  "slot": "skin",
+  "name": "Painted stripes",
+  "fits": "Any weapon",
+  "effect": "Cosmetic only",
+  "cost": {
+   "chemicals": 1
+  },
+  "unlock": "early"
+ },
+ {
+  "id": "skin_hive_bone",
+  "slot": "skin",
+  "name": "Hive bone",
+  "fits": "Any weapon",
+  "effect": "Cosmetic only",
+  "cost": {
+   "alien_tissue": 1
+  },
+  "unlock": "alien"
+ },
+ {
+  "id": "skin_infected_orange_glow",
+  "slot": "skin",
+  "name": "Infected orange glow",
+  "fits": "Any weapon",
+  "effect": "Cosmetic only",
+  "cost": {
+   "alien_tissue": 1,
+   "alien_metal": 1
+  },
+  "unlock": "alien"
+ }
+]

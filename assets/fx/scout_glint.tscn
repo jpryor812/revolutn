@@ -1,0 +1,15 @@
+[gd_scene format=3]
+
+[ext_resource type="Shader" path="res://assets/fx/scout_glint.gdshader" id="1"]
+
+[sub_resource type="ShaderMaterial" id="Glow"]
+shader = ExtResource("1")
+
+[sub_resource type="QuadMesh" id="Eyes"]
+material = SubResource("Glow")
+size = Vector2(1, 1)
+
+[node name="ScoutGlint" type="MeshInstance3D"]
+cast_shadow = 0
+extra_cull_margin = 1.5
+mesh = SubResource("Eyes")

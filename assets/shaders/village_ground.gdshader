@@ -1,0 +1,186 @@
+shader_type spatial;
+render_mode cull_disabled;
+// Grass, red earth, sand, plaza stones and mossy rock. Three jobs, one shader:
+//   detailed: the village's own ground (painted masks + vertex kinds)
+//   stone:    boulders
+//   neither:  land beyond the village, seen only as jungle canopy in the distance
+uniform sampler2D grass_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D earth_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D sand_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D sett_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rock_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D canopy_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D height_a : filter_linear_mipmap, repeat_enable; // grass, earth, sand
+uniform sampler2D height_b : filter_linear_mipmap, repeat_enable; // sett, rock, broad noise
+uniform sampler2D masks : filter_linear, repeat_disable; // path, plaza, field, shade
+uniform sampler2D masks2 : filter_linear, repeat_disable; // dry crown, damp shade, flower drifts, wheel ruts
+uniform vec4 mask_area = vec4(0.0, 0.0, 1.0, 1.0);
+// The part of the painted field that is tilled now (world x0, z0, x1, z1): the starting patch,
+// or the whole field once it is expanded. Outside it the field stays grass.
+uniform vec4 field_rect = vec4(-1e5, -1e5, 1e5, 1e5);
+uniform bool detailed = false;
+uniform bool stone = false;
+#include "res://assets/shaders/village_clouds.gdshaderinc"
+varying vec3 wp;
+varying vec3 wn;
+varying vec4 kind;
+void vertex(){
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wn = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+	kind = COLOR;
+}
+float broad(vec2 p){ return texture(height_b, p).b; }
+// Jungle seen from above or far off, painted on from whichever side the slope faces.
+vec3 canopy(vec3 q, vec3 n, float dist){
+	vec3 above = texture(canopy_tex, q.xz * .0135).rgb;
+	vec3 side = texture(canopy_tex, (abs(n.x) > abs(n.z) ? q.zy : q.xy) * .0135 + .37).rgb;
+	vec3 col = mix(side, above, smoothstep(.40, .72, n.y));
+	col = mix(col, vec3(.035, .125, .035), .38);
+	float big = texture(height_b, q.xz * .0047).b;
+	return col * mix(vec3(.40, .52, .50), vec3(.80, .78, .60), smoothstep(.3, .7, big));
+}
+void fragment(){
+	vec3 n = normalize(wn);
+	vec2 p = wp.xz;
+	float dist = length(VERTEX);
+	float macro = broad(p * .011);
+	float mid = broad(p * .063 + .3);
+	vec3 base;
+	vec3 grad = vec3(0.0);
+	float rough = .92;
+	if (stone) {
+		vec3 w = pow(abs(n), vec3(5.0)); w /= w.x + w.y + w.z;
+		vec3 q = wp * .33;
+		base = texture(rock_tex, q.zy).rgb * w.x + texture(rock_tex, q.xz).rgb * w.y + texture(rock_tex, q.xy).rgb * w.z;
+		vec3 fine = texture(rock_tex, q.zy * 2.3 + .4).rgb * w.x + texture(rock_tex, q.xz * 2.3 + .4).rgb * w.y + texture(rock_tex, q.xy * 2.3 + .4).rgb * w.z;
+		base = mix(base, fine, .45) * vec3(1.12, 1.06, .96);
+		base *= mix(.62, 1.12, smoothstep(-.4, .75, n.y));
+		float moss = smoothstep(.28, .72, n.y + (broad(p * .31) - .5) * 1.1 + (fine.g - .2) * .5);
+		vec3 green = texture(grass_tex, p * .55).rgb * vec3(.92, 1.0, .72);
+		base = mix(base, green, moss * .82);
+	} else if (!detailed) {
+		base = canopy(wp, n, dist);
+		rough = 1.0;
+	} else {
+		vec2 uv = p * .26;
+		vec2 uv2 = mat2(vec2(.8, .6), vec2(-.6, .8)) * p * .121 + .31;
+		vec4 m = vec4(kind.a, 0.0, 0.0, 0.0);
+		vec2 mu = (p - mask_area.xy) / mask_area.zw;
+		float mu_in = 0.0;
+		vec4 m2 = vec4(0.0, smoothstep(.2, .9, kind.b), 0.0, 0.0);
+		if (all(greaterThan(mu, vec2(0.0))) && all(lessThan(mu, vec2(1.0)))) {
+			// Fade into the painted masks over their outer 12 m, so their border never shows.
+			vec2 rim = min(mu, 1.0 - mu) * mask_area.zw;
+			mu_in = smoothstep(0.0, 12.0, min(rim.x, rim.y) + (mid - .5) * 4.0);
+			m = mix(m, texture(masks, mu), mu_in); m2 = mix(m2, texture(masks2, mu), mu_in);
+		}
+		float away = smoothstep(60.0, 120.0, dist) * smoothstep(.35, .95, kind.b) * (1.0 - smoothstep(.05, .5, m.r)) * (1.0 - step(.001, mu_in) * smoothstep(38.0, 24.0, abs(p.x)) * step(60.0, p.y));
+		// Only fetch the paints this spot can show: the ground fills the screen.
+		float wild = kind.b * smoothstep(.32, .6, macro * .5 + mid * .6);
+		bool dirty = m.r > .02 || m.b > .02 || wild > .02 || m2.g > .05;
+		vec3 hs = texture(height_a, uv).rgb;
+		// Grass: two rotated scales, sunny and shaded patches, worn thin toward paths.
+		vec3 grass = mix(texture(grass_tex, uv).rgb, texture(grass_tex, uv2).rgb, .42);
+		float blade = hs.r;
+		grass *= mix(vec3(.58, .64, .50), vec3(1.0, .95, .64), smoothstep(.25, .75, mid * .65 + macro * .35));
+		float gl = dot(grass, vec3(.3, .59, .11));
+		grass = mix(vec3(gl), grass, .66);
+		// Dry and straw-pale on the sunny crown, dark and damp with leaf litter under trees,
+		// clover and small flowers in drifts.
+		float dry = smoothstep(.30, .72, m2.r + (mid - .5) * .5 + (blade - .5) * .35);
+		grass = mix(grass, gl * vec3(1.72, 1.50, .62), dry * .72);
+		float clover = smoothstep(.40, .62, m2.b + (mid - .5) * .4);
+		vec2 cq = p * .95;
+		float cn = texture(height_b, cq).b;
+		grass = mix(grass, gl * vec3(.62, 1.02, .46) * mix(.65, 1.25, cn), clover * (1.0 - dry * .6) * .75);
+		// Small flowers, one at most in each 22 cm square, thicker where the clover is.
+		vec2 cell = floor(uv2 * 37.0), in_cell = fract(uv2 * 37.0) - .5;
+		vec3 dice = fract(sin(vec3(dot(cell, vec2(12.99, 78.23)), dot(cell, vec2(39.35, 11.14)), dot(cell, vec2(73.16, 52.24)))) * 43758.5453);
+		float bloom = step(.80, dice.x + clover * .12 + (mid - .5) * .30) * smoothstep(.20, .13, length(in_cell - (dice.yz - .5) * .55)) * smoothstep(.2, .7, clover);
+		float damp = smoothstep(.25, .8, m2.g + (mid - .5) * .5);
+		grass *= mix(vec3(1.0), vec3(.58, .66, .62), damp);
+		base = grass;
+		float path = 0.0;
+		float field = 0.0;
+		if (dirty) {
+			vec3 earth = mix(texture(earth_tex, uv * .8).rgb, texture(earth_tex, uv2 * .7).rgb, .4) * mix(.50, .74, mid) * vec3(.96, 1.10, 1.12);
+			// Jungle floor: dark leaf litter and roots under the trees.
+			vec3 litter = mix(earth * vec3(.34, .40, .30), grass * vec3(.46, .60, .42), smoothstep(.3, .62, mid + (hs.r - .5) * .5));
+			base = mix(base, litter, wild * .85);
+			// Brown leaves lie in patches under the village's own trees.
+			float fallen = smoothstep(.52, .62, mid * .4 + macro * .2 + hs.g * .25 + damp * .35) * damp * (1.0 - wild);
+			base = mix(base, earth * vec3(.62, .60, .48), fallen * .6);
+			// Paths: grass blades win at the edges, so the border is ragged, not a smear.
+			// and a fringe of pebbles and bare crumbs lies along them.
+			float crumb = texture(height_b, p * .83).g;
+			float edge = m.r + (mid - .5) * .75 * (1.0 - abs(m.r * 2.0 - 1.0)) + (.5 - hs.r) * .85 * (1.0 - m.r) * step(.02, m.r);
+			path = smoothstep(.45, .55, edge) * step(.02, m.r);
+			float trodden = smoothstep(.18, .5, m.r + (mid - .5) * .5) * smoothstep(.65, .35, blade);
+			base = mix(base, mix(base, earth * .9, .55), trodden);
+			float pale = texture(height_b, p * .10 + .6).b;
+			earth *= mix(vec3(.80, .80, .84), vec3(1.16, 1.10, .98), smoothstep(.3, .7, pale));
+			base = mix(base, earth, path);
+			float fringe = path * smoothstep(1.0, .55, m.r) + (1.0 - path) * smoothstep(.10, .40, m.r) * .8;
+			float stones = smoothstep(.56, .64, crumb + fringe * .14 - .10);
+			base = mix(base, texture(rock_tex, p * .9).rgb * vec3(1.15, 1.0, .84), stones * fringe * .9);
+			base *= 1.0 - m2.a * .30 * path;
+			// Wheel ruts and a grassy crown down the middle of the north road.
+			float north = (1.0 - smoothstep(-34.0, -18.0, wp.z)) * smoothstep(-218.0, -200.0, wp.z);
+			float across = UV2.x + .22 * (macro - .5);
+			base *= 1.0 - .20 * exp(-pow((abs(across) - .82) / .19, 2.0)) * north * path;
+			// Field soil: dark, rich, turned earth.
+			field = smoothstep(.4, .6, m.b + (hs.g - .5) * .35 + (mid - .5) * .2);
+			vec2 ragged = vec2(wp.x, wp.z) + (vec2(mid, hs.g) - .5) * 1.1;
+			field *= step(field_rect.x, ragged.x) * step(ragged.x, field_rect.z) * step(field_rect.y, ragged.y) * step(ragged.y, field_rect.w);
+			vec3 soil = earth * vec3(.46, .50, .56);
+			// Rows run every 3 m from x = 5.5: a damp dark furrow between them, hoe lines, dry crumbs.
+			float lane_ = cos((wp.x - 5.5 + (mid - .5) * .5) * 2.0944);
+			soil *= mix(.66, 1.22, smoothstep(-.95, .55, lane_)) * (1.0 + .10 * sin((wp.x + mid * .25) * 19.0) * smoothstep(45.0, 15.0, dist));
+			// Straw-coloured mulch of old leaves in a band along each row.
+			float mulch = smoothstep(.50, .62, texture(height_b, p * vec2(1.3, .55)).g * .6 + hs.g * .4) * smoothstep(-.1, .7, lane_);
+			soil = mix(soil, vec3(.36, .25, .12) * mix(.7, 1.2, hs.r), mulch * .75);
+			base = mix(base, soil, field);
+		}
+		base *= mix(1.0, .62, kind.b);
+		if (bloom > 0.0 && dist < 60.0) {
+			vec3 tint_ = mix(vec3(.85, .80, .62), mix(vec3(.80, .34, .42), vec3(.86, .62, .08), step(.5, macro)), step(.45, dice.y));
+			base = mix(base, tint_, bloom * (1.0 - path) * (1.0 - field) * smoothstep(60.0, 22.0, dist));
+		}
+		// Sand, with a scalloped grass line.
+		float beach = 0.0;
+		if (kind.g > .02) {
+			vec3 sand = mix(texture(sand_tex, uv * .7).rgb, texture(sand_tex, uv2 * .6).rgb, .35) * mix(.74, .84, mid);
+			beach = smoothstep(.36, .62, kind.g + (hs.r - .5) * -.42 * (1.0 - kind.g) + (mid - .5) * .35) * (1.0 - path * .72);
+			base = mix(base, sand, beach);
+		}
+		// Plaza setts with earth and grass coming up between the stones at the rim.
+		float sett = 0.0;
+		float sh = 0.0;
+		vec2 su = p * .30;
+		if (m.g > .02) {
+			sh = texture(height_b, su).r;
+			sett = smoothstep(.42, .60, m.g + (sh - .55) * .55 * (1.0 - m.g * .55));
+			base = mix(base, texture(sett_tex, su).rgb * mix(.68, .84, mid), sett);
+		}
+		float wet = smoothstep(.25, .85, kind.r);
+		base *= mix(vec3(1.0), vec3(.60, .60, .62), wet);
+		rough = mix(.93, .42, wet);
+		base *= mix(1.0, .55, m.a);
+		// Mesh-free relief for nearby ground, from the matching height maps.
+		float near = 1.0 - smoothstep(10.0, 30.0, dist);
+		if (near > 0.0) {
+			const float e = .004;
+			vec3 hx = texture(height_a, uv + vec2(e, 0.0)).rgb - hs;
+			vec3 hz = texture(height_a, uv + vec2(0.0, e)).rgb - hs;
+			vec3 pick = vec3((1.0 - path) * (1.0 - beach) * .8, max(path, field) * .7, beach * 1.1) * (1.0 - sett);
+			grad = vec3(-dot(hx, pick), 0.0, -dot(hz, pick)) * 1.1 * near;
+			if (sett > 0.0) grad += vec3(sh - texture(height_b, su + vec2(.003, 0.0)).r, 0.0, sh - texture(height_b, su + vec2(0.0, .003)).r) * 1.5 * sett * near;
+		}
+		// Far hillsides read as treetops instead of lawn.
+		if (away > 0.0) base = mix(base, canopy(wp, n, dist), away);
+	}
+	ALBEDO = base * cloud_tint(height_b, wp);
+	ROUGHNESS = rough;
+	SPECULAR = .25;
+	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(n + grad), 0.0)).xyz);
+}

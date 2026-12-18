@@ -1,0 +1,396 @@
+extends RefCounted
+## Plants the village's jungle: palms on the beach, flowering slopes, a thick tropical
+## forest beyond the creek and wooded hills behind it. Rules that gameplay relies on:
+## nothing on the hilltop itself (that's the build area), only ankle-high cover along the
+## road from the north, and solid trunks everywhere you can walk.
+const RL := preload("res://scripts/world/ranch_layout.gd")
+const Pass := preload("res://scripts/world/ranch_pass.gd")
+const VL := preload("res://scripts/world/village_layout.gd")
+const PLANTS := "res://assets/models/nature/plants/"
+const CELL := 28.0          # close cells switch level of detail one by one
+const FAR_CELL := 72.0      # hillsides, always seen from a distance
+const NEAR := 38.0
+const MID := 150.0
+const GRASS_CELL := 14.0
+
+var land
+var r := RandomNumberGenerator.new()
+var meshes := {}
+var groups := {}            # key -> transforms
+var taken := {}             # 4 m grid of trunk positions, for spacing
+var counts := {}
+
+func plant(terrain) -> void:
+	land = terrain
+	r.seed = 1910
+	for o in land.obstacles:
+		_mark(o[0], float(o[1]))
+	_yard()
+	_beach()
+	_slopes()
+	_creekside()
+	_forest()
+	_hills()
+	_highlands()
+	_flush()
+	_grass()
+	print("VILLAGE_JUNGLE ", counts)
+
+func _mesh(id: String) -> Mesh:
+	if not meshes.has(id):
+		meshes[id] = load(PLANTS + id + ".res")
+	return meshes[id]
+
+# ---------------------------------------------------------------- placing
+
+func _mark(p: Vector2, radius: float) -> void:
+	var key := Vector2i(floori(p.x / 4.0), floori(p.y / 4.0))
+	if not taken.has(key):
+		taken[key] = []
+	taken[key].append([p, radius])
+
+func _free(p: Vector2, gap: float) -> bool:
+	var reach := ceili((gap + 3.0) / 4.0)
+	var c := Vector2i(floori(p.x / 4.0), floori(p.y / 4.0))
+	for j in range(-reach, reach + 1):
+		for i in range(-reach, reach + 1):
+			for o in taken.get(c + Vector2i(i, j), []):
+				if p.distance_to(o[0]) < gap + float(o[1]):
+					return false
+	return true
+
+## How far off the road from the north this is (large elsewhere).
+func _lane(p: Vector2) -> float:
+	if p.y > -40.0:
+		return 100.0
+	return absf(Pass.offset(p)) if p.y > Pass.NORTH else absf(p.x)
+
+## How open it must stay here: 0 = anything grows, 1 = nothing taller than your boots.
+func _open(p: Vector2) -> bool:
+	var lane := _lane(p)
+	var local := p - RL.CENTER
+	# The road down to the dock and the view over it.
+	if local.y > 74.0 and absf(local.x - RL.DOCK_X) < 11.0:
+		return true
+	if p.y > -40.0:
+		return false
+	# The land bridge, seen from the funnel.
+	if p.y > RL.CENTER.y - RL.HALF.y - 46.0 and absf(p.x) < 15.0:
+		return true
+	return lane < 12.0
+
+func _put(kind: String, p: Vector2, size: float, far := false, yaw := INF, sink := .06) -> void:
+	var tilt := Basis(Vector3(r.randfn(), 0, r.randfn()).normalized(), r.randf_range(0, .07))
+	var basis := (tilt * Basis(Vector3.UP, r.randf() * TAU if yaw == INF else yaw)).scaled(Vector3(size, size * r.randf_range(.9, 1.12), size))
+	var cell := FAR_CELL if far else CELL
+	var key := "%s|%d|%d|%d" % [kind, floori(p.x / cell), floori(p.y / cell), int(far)]
+	if not groups.has(key):
+		groups[key] = []
+	groups[key].append(Transform3D(basis, Vector3(p.x, land.ground_height(p.x, p.y) - sink, p.y)))
+	counts[kind] = int(counts.get(kind, 0)) + 1
+
+func _tree(kind: String, p: Vector2, size: float, gap: float, solid := true, far := false, yaw := INF) -> bool:
+	if not _free(p, gap) or (absf(p.x) < 60.0 and _blocks_tower(p, size)):
+		return false
+	_mark(p, .4)
+	_put(kind, p, size, far, yaw, .15)
+	if solid:
+		land._solid_cylinder(Vector3(p.x, land.ground_height(p.x, p.y) - .3, p.y), (.26 if kind.begins_with("palm") else .42) * size, 4.2)
+		land.obstacles.append([p, 1.2, true])
+	return true
+
+func _shrub(p: Vector2, wild := true) -> void:
+	var roll := r.randf()
+	var patch: float = land._hill_noise.get_noise_2d(p.x * 6.0, p.y * 6.0)
+	if _open(p):
+		if _lane(p) > 4.6 and (p - RL.CENTER).length() > 30.0 and absf(p.x - RL.DOCK_X) > 4.6:
+			_put(["fern", "flowers", "fern", "grass"][r.randi() % 4], p, r.randf_range(.45, .7))
+		return
+	if roll < .13: _put("bougain", p, r.randf_range(.9, 1.6))
+	elif roll < .25 + patch * .2: _put("hibiscus", p, r.randf_range(.9, 1.5))
+	elif roll < .33: _put("croton", p, r.randf_range(.7, 1.2))
+	elif roll < .50: _put("elephant", p, r.randf_range(1.0, 1.9))
+	elif roll < .66: _put("fern", p, r.randf_range(1.0, 1.8))
+	elif roll < .76: _put("heliconia", p, r.randf_range(.9, 1.4))
+	elif roll < .86 and wild: _put("wildbanana", p, r.randf_range(.8, 1.25))
+	else: _put("bush", p, r.randf_range(1.0, 2.0))
+
+func _random(x: float, z0: float, z1: float) -> Vector2:
+	return Vector2(r.randf_range(-x, x), r.randf_range(z0, z1))
+
+# ---------------------------------------------------------------- zones
+
+## Local x/z and model (palms), kind, place and size (trees), and the orchard and papayas
+## (x, z, mango?). Shared with tools_dev/bake_masks.gd, which darkens the ground under them.
+const PALMS := [[-29.6, 17, 0], [-30.0, 3, 2], [-29.6, 29.0, 1], [-30.4, 43.0, 0], [-27.5, 52, 2], [-24, 68, 0], [-7.2, 74.5, 1], [8.6, 75, 0], [25.5, 70, 2], [27.5, 54, 1], [28.4, 40.5, 0], [-8.0, 20.4, 1], [30.6, 8, 1], [-22.6, 47.6, 1], [5.6, 73.2, 1]]
+const TREES := [["flametree", -24.5, 60.5, .95], ["mango", 27.6, 62, .85], ["jacaranda", -28.4, 46.8, .85], ["flametree", 30.6, 34.5, .8], ["ceiba", -29.5, -41.5, .72]]
+const FRUIT := [[20.0, 27.2, true], [23.4, 26.6, true], [26.8, 27.6, true], [19.6, 30.6, false], [28.0, 30.4, false], [-11.6, -9.0, false], [-11.5, -5.8, false], [-17.4, -3.9, false], [-11.2, 9.2, false], [-26.6, 13.4, false]]
+
+## The few plants on the hilltop itself, all by hand: shade at the edges, colour by the
+## walls. The middle stays open for building, and the north end for shooting.
+func _yard() -> void:
+	for q in PALMS:
+		_tree("palm_%d" % q[2], RL.to_world(Vector2(q[0], q[1])), 1.0 + .08 * sin(q[0]), .1)
+	for q in TREES:
+		_tree(q[0], RL.to_world(Vector2(q[1], q[2])), q[3], .1)
+	for q in FRUIT:
+		_put("mango" if q[2] else "papaya", RL.to_world(Vector2(q[0], q[1])), .5 if q[2] else 1.0)
+		land._solid_cylinder(Vector3(q[0], RL.HILL, q[1] + RL.CENTER.y), .16, 2.2)
+	for q in [
+			["bougain", -19.0, 52.0, 1.2], ["bougain", -5.1, 53.2, 1.0], ["hibiscus", -18.9, 57.5, 1.1], ["hibiscus", -18.8, 63.0, 1.2], ["croton", -4.9, 57.2, 1.0], ["bougain", -14.6, 65.2, 1.1], ["hibiscus", -9.0, 65.3, 1.0],
+			["hibiscus", 21.2, 54.0, 1.1], ["elephant", 21.3, 58.4, 1.5], ["bougain", 21.2, 62.8, 1.3], ["croton", 6.8, 68.4, 1.1], ["bougain", 21.0, 68.4, 1.2], ["elephant", 6.9, 62.5, 1.4],
+			["wildbanana", -28.8, 27.0, 1.2], ["wildbanana", -29.0, 13.0, 1.1], ["wildbanana", -29.0, -1.0, 1.2], ["wildbanana", -18.4, -1.6, 1.0], ["bougain", -24.6, 28.6, 1.0], ["hibiscus", -24.4, 14.6, 1.0], ["bougain", -24.8, 5.6, 1.1], ["hibiscus", -24.7, -8.4, 1.0], ["croton", -13.4, 20.4, .9], ["bougain", -14.2, 11.6, 1.0], ["hibiscus", -13.6, 6.5, .9], ["elephant", -14.8, -2.6, 1.3],
+			["hibiscus", 9.8, 29.2, .9], ["bougain", 10.2, 33.6, 1.0], ["croton", -9.4, 32.6, .7], ["hibiscus", -6.6, 22.4, .9], ["flowers", 2.8, 28.0, 1.5], ["elephant", 2.4, 42.6, 1.0], ["croton", -2.6, 76.6, .9], ["bougain", -4.9, 79.6, 1.1], ["bougain", 6.9, 79.8, 1.2], ["hibiscus", 4.6, 76.6, .9], ["heliconia", -6.8, 76.8, 1.1], ["heliconia", 8.9, 77.0, 1.2]]:
+		var here := Vector2(q[1], q[2])
+		if not _busy(here):
+			_put(q[0], RL.to_world(here), q[3])
+
+## Where somebody works, stands or grows vegetables.
+func _busy(here: Vector2) -> bool:
+	for rect: Rect2 in VL.SOLID_PLOTS:
+		if rect.grow(.9).has_point(here):
+			return true
+	for id in VL.SPOTS:
+		if here.distance_to(VL.SPOTS[id][0]) < 1.7 or here.distance_to(VL.SPOTS[id][1]) < 1.7:
+			return true
+	return false
+
+## True where a tall tree would hide the bell tower from the pier, the dock road or the
+## causeway: people steer by it.
+func _blocks_tower(p: Vector2, size: float) -> bool:
+	var local := p - RL.CENTER
+	var tower := Vector2(-21.9, 33.0)
+	for q in [[Vector2(1, 133), 3.2], [Vector2(0, 118), 3.4], [Vector2(-1, 100), 5.0], [Vector2(0, -96), 6.6], [Vector2(1, -70), 7.7]]:
+		var from: Vector2 = q[0]
+		var way := tower - from
+		var along := (local - from).dot(way) / way.length_squared()
+		if along < .02 or along > .97:
+			continue
+		var off := absf((local - from).cross(way.normalized()))
+		# Sight line to a third of the way up the tower, against this tree's top.
+		var line: float = lerpf(q[1], 13.0, along)
+		if off < 5.2 and land.ground_height(p.x, p.y) + 9.5 * size > line:
+			return true
+	return false
+
+## Trees keep company with their own kind: 0..1, slowly changing from place to place.
+func _grove(p: Vector2) -> float:
+	return clampf(.5 + 1.15 * land._hill_noise.get_noise_2d(p.x * 2.6 + 500.0, p.y * 2.6), 0.0, 1.0)
+
+func _beach() -> void:
+	for i in 520:
+		var x := r.randf_range(-105, 105)
+		var s := r.randf_range(4.0, 17.0)
+		var p := RL.to_world(Vector2(x, RL.shore_z(x) - s))
+		var inland := RL.inland(p.x, p.y)
+		if inland < 4.0 or _open(p) or land.near_water(p.x, p.y, 2.0):
+			continue
+		# Palms lean out over the lagoon. Model 0 leans along its own angle of 11 rad.
+		var k := r.randi() % 3
+		var lean: float = [11.0, 23.0, 37.0][k]
+		if i % 3 == 0:
+			_tree("palm_%d" % k, p, r.randf_range(.8, 1.15), 2.6, true, false, lean - PI * .5 + r.randf_range(-.7, .7))
+		elif inland > 9.0:
+			_put(["flowers", "fern", "bush", "elephant", "hibiscus"][r.randi() % 5], p, r.randf_range(.6, 1.1))
+
+func _slopes() -> void:
+	for i in 900:
+		var p := _random(75, -135, 100)
+		var d := RL.edge_distance(p.x, p.y)
+		if d < 4.5 or d > 25.0 or _open(p) or RL.inland(p.x, p.y) < 12.0 or land.near_water(p.x, p.y, 1.5) or _lane(p) < 17.0:
+			continue
+		var g := _grove(p)
+		if g < .5 or r.randf() < .15:
+			_tree("palm_%d" % (r.randi() % 3), p, r.randf_range(.75, 1.15), 3.4)
+		elif r.randf() < .06:
+			_tree("flametree" if g < .75 else "jacaranda", p, r.randf_range(1.0, 1.3), 6.5)
+		else:
+			_tree("mango" if g < .8 else "raintree", p, r.randf_range(.6, .95), 5.0)
+	for i in 5200:
+		var p := _random(66, -135, 105)
+		var d := RL.edge_distance(p.x, p.y)
+		if d < 1.0 or d > 27.0 or RL.bridge(p.x, p.y) > .6 or RL.inland(p.x, p.y) < 12.0 or land.near_water(p.x, p.y, .8) or land._track_distance(p) < 3.6:
+			continue
+		# Thick toward the creek, flowering clumps near the top with grass between.
+		if r.randf() > lerpf(.30, .85, smoothstep(3.0, 18.0, d)):
+			continue
+		_shrub(p, d > 8.0)
+
+func _creekside() -> void:
+	for line in land.creek_lines:
+		var pts: PackedVector2Array = line["points"]
+		var half: float = float(line["width"]) * .5
+		for i in pts.size() - 1:
+			if absf(pts[i].x) > 150.0:
+				continue
+			var dir := (pts[i + 1] - pts[i]).normalized()
+			for k in maxi(2, int(pts[i].distance_to(pts[i + 1]) * 1.3)):
+				var side := 1.0 if r.randf() < .5 else -1.0
+				var p := pts[i].lerp(pts[i + 1], r.randf()) + Vector2(-dir.y, dir.x) * side * (half + r.randf_range(-.5, 2.2))
+				if RL.inland(p.x, p.y) < 6.0 or _open(p):
+					continue
+				var roll := r.randf()
+				if roll < .34: _put("papyrus", p, r.randf_range(.8, 1.3))
+				elif roll < .58: _put("elephant", p, r.randf_range(.9, 1.6))
+				elif roll < .80: _put("fern", p, r.randf_range(.8, 1.4))
+				else: _put("grass", p, r.randf_range(1.2, 1.9))
+			if line["moat"] and r.randf() < .22:
+				var q := pts[i] + Vector2(-dir.y, dir.x) * r.randf_range(-1.4, 1.4)
+				if RL.inland(q.x, q.y) > 4.0:
+					var key := "lily|%d|%d|0" % [floori(q.x / CELL), floori(q.y / CELL)]
+					if not groups.has(key): groups[key] = []
+					groups[key].append(Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3.ONE * r.randf_range(1.0, 1.6)), Vector3(q.x, RL.SEA + .015, q.y)))
+
+func _forest() -> void:
+	for i in 3400:
+		var p := _random(112, -216, 112)
+		var d := RL.edge_distance(p.x, p.y)
+		if d < 35.0 or d > 78.0 or _open(p) or land.near_water(p.x, p.y, 2.2):
+			continue
+		var front := d < 46.0
+		var size := r.randf_range(.8, 1.2)
+		var g := _grove(p)
+		var roll := r.randf()
+		if roll < .012:
+			_tree("flametree" if g < .5 else "jacaranda", p, r.randf_range(1.3, 1.6), 7.0)
+		elif g < .36: _tree("palm_%d" % (r.randi() % 3), p, size * 1.05, 2.7)
+		elif g < .56: _tree("mango", p, size, 4.2)
+		elif g < .74 or front:
+			if _tree("raintree", p, size * 1.1, 6.0):
+				_hang(p, 6.8 * size, 3.4 * size)
+		else:
+			# The giants: they break the skyline.
+			if _tree("ceiba", p, size * (1.5 if roll > .7 else 1.05), 6.4):
+				_hang(p, 8.6 * size, 3.0 * size)
+	for i in 420:
+		var p := _random(96, -200, 104)
+		var d := RL.edge_distance(p.x, p.y)
+		if d > 34.5 and d < 66.0 and not _open(p) and _lane(p) > 14.0 and not land.near_water(p.x, p.y, 2.6) and _free(p, 2.4):
+			if i % 3 == 0:
+				_put("log", p, r.randf_range(.8, 1.3))
+				_mark(p, 1.6)
+	for i in 5200:
+		var p := _random(98, -214, 108)
+		var d := RL.edge_distance(p.x, p.y)
+		if d < 34.0 or d > 62.0 or land.near_water(p.x, p.y, 1.0) or RL.inland(p.x, p.y) < 9.0:
+			continue
+		if r.randf() > lerpf(.95, .35, smoothstep(40.0, 60.0, d)) and _lane(p) > 24.0:
+			continue
+		_shrub(p)
+
+## Creepers from a big tree's lower branches.
+func _hang(p: Vector2, up: float, out: float) -> void:
+	for k in 2:
+		var q := p + Vector2.from_angle(r.randf() * TAU) * out * r.randf_range(.55, 1.0)
+		if _lane(q) > 9.0:
+			_put("liana", q, r.randf_range(.8, 1.15), false, INF, -up * r.randf_range(.85, 1.1))
+
+func _highlands() -> void:
+	const North = preload("res://scripts/world/north_road.gd")
+	for i in 5500:
+		var p := Vector2(r.randf_range(-289,258),r.randf_range(-600,-219))
+		var d := absf(p.x-North.lane(p.y))
+		if d<8 or North.LOT.grow(6).has_point(p): continue
+		if d>55 and p.distance_to(North.CENTER)>65:
+			if i%3==0: _put("clump",p,r.randf_range(.6,1.4),true,INF,1.)
+		elif _free(p,4.8):
+			_tree(["mango","ceiba","raintree","palm_1","flametree"][i%5],p,r.randf_range(.65,1.18),4.,true)
+	for i in 1200:
+		var z := r.randf_range(-435,-221)
+		var p := North.trail(z)+Vector2(r.randf_range(6.5,19.)*(-1 if i%2 else 1),0)
+		if not North.LOT.grow(4).has_point(p): _put(["fern","bush","heliconia","croton"][i%4],p,r.randf_range(.6,1.2))
+
+func _hills() -> void:
+	for i in 2600:
+		var p := Vector2(r.randf_range(-190, 190), r.randf_range(-218, 190))
+		var d := RL.edge_distance(p.x, p.y)
+		if d > 84.0 and RL.inland(p.x, p.y) > 12.0 and not _open(p) and land._creek_info(p.x, p.y).x > 6.0 and _lane(p) > 22.0:
+			_put("clump", p, r.randf_range(.55, .95), true, INF, 1.4)
+	for i in 9000:
+		var p := Vector2(r.randf_range(-318, 380), r.randf_range(-218, 288))
+		var d := RL.edge_distance(p.x, p.y)
+		if d < 76.0 or RL.inland(p.x, p.y) < 7.0 or _open(p) or land._creek_info(p.x, p.y).x < 4.0:
+			continue
+		var g := _grove(p)
+		var roll := r.randf()
+		var size := r.randf_range(.95, 1.45)
+		if d > 190.0:
+			if _free(p, 5.6):
+				_mark(p, 2.2)
+				_put("clump", p, r.randf_range(.9, 1.5), true, INF, 1.2)
+			if roll < .22: _tree("palm_%d" % (r.randi() % 3), p + Vector2(4, 3), size, 1.0, false, true)
+			continue
+		if roll < .008: _tree("flametree" if g < .5 else "jacaranda", p, size * 1.25, 6.0, false, true)
+		elif g < .34: _tree("palm_%d" % (r.randi() % 3), p, size, 3.0, false, true)
+		elif g < .60: _tree("mango", p, size, 4.4, false, true)
+		elif g < .78: _tree("raintree", p, size, 5.4, false, true)
+		else: _tree("ceiba", p, size * (1.45 if roll > .72 else 1.0), 5.8, false, true)
+
+# ---------------------------------------------------------------- drawing
+
+func _flush() -> void:
+	for key: String in groups:
+		var part := key.split("|")
+		var kind := part[0]
+		var at: Array = groups[key]
+		var label := "Plants_" + key.replace("|", "_")
+		var far := part[3] == "1"
+		if kind in ["grass", "flowers", "papyrus", "lily"]:
+			var id := "grass_1" if kind == "grass" else kind + "_0"
+			var mm: MultiMeshInstance3D = land._make_multimesh(label, _mesh(id), land.foliage_material, at, 0, 70)
+			mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif kind in ["liana", "log", "papaya"]:
+			var one: MultiMeshInstance3D = land._make_multimesh(label, _mesh(kind + "_0"), land.foliage_material, at, 0, 110)
+			if kind == "liana":
+				one.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif kind == "clump":
+			var mm: MultiMeshInstance3D = land._make_multimesh(label, _mesh("clump_0"), land.foliage_material, at)
+			mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif ResourceLoader.exists(PLANTS + kind + "_2.res"):
+			var near := 0.0
+			if not far:
+				near = NEAR
+				var lod0: MultiMeshInstance3D = land._make_multimesh(label, _mesh(kind + "_0"), land.foliage_material, at, 0, NEAR)
+				lod0.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				# The mid-detail tree throws the near tree's shadow: same shape, a quarter of the work.
+				var shade: MultiMeshInstance3D = land._make_multimesh(label + "_shade", _mesh(kind + "_1"), land.foliage_material, at, 0, NEAR)
+				shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			land._make_multimesh(label + "_mid", _mesh(kind + "_1"), land.foliage_material, at, near, MID)
+			var lod2: MultiMeshInstance3D = land._make_multimesh(label + "_far", _mesh(kind + "_2"), land.foliage_material, at, MID, 0)
+			lod2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		else:
+			var lod0: MultiMeshInstance3D = land._make_multimesh(label, _mesh(kind + "_0"), land.foliage_material, at, 0, 30)
+			lod0.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var lod1: MultiMeshInstance3D = land._make_multimesh(label + "_mid", _mesh(kind + "_1"), land.foliage_material, at, 30, 170)
+			lod1.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## Short bright grass on the hilltop and slopes, longer toward the edges, none on paths,
+## the plaza, the field or under buildings.
+func _grass() -> void:
+	var short := _mesh("grass_0")
+	var tall := _mesh("grass_1")
+	var flowers := _mesh("flowers_0")
+	for cz in range(floori(-176.0 / GRASS_CELL), floori(98.0 / GRASS_CELL) + 1):
+		for cx in range(-5, 5):
+			var lists := [[], [], []]
+			for k in 620:
+				var p := (Vector2(cx, cz) + Vector2(r.randf(), r.randf())) * GRASS_CELL
+				var d := RL.edge_distance(p.x, p.y)
+				if d > 64.0 or RL.inland(p.x, p.y) < 12.0 or land.near_water(p.x, p.y, .7):
+					continue
+				var path: float = land._track_distance(p)
+				if path < 2.1 + r.randf() * .9 or land._in_building_footprint(p, .2):
+					continue
+				var patch := .5 + .5 * sin(p.x * .34 + sin(p.y * .21) * 2.0) * cos(p.y * .29)
+				if r.randf() > .45 + .55 * patch:
+					continue
+				var kind := 0
+				if r.randf() < smoothstep(-3.0, 6.0, d) * .55 and _lane(p) > 9.0: kind = 1
+				elif r.randf() < (.05 if path > 4.0 else .16) * patch: kind = 2
+				var size := r.randf_range(.65, 1.25) * (1.0 if kind != 1 else .85)
+				lists[kind].append(Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3.ONE * size), Vector3(p.x, land.ground_height(p.x, p.y) - .015, p.y)))
+			for k in 3:
+				if lists[k].is_empty():
+					continue
+				var mm: MultiMeshInstance3D = land._make_multimesh("Grass_%d_%d_%d" % [k, cx, cz], [short, tall, flowers][k], land.grass_material, lists[k], 0, 52)
+				mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
