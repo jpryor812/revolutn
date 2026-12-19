@@ -63,6 +63,9 @@ var _hurt := 0.0
 var _hit_time := 0.0
 var _building := false
 var build_bar: HBoxContainer
+var build_note: Label             ## the chosen piece in a sentence: row, what it gives, what it costs
+const Board = preload("res://scripts/ui/settlement_board.gd")
+const CARD := 124
 var slots: Array = []
 var _toast_time := 0.0
 ## Top left: the cash box, what's in the storehouse, and the one thing to do next.
@@ -71,6 +74,7 @@ var purse: Label
 var stock_label: Label
 var task_label: Label
 var hold_label: Label
+var pitch_button: Button          ## "you can still pitch today", while anyone is choosing
 var _task := ""
 var _cash := -1
 var _flash: Tween
@@ -179,6 +183,9 @@ func _ready() -> void:
 	resource_bar.alignment = BoxContainer.ALIGNMENT_CENTER
 	resource_bar.add_theme_constant_override("separation", 5)
 	bottom.add_child(resource_bar)
+	build_note = _label(15, ACCENT)
+	build_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bottom.add_child(build_note)
 	build_bar = HBoxContainer.new()
 	build_bar.alignment = BoxContainer.ALIGNMENT_CENTER
 	build_bar.add_theme_constant_override("separation", 6)
@@ -286,6 +293,7 @@ func set_build_mode(on: bool, pieces: Array, selected: int) -> void:
 		child.queue_free()
 	slots.clear()
 	build_bar.visible = on
+	build_note.visible = on
 	_building = on
 	if purse_panel: purse_panel.position.y = 60 if on else 16
 	crosshair.visible = on
@@ -307,16 +315,36 @@ func set_build_mode(on: bool, pieces: Array, selected: int) -> void:
 		for i in pieces.size():
 			var def: Dictionary = pieces[i]
 			var panel := PanelContainer.new()
+			var card := VBoxContainer.new()
+			card.add_theme_constant_override("separation", 0)
+			panel.add_child(card)
+			var shot := TextureRect.new()
+			shot.texture = Board.Thumbs.of(def, self)
+			shot.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			shot.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			shot.custom_minimum_size = Vector2(CARD, 62)
+			shot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			card.add_child(shot)
+			var gain: String = Board.gain(def)
+			for line in [["%s%s" % ["%d  " % (i + 1) if i < 9 else "", def.name], 13, TEXT], [gain if gain != "" else " ", 13, P.BRIGHT]]:
+				var l := _label(line[1], line[2])
+				l.text = line[0]
+				l.custom_minimum_size.x = CARD
+				l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+				l.clip_text = true
+				card.add_child(l)
 			var text := RichTextLabel.new()
 			text.bbcode_enabled = true
 			text.fit_content = true
 			text.scroll_active = false
-			text.autowrap_mode = TextServer.AUTOWRAP_OFF
+			text.custom_minimum_size.x = CARD
+			text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			text.add_theme_font_size_override("normal_font_size", 13)
 			text.add_theme_color_override("default_color", TEXT)
-			text.text = "%s\n%s%s\n%s" % [Catalog.ROWS[int(def.get("row", 0))].to_upper(), "%d  " % (i + 1) if i < 9 else "", def.name, ("%s  " % Inventory.parts_text(def.parts) if not def.get("parts", {}).is_empty() else "") + P.cost_bbcode(def.cost, Inventory.display_name) + ("  $%d" % int(def.price) if int(def.get("price", 0)) > 0 else "")]
-			panel.add_child(text)
+			text.text = "[center]%s[/center]" % ("%s%s%s" % ["$%d  " % int(def.price) if int(def.get("price", 0)) > 0 else "", Inventory.parts_text(def.parts) + "  " if not def.get("parts", {}).is_empty() else "", P.cost_bbcode(def.cost, Inventory.display_name)])
+			card.add_child(text)
 			build_bar.add_child(panel)
 			slots.append(panel)
 		set_selected(selected)
@@ -331,6 +359,10 @@ func set_selected(index: int) -> void:
 			P.BRIGHT if i == index else P.DIM, 2 if i == index else 1, 9))
 	_selected_def = _build_pieces[index] if index >= 0 and index < _build_pieces.size() else {}
 	_selected_cost = _selected_def.get("cost", {})
+	if not _selected_def.is_empty():
+		var what := String(_selected_def.get("benefit", ""))
+		if what == "": what = Board.gain(_selected_def)
+		build_note.text = "%s   •   %s%s   •   Costs %s" % [Catalog.ROWS[int(_selected_def.get("row", 0))].to_upper(), _selected_def.name, "   •   " + what if what != "" else "", Inventory.price_text(_selected_def)]
 	_refresh_resource_bar()
 
 func set_hover(hover_text: String, status: String) -> void:
@@ -379,6 +411,45 @@ func _build_purse(root: Control) -> void:
 	hold_label.custom_minimum_size.x = 400
 	hold_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(hold_label)
+	pitch_button = reminder()
+	pitch_button.hide()
+	var gap := MarginContainer.new()
+	gap.add_theme_constant_override("margin_top", 6)
+	gap.add_child(pitch_button)
+	pitch_button.visibility_changed.connect(func(): gap.visible = pitch_button.visible)
+	gap.hide()
+	box.add_child(gap)
+
+## The gold "K" button. The overhead map has one too (desk.gd).
+static func reminder() -> Button:
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	b.add_theme_font_size_override("font_size", 15)
+	b.tooltip_text = "Open the specialists"
+	for state in ["normal", "hover", "pressed"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color("ffda65") if state == "normal" else Color("ffeaa0")
+		style.set_corner_radius_all(5)
+		style.set_content_margin_all(5)
+		style.content_margin_left = 11
+		style.content_margin_right = 11
+		b.add_theme_stylebox_override(state, style)
+		b.add_theme_color_override("font_color" if state == "normal" else "font_%s_color" % state, Color("173e38"))
+	return b
+
+## `races`: [[person, pitches left today], ...] from competition.gd.
+func set_pitches(races: Array, open: Callable) -> void:
+	dress_reminder(pitch_button, races, open)
+
+static func dress_reminder(b: Button, races: Array, open: Callable) -> void:
+	b.visible = not races.is_empty()
+	if races.is_empty(): return
+	var n := 0
+	for r in races: n += int(r[1])
+	b.text = "K   •   %d pitch%s left today: %s" % [n, "" if n == 1 else "es", String(races[0][0].name) if races.size() == 1 else "%d specialists choosing" % races.size()]
+	if not b.pressed.is_connected(open): b.pressed.connect(open)
 
 ## The cash box flashes when money moves.
 func set_purse(money: int, stock: String) -> void:

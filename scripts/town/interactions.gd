@@ -195,6 +195,12 @@ func options(at: Vector2) -> Array:
 	for c in town.crates_at("loose"):
 		add.call("crate_%d" % c.id, "Pick up Sun Gold" if c.get("gold",false) else "Pick up the crate", c.pos, 2.0, 0.0, story.pick_up.bind(int(c.id)), -0.6)
 		if not c.get("gold", false) and not out.is_empty() and out[-1].key == "crate_%d" % c.id: out[-1]["alt"] = _open_alt(int(c.id))
+	# The stack on the dock sails at noon. Until then it's still yours to take from.
+	var waiting: Array = town.crates_at("ship")
+	if not waiting.is_empty():
+		var top: int = int(waiting[-1].id)
+		add.call("pier", "Take a crate back  (%d sail at noon)" % waiting.size(), world.SHIPPED, 2.6, 0.0, story.pick_up.bind(top), -1.2)
+		if not out.is_empty() and out[-1].key == "pier": out[-1]["alt"] = _open_alt(top)
 	if town.count("store") > 0 or town.plot_owned:
 		add.call("store", "The storehouse  (%d crates)" % town.count("store"), VL.STOREHOUSE, 3.4, 0.0, story.open_storehouse, 0.4)
 		if town.count("store") > 0 and not out.is_empty() and out[-1].key == "store": out[-1]["alt"] = _open_alt(int(town.crates_at("store")[-1].id))

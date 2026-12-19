@@ -124,7 +124,7 @@ func _ask(id: String) -> String:
 func _reward(id: String) -> String:
 	return "Reward:  " + String({"chencho": "Captain Hale docks at the pier. You can sell harvests and sign contracts (L → Shipping).",
 		"remedios": "The chapel’s back room becomes your home. Press Z beside the bed to sleep.",
-		"alcazar": "Nico and Nena move in and work for you as shippers.",
+		"alcazar": "Nico and Nena move in and work for you, selling your bananas to buyers overseas.",
 		"lupe": "The village has water again."}[id])
 
 func _first_hint(id: String) -> String:
@@ -214,7 +214,7 @@ func _move_in() -> void:
 	game.world.sync()
 	game.works.refresh()
 	game.world.nav.rescan()
-	game.main.hud.toast("Nico and Nena joined as shippers. Check daily wages in L → Hiring.")
+	game.main.hud.toast("Nico and Nena joined as salespeople. Contracts pay more. Check daily wages in L → Hiring.")
 
 const HOUSE={"wood":8,"scrap_metal":2,"cloth":2,"stone":2}
 

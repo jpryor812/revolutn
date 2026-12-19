@@ -43,7 +43,7 @@ func _spec() -> Dictionary:
 	return {"title": "Cable Office", "who": "PUERTO PLATANERA  ·  WIRE OPEN 6 AM TO MIDNIGHT  ·  REPUTATION %s" % _stars(trade.rep),
 		"corner": Paper.dollars(town.money), "paper": "form", "band": Paper.NAVY, "seal": "C&W", "form": "WIRE NO. %04d" % (1900 + town.day * 7),
 		"width": 720.0, "items": items, "close": "Close the window",
-		"footer": "Fruit lasts %s from the knife. Captain Hale sails at 6 pm, every evening." % Paper.span(trade.shelf_minutes())}
+		"footer": "Fruit lasts %s from the knife. Captain Hale sails at noon, every day." % Paper.span(trade.shelf_minutes())}
 
 static func _stars(n: int) -> String:
 	return "★".repeat(mini(n, 8)) + ("☆" if n < 8 else "") if n > 0 else "UNKNOWN"
@@ -88,7 +88,7 @@ func _odds(o: Dictionary) -> String:
 	var grow := 0
 	for q in town.plants():
 		if float(q.get("due", 0)) <= 0.0:
-			grow += maxi(0, floori(hours / (float(town.data().growth.new_minutes) / 60.0)) + (1 if int(q.stage) == 3 else 0))
+			grow += maxi(0, floori(hours / (town.grow_minutes() / 60.0)) + (1 if int(q.stage) == 3 else 0))
 	if origin=="ridge":
 		grow=0
 		if not main.company.front.occupied:
@@ -115,7 +115,7 @@ func _telegram(act: Callable, o: Dictionary) -> Control:
 	var l := Paper.label("PLATANERA CABLE & WIRELESS", 12, Paper.NAVY, Paper.plate())
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(l)
-	head.add_child(Paper.label("FROM %s" % String(o.city).to_upper(), 12, Paper.NAVY, Paper.plate()))
+	head.add_child(Paper.label("FROM %s" % String(o.city).to_upper()+"   •   "+trade.requirement(o), 12, Paper.NAVY, Paper.plate()))
 	var due: String = Paper.when(float(o.due)).to_upper()
 	var body := "WANT %d CRATES SOUND BANANAS LANDED %s BEFORE %s STOP PAY $%d PER CRATE STOP" % [
 		int(o.crates), String(o.city).to_upper(), due, int(o.price)]
@@ -129,7 +129,7 @@ func _telegram(act: Callable, o: Dictionary) -> Control:
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 18)
 	v.add_child(foot)
-	var facts := Paper.label("PURSE $%d   ·   VOYAGE %s   ·   LAST SHIP %s" % [int(o.crates) * int(o.price),
+	var facts := Paper.label("PURSE $%d   ·   VOYAGE %s   ·   LAST SHIP %s" % [trade.total(o),
 		Paper.span(trade.voyage_minutes(trade.port(String(o.port)))).to_upper(), Paper.when(trade.last_sailing(o)).to_upper()], 12, Paper.NAVY, Paper.plate())
 	facts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	facts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -240,7 +240,7 @@ func _pier() -> Array:
 	var out: Array = []
 	var pier: Array = town.crates_at("ship")
 	var target: Dictionary = trade.contract(trade.loading)
-	var tonight := "Tonight the ship sails for %s." % target.city if target.get("state", "") == "open" else "No contract loading: tonight the ship sails empty."
+	var tonight := "The next ship sails for %s." % target.city if target.get("state", "") == "open" else "No contract loading: the next ship sails empty."
 	out.append({"custom": _chart})
 	out.append({"say": "%d crates on the pier. %s Hold: %d crates." % [pier.size(), tonight, trade.hold_size()], "size": 16})
 	var groups := {"fresh": 0, "turning": 0, "rotten": 0}

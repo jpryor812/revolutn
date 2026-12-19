@@ -125,10 +125,6 @@ func _dispatch() -> void:
 		warned=true
 		if co: co.s.raid_north=false
 		bugle.emit(n)
-		if river:
-			preload("res://scripts/fx/sfx.gd").play_ui(self,"bugle")
-			var spotter:Dictionary=world.town.lookout("dock")
-			announce.emit("Someone's coming   •   30 minutes   •   Nobody is watching the dock" if spotter.is_empty() else "%s, on the dock: boats on the river!   •   30 minutes"%spotter.name,10.)
 	if clock.minute<raid_minute() or world.raid.active: return
 	warned=false
 	raided=true

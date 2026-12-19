@@ -17,7 +17,8 @@ var tabs={}
 var timer=0.
 var signature=0
 var timers=[]
-var chart_x=0              ## how far the hiring chart is scrolled sideways
+const COLUMNS=7            # jobs across one hiring chart
+const CELL=74
 const ROW_HEAD=40
 const ROW_CELL=46
 const ROW_TOTAL=24
@@ -188,14 +189,17 @@ func roster(items,t):
 	var co=office.main.company
 	var jobs=story.crew_book.job_list()
 	items.append({"heading":"Puerto Platanera","note":"%d employed   •   $%d a day"%[t.hired().size(),t.daily_wages()]})
-	items.append({"grid":jobs,"people":t.present(),"skills":t.civic.xp,"specialists":t.civic.get("specialists",{})})
+	# Seven jobs fit across the page. Shops, once you have some, get a chart of their own below.
+	for at in range(0,jobs.size(),COLUMNS):
+		if at>0: items.append({"heading":"Shops","note":"8 am to 8 pm"})
+		items.append({"grid":jobs.slice(at,at+COLUMNS),"people":t.present(),"skills":t.civic.xp,"specialists":t.civic.get("specialists",{}),"radios":t.civic.get("radios",0)})
 	if co.s.signed and not co.front.occupied:
 		var people=[]
 		for k in co.north.people.size():
 			if not co.north.people[k].has("away"): people.append(k)
 		items.append({"heading":"San Plátano","note":"%d of %d jobs filled   •   $%d per worker a day"%[co.north.hired().size(),int(co.s.offer.jobs),int(co.s.offer.wage)]})
 		items.append({"north_grid":people})
-	items.append({"say":"Each cell shows output, level and daily wage. Scroll sideways for more jobs. Hover for perks. Click a guard’s name to set their watch. ★ Talent   •   Green = assigned   •   Gold = suggested. Click to assign; click again to idle.","size":12})
+	items.append({"say":"Each cell shows output, level and daily wage. Hover for perks. Click a guard’s name to choose their post. ★ Talent   •   Green = assigned   •   Gold = suggested. Click to assign; click again to idle.","size":12})
 	if not worker.is_empty() and t.present().has(t.person(worker)):
 		var p=t.person(worker)
 		items.append({"band":p.name+"   /   "+story._doing(p)})
@@ -240,35 +244,27 @@ func staff_grid(i):
 	var t=office.town
 	var story=office.main.story
 	var crew=story.crew_book
-	# Names stay put on the left; the jobs scroll sideways beside them, row for row.
+	# Names on the left, jobs beside them, row for row. It all fits: nothing scrolls sideways.
 	var both=HBoxContainer.new()
-	both.add_theme_constant_override("separation",4)
+	both.add_theme_constant_override("separation",3)
 	body.add_child(both)
 	var names=VBoxContainer.new()
 	names.add_theme_constant_override("separation",4)
-	names.custom_minimum_size.x=126
+	names.custom_minimum_size.x=112
 	both.add_child(names)
-	var side=ScrollContainer.new()
-	side.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-	side.mouse_filter=MOUSE_FILTER_IGNORE   # the wheel still scrolls the page
-	side.size_flags_horizontal=SIZE_EXPAND_FILL
-	both.add_child(side)
 	var grid=GridContainer.new()
 	grid.columns=i.grid.size()
 	grid.add_theme_constant_override("v_separation",4)
-	grid.add_theme_constant_override("h_separation",4)
+	grid.add_theme_constant_override("h_separation",3)
 	grid.size_flags_horizontal=SIZE_EXPAND_FILL
-	side.add_child(grid)
-	side.get_h_scroll_bar().value_changed.connect(func(v): chart_x=int(v))
-	(func(x):
-		await get_tree().process_frame
-		if is_instance_valid(side): side.scroll_horizontal=x).call(chart_x)
+	both.add_child(grid)
+	var short={"logger":"Timber","shipper":"Sales","botanist":"Botany","recruiter":"Recruit"}
 	label(names,"Resident / job",13,GREEN,false).custom_minimum_size.y=ROW_HEAD
-	var units={"farmer":"trees","shipper":"ship speed","guard":"≤ 25 m","logger":"per load","miner":"per load","recruiter":"per day","botanist":"per morning"}
+	var units={"farmer":"trees","shipper":"pay","guard":"≤ 25 m","logger":"per load","miner":"per load","recruiter":"per day","botanist":"a day","stand":"customers a day"}
 	for job in i.grid:
-		var h=label(grid,("Timber" if job=="logger" else Town.JOB_NAMES[job])+" · "+str(t.with_job(job).size())+"\n"+units.get(job,"per day"),12,GREEN)
+		var h=label(grid,short.get(job,Town.JOB_NAMES[job])+" · "+str(t.with_job(job).size())+"\n"+units.get(job,"per day"),11,GREEN)
 		h.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		h.custom_minimum_size=Vector2(104,ROW_HEAD)
+		h.custom_minimum_size=Vector2(CELL,ROW_HEAD)
 	for p in i.people:
 		var role=Town.JOB_NAMES[p.job] if p.hired else "Available"
 		var name_button=button(names,p.name+"\n"+role,select_worker.bind(p.id),worker==p.id)
@@ -279,12 +275,12 @@ func staff_grid(i):
 		for job in i.grid:
 			var lv=t.level(p,job)
 			var active=p.hired and p.job==job
-			var title="%s\n%sL%d · %s"%[t.job_output(p,job),"★ " if p.talent==job else "",lv,Town.wage_text(Town.wage_at(lv))]
+			var title="%s\n%sL%d%s"%[compact(t.job_output(p,job)),"★ " if p.talent==job else "",lv,"" if p.get("special",false) else " · "+Town.wage_text(Town.wage_at(lv))]
 			var why=crew.job_block(p,job)
 			var opt={"text":title,"do":crew.assign.bind(p.id,job)}
 			var b=button(grid,title,act.bind(opt),active,why!="",(why+"\n" if why!="" else "")+story._job_tip(p,job))
 			b.add_theme_font_size_override("font_size",12)
-			b.custom_minimum_size=Vector2(104,ROW_CELL)
+			b.custom_minimum_size=Vector2(CELL,ROW_CELL)
 			if not active and not b.disabled and crew.recommended(p,job):
 				b.add_theme_stylebox_override("normal",Paper.sheet(Color("ffcf55"),Color("986422"),1,6,3))
 			elif not active and not b.disabled:
@@ -297,6 +293,11 @@ func staff_grid(i):
 			var into=names if col==0 else grid
 			crew.total_cell(into,totals[k][col],totals[2][col] if k==0 or col==0 else "Daily wages for this job",k==0,col==0)
 			into.get_child(-1).custom_minimum_size.y=ROW_TOTAL
+
+## "40% accuracy" → "40%": the unit is already in the heading.
+func compact(words):
+	var w=String(words)
+	return w.get_slice(" ",0)+(" / "+w.get_slice(" / ",1).replace(" ","") if " / " in w else "")
 
 func meter(data):
 	var n=int(data[1])
@@ -391,14 +392,48 @@ func act(opt):
 ## crates sailing and money arriving, the signed ones totalled, then the offers with a Sign button.
 const DAYS_SHOWN=6
 
+func fleet_row(run,tr,kind):
+	var line=HBoxContainer.new()
+	var icon=preload("res://scripts/ui/boat_icon.gd").new()
+	icon.kind=kind
+	icon.custom_minimum_size=Vector2(88,54)
+	line.add_child(icon)
+	var info=VBoxContainer.new()
+	info.size_flags_horizontal=SIZE_EXPAND_FILL
+	line.add_child(info)
+	var titles={"schooner":"Wooden cargo schooner","coaster":"Coastal steamer","freighter":"Steel tramp freighter","liner":"Great White liner"}
+	var routes={"schooner":"Havana & Miami","coaster":"Adds New Orleans & Houston","freighter":"Adds New York & Boston","liner":"Adds Liverpool"}
+	var count=tr.fleet().count(kind)
+	var live=tr.data().fleet.has(kind)
+	label(info,titles[kind]+("   × %d"%count if live else "   /   Preview"),14,GREEN)
+	label(info,routes[kind],12)
+	if kind=="schooner" and tr.town.civic.get("free_starter",false):
+		label(info,"Your first schooner is free and already in your fleet.",12,GREEN)
+	if live:
+		label(info,"%d crates  •  %s  •  +%d prestige"%[tr.hold_size(kind),"1 day each way" if kind=="schooner" else "2 days to the Gulf, 1 to Havana & Miami",tr.data().fleet[kind].prestige],12)
+		var actions=HFlowContainer.new()
+		info.add_child(actions)
+		var price=tr.boat_price(kind)
+		if price:
+			var buy={"text":("Buy another $%d" if kind=="schooner" and count else "Buy $%d")%price,"do":tr.buy_boat.bind(kind)}
+			button(actions,buy.text,run.bind(buy),false,tr.town.money<price)
+		if count and tr.boats()>1:
+			var i=tr.fleet().rfind(kind)
+			var reason=tr.sale_problem(i)
+			var sell={"text":"Sell $%d"%tr.resale(i) if tr.resale(i) else "Retire free starter","do":tr.sell_boat.bind(i)}
+			button(actions,sell.text,run.bind(sell),false,reason!="",reason)
+	return line
+
 func dashboard(g,t):
 	var tr=t.trade
 	var active=tr.open_contracts()
 	var plan=tr.capacity_plan()
 	var rows=[{"sea":true}]
 	rows.append(yield_plan(t,plan))
+	rows.append({"band":"Boats   /   %d of 6   •   %d fleet prestige   •   %d partner slots"%[tr.boats(),tr.prestige(),t.civic.get("partners",0)]})
+	rows.append({"say":"Boats leave at noon and land at noon. Each takes one order per sailing and adds two contract slots. Spare boats help with larger orders. Partner share %d%%."%(5*t.civic.get("partners",0))})
+	for kind in tr.CLASSES: rows.append({"custom":fleet_row.bind(tr,kind)})
 	rows.append({"band":"Existing contracts    /    %d of %d slots    •    next sailing %s"%[active.size(),tr.slots(),Paper.when(tr.next_sailing())]})
-	rows.append({"row":"%d boat%s   •   %d partner slots"%[tr.boats(),"" if tr.boats()==1 else "s",t.civic.get("partners",0)],"note":"Two orders per boat, different due days. Flexible partner slots allow any due day. Spare boats help with your biggest orders. Partner share %d%%."%(5*t.civic.get("partners",0)),"buttons":[{"text":"Buy boat $%d"%tr.boat_price(),"off":t.money<tr.boat_price(),"do":tr.buy_boat}] if tr.boats()<tr.MAX_BOATS else []})
 	if active.size()>=tr.slots(): rows.append({"say":tr.berth_problem({}),"color":Paper.LABEL_RED})
 	if active.is_empty(): rows.append({"say":"No signed contracts."})
 	var total_ship=[]
@@ -407,14 +442,14 @@ func dashboard(g,t):
 		total_ship.append(0)
 		total_pay.append(0)
 	for o in active:
-		var table=contract_table(o,plan[o.id],true)
+		var table=contract_table(o,plan[o.id],true,rows[1])
 		for k in DAYS_SHOWN:
 			total_ship[k]+=table.ship[k]
 			total_pay[k]+=table.pay[k]
 		rows.append(table)
 	if active.size()>1:
 		rows.append({"days":true,"title":"Total","sub":"All signed contracts","ship":total_ship,"pay":total_pay,"good":true,"total":true})
-	rows.append({"band":"Available contracts"})
+	rows.append({"band":"Available contracts   /   %d new tomorrow"%(t.day+1+int(tr.owned.has("wire")))})
 	var lesson=g.c.get("briefed",false) and active.is_empty() and not tr.contracts.any(func(o):return o.state=="done")
 	var offers=tr.offers.duplicate()
 	if lesson:
@@ -423,7 +458,7 @@ func dashboard(g,t):
 	for o in offers:
 		var fit=tr.capacity_plan(o)[o.id]
 		if o.id==-1 and not g.staffed(): fit.reason="Need a farmer and two guards"
-		rows.append(contract_table(o,fit,false))
+		rows.append(contract_table(o,fit,false,rows[1]))
 	if offers.is_empty(): rows.append({"say":"No offers on the board. A new telegram arrives each morning."})
 	rows.append({"band":"Improvements"})
 	for u in tr.upgrades():
@@ -446,11 +481,15 @@ func yield_plan(t,plan):
 			if k>=0 and k<DAYS_SHOWN: out[k]+=int(plan[o.id].ships[sail])
 	var have=0
 	for at in ["store","loose","cart","hands","ship"]: have+=t.count(at)
+	var stand=Town.Shops.stand_crates(t)
+	var shop=[]
 	for k in DAYS_SHOWN:
 		carried.append(have)
-		have=have+int(grown[k])-out[k]
+		var sold=mini(stand if k>0 else (Town.Shops.wanted(t) if stand>0 else 0),maxi(0,have+int(grown[k])-out[k]))
+		shop.append(sold)
+		have=have+int(grown[k])-out[k]-sold
 		left.append(have)
-	return {"yield":true,"grown":grown,"carried":carried,"out":out,"left":left}
+	return {"yield":true,"shop":shop if stand>0 else [],"grown":grown,"carried":carried,"out":out,"left":left}
 
 func yield_table(i):
 	var box=PanelContainer.new()
@@ -459,6 +498,7 @@ func yield_table(i):
 	var column=VBoxContainer.new()
 	box.add_child(column)
 	label(column,"Expected banana crates",15,Color("6b4a0c")).add_theme_font_override("font",Paper.stencil())
+	label(column,"What you'll have by noon each day, when the boats sail.",11,Color("756343"))
 	var grid=GridContainer.new()
 	grid.columns=1+DAYS_SHOWN
 	grid.add_theme_constant_override("h_separation",4)
@@ -468,7 +508,9 @@ func yield_table(i):
 		var h=label(grid,"Today" if k==0 else "Day %d"%(office.town.day+k),12,Color("756343"))
 		h.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	var ink=Color("4d4535")
-	for line in [["Expected yield",i.grown,"+",ink],["Carried over",i.carried,"+",ink],["Contracts",i.out,"−",Color("982e22")],["Left over",i.left,"",GREEN]]:
+	var lines=[["Expected yield",i.grown,"+",ink],["Carried over",i.carried,"+",ink],["Contracts",i.out,"−",Color("982e22")],["Left over",i.left,"",GREEN]]
+	if not i.shop.is_empty(): lines.insert(3,["Banana stand",i.shop,"−",Color("982e22")])
+	for line in lines:
 		var total=line[0]=="Left over"
 		label(grid,line[0],13 if total else 12,line[3],false)
 		for v in line[1]:
@@ -500,9 +542,6 @@ func ledger(t):
 	var sold=zero.call()
 	sold[0]=int(books.sales)
 	revenue.append(["Banana sales",sold])
-	var loot=zero.call()
-	loot[0]=int(books.finds)
-	revenue.append(["Loot",loot])
 	var plan=tr.capacity_plan()
 	for o in tr.open_contracts():
 		var row=plan[o.id]
@@ -510,10 +549,15 @@ func ledger(t):
 		if row.reason=="" and row.eta>0:
 			var k=day_of.call(row.eta)
 			if k>=0 and k<LEDGER_DAYS:
-				cells[k]=int(o.price)*int(o.crates)-int(o.get("paid",0))
+				cells[k]=tr.total(o)-int(o.get("paid",0))
 				landing[k]+=cells[k]
+				sold[k]+=cells[k]
 				if k==0: coming_in+=cells[0]
-		revenue.append(["%s%s"%[o.city," contract" if row.reason=="" else " (failing)"],cells])
+		# Already counted in the line above: these show where the money comes from.
+		revenue.append(["%s%s"%[o.city," contract, expected" if row.reason=="" else " contract, will miss"],cells,true])
+	var loot=zero.call()
+	loot[0]=int(books.finds)
+	revenue.append(["Loot",loot])
 	var expenses=[]
 	var partners=int(t.civic.get("partners",0))
 	if partners>0:
@@ -539,8 +583,8 @@ func ledger(t):
 		var heroes=zero.call()
 		for h in league.s.heroes:
 			if h.owner!=0 or league.gone(h): continue
-			for k in LEDGER_DAYS: heroes[k]+=int(h.bids[0])
-			if int(h.hired)>=league.co.clock.day: heroes[0]-=int(h.bids[0])   # first pay is tomorrow
+			for k in LEDGER_DAYS: heroes[k]+=ceili(league.salary(h)-.001)
+			if int(h.hired)>=league.co.clock.day: heroes[0]-=ceili(league.salary(h)-.001)   # first pay is tomorrow
 		if league.s.paid!=league.co.clock.day: going_out+=heroes[0]
 		expenses.append(["Specialist salaries",heroes])
 		if int(league.s.back)>0:
@@ -554,6 +598,7 @@ func ledger(t):
 	var income=zero.call()
 	var spend=zero.call()
 	for row in revenue:
+		if row.size()>2: continue
 		for k in LEDGER_DAYS: income[k]+=row[1][k]
 	for row in expenses:
 		for k in LEDGER_DAYS: spend[k]+=row[1][k]
@@ -615,11 +660,12 @@ func ledger_table(i):
 			var c=label(grid,money.call(total[k]),14,ink)
 			c.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 		for row in rows:
-			var name=label(grid,"    "+row[0],12,Color("4d4535"),false)
+			var part=row.size()>2
+			var name=label(grid,("        " if part else "    ")+row[0],11 if part else 12,Color("84785c") if part else Color("4d4535"),false)
 			name.clip_text=true
 			name.custom_minimum_size.x=168
 			for k in LEDGER_DAYS:
-				var c=label(grid,money.call(row[1][k]),12,Color("4d4535") if row[1][k]!=0 else Color("b0a283"))
+				var c=label(grid,money.call(row[1][k]),11 if part else 12,Color("84785c") if part and row[1][k]!=0 else (Color("4d4535") if row[1][k]!=0 else Color("b0a283")))
 				c.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	section.call("REVENUE",i.revenue,i.income,GREEN)
 	section.call("EXPENSES",i.expenses,i.spend,Color("8a3a1c"))
@@ -668,7 +714,7 @@ func assets_table(i):
 	cell.call("",12,Paper.INK,true)
 	cell.call("$%d"%(cash+worth),15,GREEN if cash+worth>=0 else Paper.LABEL_RED,true)
 
-func contract_table(o,plan,active):
+func contract_table(o,plan,active,crop={}):
 	var tr=office.town.trade
 	var today=office.town.day
 	var ship=[]
@@ -682,24 +728,32 @@ func contract_table(o,plan,active):
 	var good=plan.reason==""
 	if good and plan.eta>0:
 		var k=floori(float(plan.eta)/1440.)+1-today
-		if k>=0 and k<DAYS_SHOWN: pay[k]+=int(o.price)*int(o.crates)-int(o.get("paid",0))
+		if k>=0 and k<DAYS_SHOWN: pay[k]+=tr.total(o)-int(o.get("paid",0))
+	# Short? On the last sailing, show what's still needed and (in brackets) what you'll have by then.
+	var short={}
+	var last=floori(tr.last_sailing(o)/1440.)+1-today
+	if not good and last>=0 and last<DAYS_SHOWN and tr.next_sailing()<=tr.last_sailing(o)+1. and not crop.is_empty():
+		var need=tr.still_needed(o) if active else int(o.crates)
+		for k in last: need-=ship[k]
+		var have=int(ship[last]) if active else maxi(0,int(crop.left[last]))
+		if have<need: short[last]=[need,have]
 	var at_sea=0
 	for v in tr.voyages:
 		if int(v.contract)==int(o.id): at_sea+=int(v.good)
-	var sub="%d crates × $%d = $%d   •   %s"%[o.crates,o.price,o.price*o.crates,tr.terms(o)]
+	var sub=tr.requirement(o)+"\n"+"%s   •   %s"%[tr.sum_text(o),tr.terms(o)]
 	if o.get("strain","")!="": sub+="   •   "+o.strain+" only"
 	if active: sub+="   •   %d landed, %d at sea"%[o.landed,at_sea]
-	var status=("On track: paid "+Paper.when(plan.eta) if active else "Fits: paid "+Paper.when(plan.eta)) if good and plan.eta>0 else plan.reason+("   •   This contract will fail. Tear it up so the galley can buy again." if active else "")
+	var status=("On track: paid "+Paper.when(plan.eta) if active else "Fits: paid "+Paper.when(plan.eta)) if good and plan.eta>0 else plan.reason+("   •   This contract will fail. Tear it up so the galley can buy again." if active and tr.loading!=0 else "")
 	var button={}
 	if active:
-		if not good: button={"text":"Tear up","do":tr.cancel.bind(o.id),"tip":"Cancel this contract. The buyer pays for what already landed, and your reputation drops."}
+		if not good and tr.loading!=0: button={"text":"Tear up","do":tr.cancel.bind(o.id),"tip":"Cancel this contract. The buyer pays for what already landed, and your reputation drops."}
 		elif tr.still_needed(o)>0: button={"text":"Loading" if tr.loading==o.id else "Load first","on":tr.loading==o.id,"do":tr.set_loading.bind(o.id)}
 	else:
 		var starter=o.id==-1
 		var problem="" if starter else tr.sign_problem(o.id)
 		button={"text":"Sign and load" if starter else "Sign","off":(not office.main.campaign.staffed()) if starter else problem!="","tip":problem,"do":office.main.campaign.sign_lesson if starter else tr.accept.bind(o.id)}
 		if problem!="": status="Can't sign yet: "+problem
-	return {"days":true,"title":"Platanera → %s   /   %s"%[o.city,o.buyer],"sub":sub,"status":status,"good":good,"ship":ship,"pay":pay,"button":button}
+	return {"days":true,"title":"Platanera → %s   /   %s"%[o.city,o.buyer],"sub":sub,"status":status,"good":good,"ship":ship,"pay":pay,"short":short,"button":button}
 
 func days_table(i):
 	var box=PanelContainer.new()
@@ -728,9 +782,17 @@ func days_table(i):
 		h.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	for line in [["Banana shipments\n(crates)",i.ship,false],["Revenue",i.pay,true]]:
 		label(grid,line[0],12,ink,false)
-		for v in line[1]:
-			var cell=label(grid,("$%d"%v if line[2] else str(v)) if v>0 else "0",13 if v>0 else 12,ink if v>0 else Color("a39577"))
+		for k in line[1].size():
+			var v=line[1][k]
+			var words=("$%d"%v if line[2] else str(v)) if v>0 else "0"
+			var lack=[] if line[2] else i.get("short",{}).get(k,[])
+			if not lack.is_empty(): words="%d (%d)"%lack
+			var loud=v>0 or not lack.is_empty()
+			var cell=label(grid,words,13 if loud else 12,ink if loud else Color("a39577"))
 			cell.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+			if not lack.is_empty():
+				cell.tooltip_text="%d crates still needed. You should have %d by then."%lack
+				cell.mouse_filter=MOUSE_FILTER_STOP
 	if i.has("status"): label(column,i.status,12,ink)
 
 func order_card(i):
@@ -747,7 +809,7 @@ func order_card(i):
 	var top=HBoxContainer.new()
 	column.add_child(top)
 	label(top,o.city+"   /   "+o.buyer,14,ink)
-	label(top,"$%d"%(o.price*o.crates),17,ink,false)
+	label(top,"$%d"%tr.total(o),17,ink,false)
 	var facts="%d crates × $%d   •   %s"%[o.crates,o.price,o.get("strain","Standard fruit")]
 	if i.active: facts+="   •   %d delivered   •   %d still to ship"%[o.landed,tr.still_needed(o)]
 	label(column,facts,13)

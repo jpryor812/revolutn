@@ -21,7 +21,7 @@ const FLAT:=Color("b98a12")
 const PLACES:=["1st","2nd","3rd","4th"]
 ## A specialist's nickname, by role and by which of the role's three names they carry.
 const NICKS:={"Recruiter":["Megaphone","Handshake","Sweet Talk"],"Mercenary":["Moustache","Brass","Knuckles"],
-	"Botanist":["Green Thumb","Seedling","Palm Reader"],"Shipper":["Boatman","Harbor Pig","Deckhand"],
+	"Botanist":["Green Thumb","Seedling","Palm Reader"],"Negotiator":["Silver Tongue","Handshake","Small Print"],
 	"Agronomist":["Rootdigger","Sunshine","Hoe-Down"],"Engineer":["Cogwheel","Spanner","Boiler"],
 	"Doctor":["Bandage","Doc","Smelling Salts"],"Accountant":["Abacus","Pennywise","Ledger"],
 	"Architect":["Plumb Line","Blueprint","Cornerstone"],"Scientist":["Test Tube","Eureka","Goggles"],"Chef":["Fry Pan","Sugar","Pinch of Salt"]}
@@ -173,7 +173,7 @@ func table(act:Callable,list:Array) -> Control:
 		who.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		r.add_child(who)
 		ui.label(who,h.name,17,P.INK,true)
-		ui.label(who,h.role+("   •   $%d/day"%h.bids[0] if h.owner==0 else ("   •   %s"%left_text(h) if game.open(h) else "")),13,P.PENCIL)
+		ui.label(who,h.role+("   •   %s/day"%game.t.wage_text(game.salary(h)) if h.owner==0 else ("   •   %s"%left_text(h) if h.owner==-1 else "")),13,P.PENCIL)
 		if game.open(h):
 			var place:int=game.standing(h)
 			var on:bool=int(h.bids[0])>0
@@ -182,6 +182,7 @@ func table(act:Callable,list:Array) -> Control:
 			var arrow:=_cell(ui,r,"▲" if by>0 else ("▼" if by<0 else "▬"),COLS[4],20,P.LABEL_GREEN if by>0 else (P.LABEL_RED if by<0 else FLAT),true,true)
 			arrow.tooltip_text="Compared with this morning" if h.has("was") else "Your first day with them"
 			arrow.mouse_filter=Control.MOUSE_FILTER_PASS
+		elif h.owner==-1: _cell(ui,r,"Answer at\n7 am",COLS[3]+COLS[4]+6,14,P.INK,true,true)
 		else: _cell(ui,r,"Works for you" if h.owner==0 else "Signed by\n"+game.firm(h.owner),COLS[3]+COLS[4]+6,14,P.LABEL_GREEN if h.owner==0 else P.PENCIL,h.owner==0,true)
 		for job in Rules.JOBS:
 			var lv:=job_level(h,job)
@@ -226,8 +227,9 @@ func change(h:Dictionary) -> int:
 	return int(h.was)-game.standing(h) if h.has("was") and int(h.bids[0])>0 else 0
 
 func left_text(h:Dictionary) -> String:
-	var mins:int=Rules.RACE_DAYS*game.DAY-(game.now()-int(h.found))
-	return "%d days left"%ceili(float(mins)/game.DAY) if mins>game.DAY else "decides in %d h"%ceili(mins/60.)
+	if game.deciding(h): return "answers at 7 am"
+	var turn:int=game.round_for(h)
+	return "day %d of %d"%[turn+1,Rules.RACE_DAYS] if turn<Rules.RACE_DAYS-1 else "last day, until 11:59 pm"
 
 func nick(h:Dictionary) -> String:
 	var names:Array=game.ROLES[h.role]
@@ -268,7 +270,7 @@ func start_race(h:Dictionary) -> void:
 func file(items:Array,h:Dictionary) -> void:
 	items.append({"custom":dossier.bind(h)})
 	if page=="Meet":
-		items.append(text("You found them first, worth %d points. The other three companies hear about it when you leave. Everyone has %d days to win them over."%[Rules.FINDER,Rules.RACE_DAYS]))
+		items.append(text("You found them first, worth %d points. The other three companies hear about it when you leave. Today counts as day 1 of %d."%[Rules.FINDER,Rules.RACE_DAYS]))
 		items.append({"text":"Start talking","note":"Pitch your company and make promises","do":start_race.bind(h)})
 		return
 	if game.open(h): return   # the way back is beside the tabs
@@ -324,12 +326,13 @@ func set_bid(d:int) -> void:
 func exports(items:Array) -> void:
 	var b:Dictionary=s.tender
 	items.append(lead("National hotel   •   %s   /   %d crates   /   Award %s"%[game.t.trade.port(b.port).city,b.total,when(b.end)]))
+	items.append(text(game.t.trade.requirement(b)))
 	items.append(text("Quote a lower price to win more points. Each $1 below $14 earns five, plus up to ten reputation points. Highest total wins. $0 withdraws."))
 	items.append(row("Live quote   $%d/crate"%b.bids[0],"Gross on delivery $%d"%(b.bids[0]*b.total),[btn("− $1",set_bid.bind(-1)),btn("+ $1",set_bid.bind(1)),btn("+ $5",set_bid.bind(5))]))
 	for i in 4: items.append(line(game.firm(i),"$%d per crate    •    %d points"%[b.bids[i],game.tender_score(i)] if b.bids[i]>0 else "No bid"))
 	items.append(text("The winner gets an exclusive two-day offer. Sign in O, then check LOADING. These orders use capital fruit. Galley sales and regular orders remain available."))
 	for o in game.t.trade.offers:
-		if o.get("exclusive",false): items.append(line(o.buyer,"$%d   •   Sign by %s"%[o.price*o.crates,when(o.expires+game.DAY)]))
+		if o.get("exclusive",false): items.append(line(o.buyer+" • "+game.t.trade.requirement(o),"$%d   •   Sign by %s"%[o.price*o.crates,when(o.expires+game.DAY)]))
 	items.append(row("Cable Office","Sign and deliver to get paid.",[btn("Open O",game.co.main.cables.open.bind("cables"))]))
 
 ## The Lab, after the notebook sketch: research points per day and who makes them, progress toward
@@ -432,10 +435,15 @@ func dossier(act:Callable,h:Dictionary) -> Control:
 	ui.label(jobs,"♥ The job they want",12,P.PENCIL)
 	if page=="Meet": return box
 	if h.owner!=-1:
-		var where:String="Works for you   •   $%d a day, for good"%h.bids[0] if h.owner==0 else "Signed by "+game.firm(h.owner)
+		var where:String="Works for you   •   %s a day%s"%[game.t.wage_text(game.salary(h)),"   •   signed at $%d, %d level%s gained"%[h.bids[0],game.levels_gained(h),"" if game.levels_gained(h)==1 else "s"] if game.levels_gained(h)>0 else ", and 50¢ more for every level they gain"] if h.owner==0 else "Signed by "+game.firm(h.owner)
 		if h.owner==0 and game.gone(h): where="Away from town. No salary and no perk until they're back."
 		ui.label(box,where,19,P.LABEL_GREEN,true)
 		_ranking(ui,box,h)
+		return box
+	if game.deciding(h):
+		ui.label(box,"The race is over. %s answers at 7 am."%String(h.name).get_slice(" ",0),19,P.LABEL_GREEN,true)
+		_ranking(ui,box,h)
+		_owed(ui,box,h)
 		return box
 	var bar:=ui.line(box,6)
 	ui.button(bar,"‹ All",show.bind("Specialists"),false,70).set_meta("words","All specialists")
@@ -466,7 +474,7 @@ func _ranking(ui:Crew,box:Control,h:Dictionary) -> void:
 ## Where everybody stands, and what your points are made of.
 func overview_tab(ui:Crew,box:Control,h:Dictionary) -> void:
 	var turn:int=game.round_for(h)
-	ui.label(box,"Day %d of %d   •   %s decides %s"%[turn+1,Rules.RACE_DAYS,String(h.name).get_slice(" ",0),when(h.found+Rules.RACE_DAYS*game.DAY)],16,P.INK,true)
+	ui.label(box,"Day %d of %d   •   Closes Day %d, 11:59 pm   •   %s answers %s"%[turn+1,Rules.RACE_DAYS,game.closes(h)/game.DAY-1,String(h.name).get_slice(" ",0),when(game.answers(h))],16,P.INK,true)
 	var halves:=ui.line(box,12)
 	var left:=ui.column(4)
 	var right:=ui.column(4)
@@ -486,7 +494,7 @@ func overview_tab(ui:Crew,box:Control,h:Dictionary) -> void:
 	if game.pitches_left(h)>0 and h.pitches[0].size()<Rules.TOPICS.size(): todo.append("%d pitch%s"%[game.pitches_left(h),"" if game.pitches_left(h)==1 else "es"])
 	if game.promises_left(h)>0 and h.deals[0].size()<Rules.PROMISES.size(): todo.append("%d promise%s"%[game.promises_left(h),"" if game.promises_left(h)==1 else "s"])
 	ui.label(next,("Left today: "+" and ".join(todo)) if todo else "Nothing left to do today.",15,P.INK,true)
-	if turn<Rules.RACE_DAYS-1: ui.label(next,"More from "+when(h.found+(turn+1)*game.DAY),14,P.PENCIL)
+	if turn<Rules.RACE_DAYS-1: ui.label(next,"More tomorrow, from midnight.",14,P.PENCIL)
 	_owed(ui,next,h)
 
 func _owed(ui:Crew,box:Control,h:Dictionary) -> void:
@@ -556,7 +564,7 @@ func promise_tab(ui:Crew,box:Control,h:Dictionary) -> void:
 	words.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	pay.add_child(words)
 	ui.label(words,"Salary   $%d a day"%bid,19,P.INK,true)
-	ui.label(words,"%d points a dollar. They won't take less than $%d. It never changes once they sign."%[Rules.PER_DOLLAR,game.least(h)],13,P.PENCIL)
+	ui.label(words,"%d points a dollar. They won't take less than $%d. Once they sign it never goes down, and every level they gain adds 50¢ a day."%[Rules.PER_DOLLAR,game.least(h)],13,P.PENCIL)
 	for d in [-5,-1,1,5]:
 		var b:=ui.button(pay,"%+d"%d,game.offer.bind(h,d),false,52)
 		b.set_meta("words","Salary: %+d"%d)

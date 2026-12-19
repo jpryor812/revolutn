@@ -11,7 +11,7 @@ const VL = preload("res://scripts/world/village_layout.gd")
 const DATA_PATH := "res://data/town.json"
 const Shops=preload("res://scripts/town/shops.gd")
 const JOBS := ["stand","rum","canoe","arms","idle", "farmer", "shipper", "guard", "logger", "miner", "recruiter", "botanist"]
-const JOB_NAMES := {"stand":"Vendor","rum":"Bartender","canoe":"Boatwright","arms":"Dealer","idle": "Free", "farmer": "Farmer", "shipper": "Shipper", "guard": "Guard", "logger":"Lumberjack","miner":"Miner","recruiter":"Recruiter","botanist":"Botanist"}
+const JOB_NAMES := {"stand":"Vendor","rum":"Bartender","canoe":"Boatwright","arms":"Dealer","idle": "Free", "farmer": "Farmer", "shipper": "Salesperson", "guard": "Guard", "logger":"Lumberjack","miner":"Miner","recruiter":"Recruiter","botanist":"Botanist"}
 const STAGE_NAMES := ["sucker", "growing", "flowering", "ripe"]
 const SAVE_VERSION := 3
 const Trade = preload("res://scripts/town/trade.gd")
@@ -79,7 +79,7 @@ func _init() -> void:
 
 func new_game() -> void:
 	var d := data()
-	civic = {"slots":8,"expanded":false,"timber":{}, "awake":0.0, "seed_reserve":true, "name":"J. Peel", "company":"Banana Company", "xp":{}, "seed":[], "daily":false, "bonus_until":0,
+	civic = {"fleet":["schooner"],"free_starter":true,"slots":8,"expanded":false,"timber":{}, "awake":0.0, "seed_reserve":true, "name":"J. Peel", "company":"Banana Company", "xp":{}, "seed":[], "daily":false, "bonus_until":0,
 		"projects":{}, "fruit":{}, "drops":[], "hat":false, "suit":false, "gear":0, "wire":0, "watch":0, "radio":0,
 		"caps":0, "pants":0, "blasters":0, "seal":false, "accepted":false}
 	day = 1
@@ -214,12 +214,17 @@ func add_resident(who:String,at:Vector2) -> Dictionary:
 	people.append(p)
 	return p
 
+## Running the banana stand is sales work: the same level and the same practice.
+static func craft_of(job: String) -> String:
+	return "shipper" if job == "stand" else job
+
 func level(p: Dictionary, job: String) -> int:
+	job = craft_of(job)
 	var base := 2 if p.talent == job or (job=="recruiter" and p.id in ["nena","beto"]) else 1
 	return mini(6, base + int(float(civic.xp.get(p.id + job, 0)) / 16.0))   # a quarter of the original pace
 
 func practice(p: Dictionary) -> void:
-	var key: String = p.id + p.job
+	var key: String = p.id + craft_of(p.job)
 	var before := level(p, p.job)
 	civic.xp[key] = int(civic.xp.get(key, 0)) + 1
 	if level(p, p.job) > before:
@@ -433,24 +438,35 @@ func dismiss(id: String) -> void:
 	p.hired = false
 	person_changed.emit(id)
 
+## Recruiters need a radio tower each.
+func radio_free() -> bool:
+	return with_job("recruiter").size()<int(civic.get("radios",0))
+
+## The one job a specialist was promised, or "" if they'll do anything. The promise waits until
+## there's a place for them in it: a recruiter without a radio tower helps out elsewhere.
+func kept_to(p: Dictionary) -> String:
+	var job := String(p.get("only", ""))
+	return "" if job == "recruiter" and p.job != job and not radio_free() else job
+
 ## Post -1 means patrol. Other post IDs belong to completed towers.
 func assign(id: String, job: String, post := -1) -> bool:
 	var p := person(id)
 	if p.is_empty() or p.has("away") or not p.hired or not job in JOBS:
 		return false
 	if job in Shops.LIST and (not civic.get("shops",{}).has(job) or (p.job!=job and not with_job(job).is_empty())): return false
-	if job=="recruiter" and p.job!=job and with_job(job).size()>=civic.get("radios",0): return false
+	if job=="recruiter" and p.job!=job and not radio_free(): return false
 	if job == "guard" and post != -1 and (not towers.has(post) or people.any(func(other): return other.id != id and other.post == post)):
 		return false
 	if p.state == "driving" and job != "shipper":
 		return false  # not in the middle of the road
-	if String(p.get("only", "")) not in ["", job] and job != "idle": return false  # you promised
+	if kept_to(p) not in ["", craft_of(job)] and job != "idle": return false  # you promised
 	_drop_all(p)
 	p.task = {}
 	p.path = PackedVector2Array()
 	p.moving = false
 	var fresh: bool = p.job != job
 	p.job = job
+	p.erase("station")
 	if job == "guard" and fresh: _arm(p)
 	p.post = -1
 	if job == "guard":
@@ -473,6 +489,18 @@ func watch(id: String, where: String) -> void:
 	p["watch"] = where
 	assign(id,"guard")
 
+## Peel turrets a guard can be stationed at: key -> where they stand (peel_turrets.gd keeps it).
+var stations:Dictionary={}
+
+## Station a guard at a turret. They stay by it, and it's theirs in a fight.
+func man_turret(id:String,key:String) -> bool:
+	var p:=person(id)
+	if p.is_empty() or not stations.has(key) or not assign(id,"guard"): return false
+	for other in people:
+		if other.get("station","")==key: other.erase("station")
+	p.station=key
+	return true
+
 ## The guard on lookout for that direction, or {}. A guard in a tower watches the front path.
 func lookout(where: String) -> Dictionary:
 	for p in with_job("guard"):
@@ -487,6 +515,7 @@ func post_at(p: Dictionary) -> Vector2:
 	if towers.has(int(p.post)):
 		return towers[int(p.post)].pos
 	if alarm and p.has("shelter"): return p.shelter   # the cover they found, or behind a turret
+	if stations.has(p.get("station","")): return stations[p.station]
 	# Once the fight starts every guard goes to the side under attack.
 	if (threat if alarm else String(p.get("watch","road")))=="dock":
 		var n := with_job("guard").find(p)
@@ -511,16 +540,28 @@ func tree_capacity(p:Dictionary) -> int:
 func haul_capacity(p:Dictionary) -> int:
 	return 3+level(p,"farmer")
 
-## Shippers work the route, not the road: each one shortens every voyage (8% at level 1, 4% more a
-## level; half at most between them). The best shipper's level also opens farther, richer ports.
-func voyage_cut(p:Dictionary) -> int:
+## Salespeople (job id "shipper", from when they ran the ships) talk buyers up: 8% on every new
+## contract at level 1, 4% more a level, half as much again at most between them. The best one's
+## level also opens bigger ports, and from level 3 new orders get an extra day (trade.gd).
+func sales_cut(p:Dictionary) -> int:
 	return 4+4*level(p,"shipper")
 
-func fleet_cut() -> float:
-	var cut:=0
+func sales_bonus() -> int:
+	var n:=0
 	for p in with_job("shipper"):
-		if p.state!="bonked": cut+=voyage_cut(p)
-	return minf(.5,cut/100.)
+		if p.state!="bonked": n+=sales_cut(p)
+	return mini(50,n)+10*specialist("Negotiator")
+
+## Minutes for a mature tree to grow its next bunch: six hours, ten minutes sooner for every level
+## of every farmer, never under two hours.
+const FASTEST_TREE := 120.0
+func farmer_levels() -> int:
+	var n:=0
+	for p in with_job("farmer"): n+=level(p,"farmer")
+	return n
+
+func grow_minutes() -> float:
+	return maxf(FASTEST_TREE,float(data().growth.new_minutes)-10.*farmer_levels())
 
 ## Lumberjacks and miners send a load every 48 hours, four hours sooner for each level.
 func load_minutes(p:Dictionary,job:="") -> float:
@@ -529,10 +570,7 @@ func load_minutes(p:Dictionary,job:="") -> float:
 
 ## Crates kept back in the storehouse: your reserve, plus a little stock for shops and peelers.
 func store_target() -> int:
-	var n:=reserve+int(civic.get("peelers",0))
-	for id in Shops.LIST:
-		if civic.get("shops",{}).has(id) and not with_job(id).is_empty(): n+=2
-	return n
+	return reserve+int(civic.get("peelers",0))+Shops.wanted(self)
 
 func cart_speed_bonus(p:Dictionary) -> int:
 	return 12*(level(p,"shipper")-1)
@@ -553,10 +591,11 @@ func radio_points(p:Dictionary) -> int:
 	return mini(3,level(p,"recruiter"))
 
 func job_output(p:Dictionary,job:String) -> String:
+	if job=="stand": return "%d–%d customers"%[Shops.crowd(self,p).x,Shops.crowd(self,p).y]
 	if job in Shops.LIST: return "%d visits"%Shops.visitors(self)
 	match job:
 		"farmer": return "%d trees"%tree_capacity(p)
-		"shipper": return "−%d%% voyage"%voyage_cut(p)
+		"shipper": return "+%d%% pay"%sales_cut(p)
 		"guard": return "%d%% aim"%roundi(guard_accuracy(p)*100)
 		"logger": return "%d wood / %d h"%[int(data().work.lumber_yield),int(load_minutes(p,job)/60.)]
 		"miner": return "%d ore / %d h"%[int(data().work.mine_stone)+int(data().work.mine_metal),int(load_minutes(p,job)/60.)]
@@ -673,7 +712,7 @@ func fire_crate(who := "you") -> bool:
 ## Breaks open one particular crate (on the ground, in your arms, on the cart or in the storehouse).
 func open_crate(id: int, who := "you") -> bool:
 	var c := crate(id)
-	if c.is_empty() or not c.at in ["loose", "store", "cart", "hands"]:
+	if c.is_empty() or not c.at in ["loose", "store", "cart", "hands", "ship"]:
 		return false
 	_move(c, "fired", Vector2.INF, who)
 	happened.emit("crate_fired", {"by": who})
@@ -693,7 +732,7 @@ func shots_per_crate() -> int:
 ## The player (or anyone outside the crew) lifts a crate that isn't in someone's hands.
 func take_crate(id: int, who := "you") -> bool:
 	var c := crate(id)
-	if c.is_empty() or not c.at in ["loose", "store", "cart"]:
+	if c.is_empty() or not c.at in ["loose", "store", "cart", "ship"]:
 		return false
 	_move(c, "hands", Vector2.INF, who)
 	return true
@@ -903,7 +942,7 @@ func forecast() -> int:
 	var total:=0
 	for q in plants():
 		var first:=minutes_left(q)
-		if first<=1440.: total+=1+floori((1440.-maxf(first,.01))/float(data().growth.new_minutes))
+		if first<=1440.: total+=1+floori((1440.-maxf(first,.01))/grow_minutes())
 	return total
 
 func next_free_plot() -> int:
@@ -953,12 +992,13 @@ func _mind() -> void:
 func minutes_left(q: Dictionary) -> float:
 	if float(q.get("due",0)) > 0:
 		return maxf(0,float(q.due) - day * 1440.0 - minute)
-	var left := (1.0 - float(q.growth)) * float(data().growth.new_minutes)
+	var left := (1.0 - float(q.growth)) * grow_minutes()
 	var cared := minf(float(q.care), left)
 	return cared + (left - cared) / float(data().growth.neglect)
 
 func _grow(minutes: float) -> void:
 	var g: Dictionary = data().growth
+	var whole := grow_minutes()
 	for q in plots:
 		if not q.planted:
 			continue
@@ -972,7 +1012,7 @@ func _grow(minutes: float) -> void:
 		q.care = maxf(q.care - minutes, 0.0)
 		if int(q.stage) == 3:
 			continue
-		q.growth = minf(q.growth + (cared + (minutes - cared) * float(g.neglect)) / float(g.new_minutes), 1.0)
+		q.growth = minf(q.growth + (cared + (minutes - cared) * float(g.neglect)) / whole, 1.0)
 		_restage(q)
 
 # ---------------------------------------------------------------- the cart
@@ -1016,9 +1056,9 @@ func send_problem() -> String:
 	if cart.state != "parked":
 		return "It's already on the road"
 	if count("cart") <= 0:
-		return "It's empty: a shipper loads it, or carry crates over yourself"
+		return "It's empty: carry crates over yourself"
 	if _drivers().is_empty():
-		return "Nobody to drive it: make someone a shipper"
+		return "Nobody to drive it: make someone a salesperson"
 	return ""
 
 func _drivers() -> Array:
@@ -1123,6 +1163,10 @@ func tick(dt: float, clock_minutes: float) -> void:
 		minute += clock_minutes
 		_grow(clock_minutes)
 		if not alarm:
+			# Salespeople learn every four hours at their desk, like the others.
+			if int(minute/240.)>int((minute-clock_minutes)/240.):
+				for p in with_job("shipper"):
+					if p.state != "bonked": practice(p)
 			for digger in with_job("logger")+with_job("miner"):
 				if digger.state == "bonked": continue
 				var before := float(civic.timber.get(digger.id,0))
@@ -1317,7 +1361,7 @@ func _ship(p: Dictionary) -> Dictionary:
 
 func _arms(p: Dictionary) -> int:
 	if p.job=="farmer": return haul_capacity(p)
-	return specialist("Shipper")+int(data().work.carry)
+	return int(data().work.carry)
 
 ## The cart only helps while someone can drive it; otherwise farmers walk the fruit down.
 func cart_ready() -> bool:
@@ -1559,7 +1603,7 @@ func save_state() -> Dictionary:
 		"reserve": reserve, "auto_cart": auto_cart, "crafted": crafted.keys(), "ledger": ledger.duplicate(true),
 		"trade": trade.save_state(), "owed": owed, "paid_day": paid_day, "sold_today": sold_today, "next_crate": _next_crate,
 		"cart": cart.duplicate(),
-		"people": people.map(func(p): return {"id": p.id,"name":p.name, "hired": p.hired, "job": p.job, "post": p.post, "watch": p.get("watch","road"), "gun": String(p.get("gun","")), "talent": p.talent, "special": p.get("special",false), "only": p.get("only",""), "pos": v.call(p.pos), "driving": p.state == "driving",
+		"people": people.map(func(p): return {"id": p.id,"name":p.name, "hired": p.hired, "job": p.job, "post": p.post, "watch": p.get("watch","road"), "station": p.get("station",""), "gun": String(p.get("gun","")), "talent": p.talent, "special": p.get("special",false), "only": p.get("only",""), "pos": v.call(p.pos), "driving": p.state == "driving",
 			"bonked": p.bonked, "carrying": p.carrying.duplicate(), "worked": p.worked, "arrives": p.arrives, "prepaid": int(p.get("prepaid", -1))}),
 		"plots": plots.filter(func(q): return q.planted).map(func(q): return {"i": q.i, "old": q.old, "growth": q.growth, "care": q.care, "bore": q.bore, "gold":q.get("gold",false), "strain":q.get("strain",""), "due":q.get("due",0)}),
 		"crates": crates.map(func(c): return {"red":c.get("red",false),"gold":c.get("gold",false),"strain":c.get("strain",""), "id": c.id, "at": c.at, "pos": v.call(c.pos), "by": c.by, "day": c.day, "born": c.get("born", 0.0), "rot": c.get("rot", false)})}
@@ -1570,6 +1614,13 @@ func load_state(s: Dictionary) -> void:
 	if s.is_empty():
 		return
 	civic.merge(s.get("civic",{}),true)
+	if not s.get("civic",{}).has("fleet"):
+		civic.fleet=[]
+		civic.free_starter=false
+		for i in clampi(maxi(int(civic.get("boats",1)),2 if civic.get("second_boat",false) else 1),1,6):
+			civic.fleet.append("coaster")
+		civic.erase("boats")
+		civic.erase("second_boat")
 	day = int(s.get("day", 1))
 	minute = float(s.get("minute", 360.0))
 	money = int(s.get("money", money))
@@ -1612,6 +1663,8 @@ func load_state(s: Dictionary) -> void:
 		p.merge({"hired": bool(row.hired), "job": "farmer" if row.job=="hauler" else String(row.job), "post": int(row.post), "watch": String(row.get("watch","road")),
 			"gun": String(row.get("gun", "38_revolver" if bool(row.hired) and row.job=="guard" else OWN_GUNS.get(String(row.id), ""))), "pos": Vector2(row.pos[0], row.pos[1]),
 			"bonked": float(row.bonked), "worked": bool(row.worked), "arrives": int(row.arrives), "prepaid": int(row.get("prepaid", -1))}, true)
+		if String(row.get("station","")) != "": p.station = String(row.station)
+		else: p.erase("station")
 		for key in ["talent", "special", "only"]:
 			if row.has(key): p[key] = row[key]
 		p.carrying = row.get("carrying", []).map(func(id): return int(id))

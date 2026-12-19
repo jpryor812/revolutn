@@ -68,8 +68,8 @@ func post(line: String) -> void:
 func _trade(kind: String, info: Dictionary) -> void:
 	match kind:
 		"accepted": post("Signed: %d crates for %s, %s." % [int(info.crates), info.city, info.buyer])
-		"offer": post("New telegram: %s wants %d crates at $%d (Shipping tab)." % [info.city, int(info.crates), int(info.price)])
-		"sailed": post("Captain Hale sailed for %s with %d crates." % [info.city, int(info.crates)])
+		"board": post("%d new export offers in Shipping."%info.count)
+		"sailed": post("%s sailed for %s with %d crates." % [String(info.boat).capitalize(),info.city, int(info.crates)])
 		"landed": post("%d crates landed in %s." % [int(info.crates), info.city])
 		"paid": post("%s paid $%d." % [info.city, int(info.paid)])
 		"failed": post("%s contract missed. Salvage $%d." % [info.city, int(info.paid)])

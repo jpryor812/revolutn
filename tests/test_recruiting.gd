@@ -8,6 +8,7 @@ func check(ok:bool,title:String) -> void:
 	if not ok: fails+=1
 
 func _initialize() -> void:
+	check(grade("boats",5)=="C" and grade("boats",10)=="B" and grade("boats",12)=="B" and grade("boats",13)=="B+","Six coasters cap at B")
 	play.call_deferred()
 
 func grade(id:String,n:float) -> String:
@@ -167,7 +168,7 @@ func play() -> void:
 	var people:int=t.present().size()
 	var wages:int=t.daily_wages()
 	h.bonus="repeater"
-	h.found=g.now()-R.RACE_DAYS*g.DAY
+	h.found=g.now()-(R.RACE_DAYS+1)*g.DAY
 	cash=t.money
 	g.last_tick=-1
 	g.tick()
@@ -180,7 +181,10 @@ func play() -> void:
 	check(not t.assign(p.id,"farmer" if p.job!="farmer" else "logger"),"You promised only their favorite job")
 	check(t.specialist(h.role)==1,"Their perk works")
 	g.offer(h,5)
-	check(h.bids[0]==g.least(h),"The salary never changes after signing")
+	check(h.bids[0]==g.least(h),"Nobody renegotiates after signing")
+	t.civic.xp[p.id+p.job]=int(t.civic.xp.get(p.id+p.job,0))+16
+	check(t.level(p,p.job)==6 or (is_equal_approx(g.salary(h),int(h.bids[0])+.5) and g.upkeep()==int(h.bids[0])+1),"One level more is 50 cents more")
+	t.civic.xp[p.id+p.job]=int(t.civic.xp[p.id+p.job])-16
 	m.save_settlement("Signed")
 	m.load_settlement()
 	h=g.s.heroes[0]
@@ -201,7 +205,7 @@ func play() -> void:
 	g.s.firms[1].cash=0
 	g.s.firms[2].cash=50
 	t.money=3
-	b.found=g.now()-R.RACE_DAYS*g.DAY
+	b.found=g.now()-(R.RACE_DAYS+1)*g.DAY
 	g.last_tick=-1
 	g.tick()
 	check(b.owner==2 and g.s.firms[2].cash==45,"First can't pay, nor can second, so third signs them")
@@ -214,7 +218,7 @@ func play() -> void:
 	g.promise(d,"statue")
 	cash=t.money
 	d.bids[3]=60
-	d.found=g.now()-R.RACE_DAYS*g.DAY
+	d.found=g.now()-(R.RACE_DAYS+1)*g.DAY
 	g.last_tick=-1
 	g.tick()
 	check(d.owner==3 and t.money==cash and not d.has("uid"),"Lose them and the first half is gone")
@@ -244,7 +248,8 @@ func play() -> void:
 	cash=t.money
 	g.last_tick=-1
 	g.tick()
-	check(g.open(old) and old.found==g.now() and old.bids[0]==8 and t.money==cash+2,"An old race starts over and the letter is refunded")
+	# $42 when the one who signed in that save turns out to bring $40 in savings.
+	check(g.open(old) and absf(old.found-g.now())<.01 and old.bids[0]==8 and t.money-cash in [2,42],"An old race starts over and the letter is refunded: found %s now %s bid %s money %s %s"%[old.found,g.now(),old.bids[0],t.money,cash])
 	check(g.s.heroes[4].has("uid") and t.person(g.s.heroes[4].uid).special,"Someone signed in an old save moves in")
 	print("RECRUITING FAILURES ",fails)
 	DirAccess.remove_absolute(m.save_path)

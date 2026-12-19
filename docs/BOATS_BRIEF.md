@@ -1,10 +1,14 @@
 # Boats brief for Astra: four types, up to six boats
 
-Asked for by Justin on 18 December 2026. **Not built.** Today there are up to four boats, all the same
-steamship. This brief covers what comes next.
+## Playtest implementation
 
-Lines marked *Draft* are Claude's suggestions. Justin hasn't agreed to those numbers, so check them with
-him before building on them.
+The first two classes are playable. The other two have icons and route previews. See [Orders and shipping](INTERACTION_GUIDE.md#orders-and-shipping) for the current rules. New companies start with a schooner. Saved steamships convert to coasters and retain signed orders, including longer routes. Captain Hale has a separate launch.
+
+Run python3 tools/boats.py from the game folder to regenerate the models. The original design discussion below records earlier proposals.
+
+## Future idea — boat colors
+
+Let players customize their boats’ color schemes. Consider hull, trim, sail and pennant colors, with matching icons in Shipping and on the sea chart. Deferred until after this playtest.
 
 ## What Justin wants
 
@@ -59,7 +63,7 @@ Questions for Justin:
 2. Can you sell or trade in an old boat to make room? (*Draft:* yes, for half its price.)
 3. Does each boat still add two contract slots? Six boats would make 12.
 4. What do the steamships in existing saves become? (*Draft:* coasters, so nobody loses anything.)
-5. Do ports still unlock by shipper level as well as by boat?
+5. Do ports still unlock by shipper level as well as by boat? (*Yes: salesperson level, since salespeople replaced shippers.*)
 
 ## Where the code is today
 

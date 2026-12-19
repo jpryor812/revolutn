@@ -106,7 +106,7 @@ static func row_of(d: Dictionary) -> int:
 	return 0
 
 const Services={
-	"stand":["NOT a Banana Stand",4,1,1,"Lv 2 • $0.50 per banana. Bake aging fruit.",0,10],
+	"stand":["NOT a Banana Stand",4,1,1,"Lv 2 • $0.50 per banana. Needs a vendor. 10–15 customers a day, 5 more per sales level.",0,10],
 	"rum":["Platanera Rum",5,2,1,"Lv 4 • Drinks at $2. Risk of fines.",0,20],
 	"canoe":["Leaf canoes",8,3,2,"Lv 6 • Sell banana leaf boats at $6.",0,35],
 	"arms":["Banana Repeaters",8,6,3,"Lv 8 • $12 per sale. Angers the General.",0,50],

@@ -11,7 +11,7 @@ const ROLES={
 	"Recruiter":["+1 radio reach with a staffed station","Lola Díaz","Ariel León","Mari Sol"],
 	"Mercenary":["Guard mentor • capital guards gain one effective level","Esteban Bigote","Inés Bravo","Rafa Cruz"],
 	"Botanist":["+12 lab research points every morning","Flora Pardo","Alba Flores","Tito Palma"],
-	"Shipper":["+1 crate per capital shipper trip • every voyage a day shorter","Marina Vela","Pepe Porto","Ana Río"],
+	"Negotiator":["An extra day to fill every new contract • buyers pay 10% more","Marina Vela","Pepe Porto","Ana Río"],
 	"Agronomist":["+2 trees per capital farmer","Paco Verde","Rosa Luz","Joel Sol"],
 	"Engineer":["+4 crates per export sailing","Clara Rueda","Carlos Soto","Yara Vega"],
 	"Doctor":["Capital workers recover 25% faster","Elena Mora","Isaac Peña","Pilar Lima"],
@@ -63,6 +63,7 @@ func _village_fights() -> void:
 			v.fight_started=now()
 			print_news("Troops are attacking %s. Defend them!"%v.name,true)
 			continue
+		_chase_strays(k)
 		var left:=defending(k)
 		if left.is_empty():
 			_fights.erase(k)
@@ -77,11 +78,46 @@ func _village_fights() -> void:
 			v.erase("defenders")
 			v.defense_at=now()+1440.
 			print_news("The troops drove you off from %s. They'll be back tomorrow at the same time."%v.name,true)
+const LOST:=12              # game minutes without getting anywhere, out of your sight: he's gone home
+const LOST_NEAR:=40         # the same, wedged somewhere close by
+const LAST:=3               # this many left get a label over their heads
+
+## The last few wear a label and show on the map. One who wanders off, falls off the world or gets
+## stuck behind something gives up, so a fight always ends.
+func _chase_strays(k:int) -> void:
+	var left:=defending(k)
+	var home:Vector2=place(3+k)
+	for a in left:
+		var at:=Vector2(a.global_position.x,a.global_position.z)
+		if left.size()<=LAST and not a.has_meta("last"):
+			a.set_meta("last",true)
+			co.scene.words(a,"▼",2.5,120.).modulate=Color("ff5a3c")
+		var hurt:float=a.health.health
+		if not a.has_meta("lost") or at.distance_to(a.get_meta("lost")[0])>2.5 or hurt<a.get_meta("lost")[2]: a.set_meta("lost",[at,now(),hurt])
+		var idle:int=now()-int(a.get_meta("lost")[1])
+		var gap:float=a.global_position.distance_to(co.main.survivor.global_position)
+		var fallen_off:bool=a.global_position.y<co.main.world.terrain.ground_height(at.x,at.y)-4.
+		if fallen_off or at.distance_to(home)>130. or (idle>=LOST and gap>25.) or idle>=LOST_NEAR:
+			co.main.director.despawn(a)
+			co.note("A soldier gave up and ran for home.")
+
+## "Defend Las Brisas • 2 soldiers left" and where the nearest one is, or [] when there's no fight.
+func fight_status() -> Array:
+	if not active: return []
+	for k in _fights:
+		var left:=defending(k)
+		if left.is_empty() or not co.near(place(3+k),150.): continue
+		var me:Vector3=co.main.survivor.global_position
+		left.sort_custom(func(a,b):return a.global_position.distance_to(me)<b.global_position.distance_to(me))
+		return ["Defend %s   •   %d soldier%s left%s"%[s.villages[k].name,left.size(),"" if left.size()==1 else "s","   •   Nearest %d m"%ceili(left[0].global_position.distance_to(me)) if left.size()<=LAST else ""],
+			left[0].global_position if left.size()<=LAST else co.scene.point(place(3+k))]
+	return []
+
 ## A soldier down in a village fight leaves a bag to loot, like the ones at home.
 func fallen(who:Node,v:Dictionary,n:int) -> void:
 	v.defenders=maxi(0,int(v.get("defenders",n))-1)
 	s.kos+=1
-	co.main.campaign.drop(Vector2(who.global_position.x,who.global_position.z)-VL.RL.CENTER)
+	co.main.campaign.drop_from(who)
 
 const FRUIT=["Blue Java","Purple Majesty","Golden Emperor"]
 const VILLAGES=["Santa Esperanza","Las Brisas","San Plátano","Tres Palmas"]
@@ -171,7 +207,7 @@ func launch() -> void:
 	for role in ROLES:
 		for number in randi_range(1,3):
 			var h:={"role":role,"name":ROLES[role][number+1],"rate":randi_range(4,9),"found":-1,"by":-1,"owner":-1,"bids":[0,0,0,0],"hired":-1}
-			if number==0 and role in ["Mercenary","Botanist","Shipper"]: first.append(h)
+			if number==0 and role in ["Mercenary","Botanist","Negotiator"]: first.append(h)
 			else: pool.append(h)
 	pool.shuffle()
 	s.heroes=first+pool
@@ -206,6 +242,7 @@ func territories(i:int) -> int:
 ## What only their own file says: likes, job levels and bonus, then every pitch and promise so far.
 ## People in older saves get theirs here.
 func profile(h:Dictionary) -> void:
+	if h.role=="Shipper": h.role="Negotiator"   # shippers became salespeople
 	if h.has("likes"):   # JSON decodes numbers as floats
 		h.likes=h.likes.map(func(x):return int(x))
 		for i in 4:
@@ -233,13 +270,12 @@ func amount(k:int) -> int:
 		"villages": return territories(0)-1
 		"guns": return t.guns_owned()
 		"defense":
-			var row:Array=co.main.campaign.community.levels()[3]
-			return roundi(100.*row[1]/maxi(1,row[2]))
+			return int(co.main.campaign.community.levels()[3][1])
 		"varieties": return Lab.state(s).known.size()
 		"grown": return t.crates_grown()
 		"sold": return t.trade.crates_sold()
 		"contracts": return int(s.orders)
-		"boats": return t.trade.boats()
+		"boats": return t.trade.prestige()
 		"people": return t.present().size()
 		"happy":
 			var row:Array=co.main.campaign.community.levels()[4]
@@ -252,8 +288,33 @@ func grade(i:int,k:int) -> int:
 	if Rules.TOPICS[k].id=="villages": return Rules.grade(k,territories(i)-1)
 	return Rules.rival_grade(i,k,float(now()-int(s.start))/DAY)
 
+## Which day of the race it is, from 0. Days turn over at midnight, so the day they're found is the
+## first one however late it is. (Villages count whole days from when they were found.)
 func round_for(h:Dictionary) -> int:
-	return (now()-int(h.found))/DAY
+	if h.has("seen"): return (now()-int(h.found))/DAY
+	return now()/DAY-int(h.found)/DAY
+
+## The race closes at midnight on its last day. The answer comes at 7 the next morning.
+const ANSWER:=420
+func closes(h:Dictionary) -> int:
+	return (int(h.found)/DAY+Rules.RACE_DAYS)*DAY
+
+func answers(h:Dictionary) -> int:
+	return closes(h)+ANSWER
+
+## Closed, but they haven't said who they picked yet.
+func deciding(h:Dictionary) -> bool:
+	return not h.has("seen") and h.found>=0 and h.owner==-1 and not open(h)
+
+## Races you could still do something in today: [[person, pitches left], ...]
+func to_do() -> Array:
+	if not active: return []
+	var out:=[]
+	for h in s.heroes:
+		if not open(h): continue
+		var left:=mini(pitches_left(h),Rules.TOPICS.size()-h.pitches[0].size())
+		if left>0: out.append([h,left])
+	return out
 
 func open(h:Dictionary) -> bool:
 	if h.has("seen"): return h.found>=0 and h.owner==-1   # villages: open until someone wins them
@@ -269,7 +330,7 @@ func discover(h:Dictionary,i:int) -> void:
 		co.main.campaign.community.gain(5+3*n)
 		co.main.hud.toast("Specialist found: %s   •   +%d XP"%[h.name,5+3*n])
 	rival_turn(h)
-	print_news("%s found %s. Every company has %d days to win them over."%[firm(i),h.name,Rules.RACE_DAYS],true)
+	print_news("%s found %s. Today is day 1 of %d to win them over."%[firm(i),h.name,Rules.RACE_DAYS],true)
 	refresh()
 
 # ---------------------------------------------------------------- winning a specialist over
@@ -311,7 +372,7 @@ func wants(h:Dictionary) -> String:
 	return Rules.WANTS[h.role]
 
 ## Salary per day. Below the least they'd take means you're out of the race. It can move until they
-## sign; after that it never changes.
+## sign; after that it's a floor: it only goes up, 50 cents for every level they gain (`salary`).
 func offer(h:Dictionary,delta:int) -> void:
 	if not open(h): return
 	var to:=int(h.bids[0])+delta
@@ -400,6 +461,22 @@ func settle_hero(h:Dictionary) -> void:
 			h.deals[best].erase(d)
 			if best==0: print_news("You couldn't pay the other half of a promise to %s: %s. Its points are gone."%[h.name,String(Rules.promise(d.id).name).to_lower()],true)
 
+## What a specialist of yours earns a day: what you signed for, plus 50 cents for every job level
+## gained since, whatever job they're in.
+const RAISE:=.5
+func salary(h:Dictionary) -> float:
+	return int(h.bids[0])+RAISE*levels_gained(h)
+
+func levels_gained(h:Dictionary) -> int:
+	var p:Dictionary=t.person(h.get("uid",""))
+	if p.is_empty() or not h.has("base"): return 0
+	return maxi(0,level_sum(p)-int(h.base))
+
+func level_sum(p:Dictionary) -> int:
+	var n:=0
+	for job in Rules.JOBS: n+=t.level(p,job)
+	return n
+
 func hire(h:Dictionary,i:int) -> void:
 	h.owner=i
 	h.hired=co.clock.day
@@ -419,7 +496,8 @@ func move_in(h:Dictionary) -> void:
 	p.about="%s. %s."%[h.role,Rules.BONUS[h.bonus]]
 	for each in h.levels: t.civic.xp[p.id+each]=16*maxi(0,int(h.levels[each])-(2 if each==job else 1))
 	h.uid=p.id
-	if not t.hire(p.id,job): t.hire(p.id)   # no radio tower yet: they wait for one
+	h.base=level_sum(p)
+	if not t.hire(p.id,job): t.hire(p.id)   # no radio tower yet: put them on something else meanwhile
 	match String(h.bonus):
 		"repeater","revolver":
 			var gun:="hunting_rifle" if h.bonus=="repeater" else "38_revolver"
@@ -504,13 +582,14 @@ func settle_village(v:Dictionary) -> void:
 	print_news(v.name+(" stays independent." if best<0 else " sides with "+firm(best)+"."),true)
 	refresh()
 
+## Rounded up to the dollar, like the village wages.
 func upkeep(i:=0,due_only:=false) -> int:
 	if not active: return 0
-	var n:=0
+	var n:=0.
 	for h in s.heroes:
-		if h.owner==i and (not due_only or h.hired<co.clock.day) and (h.has("seen") or not gone(h)):
-			n+=int(h.bids[i])*(3 if h.has("seen") else 1)+(PROTECT_COST if h.has("seen") and protects(h,i) else 0)
-	return n
+		if h.owner==i and (not due_only or h.hired<co.clock.day) and not gone(h):
+			n+=salary(h) if i==0 else float(h.bids[i])
+	return ceili(n-.001)
 
 func due() -> int:
 	if not active: return 0
@@ -535,9 +614,10 @@ func settle_back() -> void:
 func release(h:Dictionary) -> void:
 	if h.owner!=0: return
 	if s.paid!=co.clock.day and h.hired<co.clock.day:
-		var paid:=mini(t.money,h.bids[0])
+		var last:=ceili(salary(h)-.001)
+		var paid:=mini(t.money,last)
 		if paid>0: t.book(-paid,"wages","Final specialist wage")
-		s.back+=h.bids[0]-paid
+		s.back+=last-paid
 	h.owner=-2
 	var p:Dictionary=t.person(h.get("uid",""))
 	if not p.is_empty():
@@ -684,7 +764,7 @@ func morning(day:int) -> void:
 
 ## The rivals follow your rules: three pitches a day, best subjects first, half of every promise
 ## now and half when they sign. Each has a kind of specialist it wants most.
-const WANTED=[[],["Shipper","Accountant","Chef"],["Mercenary","Architect","Engineer"],["Botanist","Scientist","Doctor"]]
+const WANTED=[[],["Negotiator","Accountant","Chef"],["Mercenary","Architect","Engineer"],["Botanist","Scientist","Doctor"]]
 func rival_turn(h:Dictionary) -> void:
 	var turn:=round_for(h)
 	h.updated=turn
@@ -719,6 +799,7 @@ func tick() -> void:
 		if not visited(k) and co.near(place(k),14.): s.visited=s.get("visited",[])+[k]
 	for h in s.heroes:
 		if h.owner==0 and not h.has("uid"): move_in(h)   # signed under the old rules
+		if h.owner==0 and not h.has("base") and not t.person(h.uid).is_empty(): h.base=level_sum(t.person(h.uid))
 		if h.get("restart",false):
 			h.erase("restart")
 			h.found=now()
@@ -727,8 +808,9 @@ func tick() -> void:
 			h.bids=[int(h.bids[0]),0,0,0]
 			rival_turn(h)
 		if h.found<0 or h.owner!=-1: continue
-		if not open(h): settle_hero(h)
-		elif (now()-int(h.found))%DAY>=120 and h.get("updated",-1)!=round_for(h): rival_turn(h)
+		if not open(h):
+			if now()>=answers(h): settle_hero(h)
+		elif now()%DAY>=120 and h.get("updated",-1)!=round_for(h): rival_turn(h)
 	_village_fights()
 	field_tasks()
 	for k in s.villages.size():
@@ -989,7 +1071,7 @@ func needs(v,q):
 		var left:int=int(job.count)-int(q.get("placed",0))
 		return "E or B at the yellow marker by the flag   •   %s%s"%[cost_text(job.cost),"  each, %d to go"%left if int(job.count)>1 else ""]
 	if q.key in ["fiesta","jaguar","mule","medicine"] and not q.get("found",false):
-		return {"fiesta":"Shoot the striped target 3 times in 15 seconds.","jaguar":"Shoot the spotted cat east of the flag.","mule":"E at the mule west of the flag.","medicine":"E at the medical case beyond the patrol."}[q.key]
+		return {"fiesta":"Shoot the striped target 3 times in 15 seconds.","jaguar":"Shoot the spotted cat east of the flag.","mule":"The mule is loose in the yellow circle on your map (M). Press E beside it.","medicine":"The medicine is in the yellow circle on your map (M), under guard. Press E at the case."}[q.key]
 	if not co.near(place(3+s.villages.find(v)),8.): return "Return to the village flag."
 	if q.key in ["blight","wedding"] and t.count("store")<(3 if q.key=="blight" else 2): return "Hold the harvest in storage first."
 	return ""
@@ -1221,13 +1303,66 @@ func resolve(v):
 	print_news(v.name+" is back on its feet. Their contract slot is open again.",true)
 	refresh()
 
+const HIDDEN:=["mule","medicine"]   # out in the jungle, inside a yellow circle
+
+## Where the mule or the medicine is: 70 to 110 m from the flag, dry and level, clear of camps and
+## of your town, with an open walk from the village. Chosen once, then saved.
+func quest_spot(k:int,q:Dictionary) -> Vector2:
+	if q.has("at"): return Vector2(q.at[0],q.at[1])
+	var home:=place(k+3)
+	var land=co.main.world.terrain
+	var camps:Array=co.main.expedition.camps
+	var turn:=randf()*TAU
+	var best:=home+Vector2(-29,0)
+	for strict in [true,false]:
+		for r in [85.,70.,100.,110.,55.,40.]:
+			for a in 24:
+				var p:Vector2=home+Vector2.from_angle(turn+a*TAU/24.)*r
+				if not land.REGION.grow(-40.).has_point(p) or p.distance_to(VL.RL.CENTER)<130.: continue
+				if camps.any(func(b):return not b.clear and Vector2(b.x,b.z).distance_to(p)<45.): continue
+				if not _walkable(home,p,strict): continue
+				q.at=[p.x,p.y]
+				return p
+	q.at=[best.x,best.y]
+	return best
+
+## A straight walk with no deep water and no cliff on the way.
+func _walkable(from:Vector2,to:Vector2,strict:bool) -> bool:
+	var land=co.main.world.terrain
+	var steps:=int(from.distance_to(to)/2.5)
+	var h:float=land.ground_height(to.x,to.y)
+	for d in [Vector2(3,0),Vector2(-3,0),Vector2(0,3),Vector2(0,-3)]:
+		if absf(land.ground_height(to.x+d.x,to.y+d.y)-h)>1.6 or land.water_depth(to.x+d.x,to.y+d.y)>.05: return false
+	var last:float=land.ground_height(from.x,from.y)
+	for i in range(1,steps+1):
+		var p:=from.lerp(to,float(i)/steps)
+		var y:float=land.ground_height(p.x,p.y)
+		if absf(y-last)>(1.7 if strict else 2.4) or land.water_depth(p.x,p.y)>(.3 if strict else .9): return false
+		last=y
+	return true
+
+## Circles for the maps (expedition.gd adds the camps). Off centre, so you still have to look.
+func quest_rings() -> Array:
+	var out:=[]
+	if not active: return out
+	for k in s.villages.size():
+		var v:Dictionary=s.villages[k]
+		if v.owner!=-1 or not v.seen[0]: continue
+		for q in v.get("tasks",[]):
+			if not q.key in HIDDEN or q.done or q.get("found",false): continue
+			var off:=Vector2.from_angle(float(absi(hash(v.name+q.key))%628)/100.)*18.
+			var what:="Mayor’s mule" if q.key=="mule" else "Medicine"
+			out.append({"at":quest_spot(k,q)+off,"r":40.,"short":what,"for":"%s, %s"%[what,v.name]})
+	return out
+
 func field_tasks():
 	for k in s.villages.size():
 		var v=s.villages[k]
 		for q in v.get("tasks",[]):
 			if q.key not in ["mule","medicine","fiesta","jaguar"] and not BUILDS.has(q.key): continue
 			var key=str(k)+q.key
-			if v.owner!=-1 or q.done or q.get("found",false) or not co.near(place(k+3),100.):
+			var hidden:bool=q.key in HIDDEN
+			if v.owner!=-1 or q.done or q.get("found",false) or not v.seen[0] or not co.near(quest_spot(k,q) if hidden else place(k+3),100.):
 				if props.has(key):
 					props[key].queue_free()
 					props.erase(key)
@@ -1239,7 +1374,7 @@ func field_tasks():
 			var n=StaticBody3D.new()
 			add_child(n)
 			props[key]=n
-			var spot=job_site(k,q) if BUILDS.has(q.key) else place(k+3)+{"mule":Vector2(-29,0),"medicine":Vector2(23,17),"fiesta":Vector2(1,10),"jaguar":Vector2(26,0)}[q.key]
+			var spot=job_site(k,q) if BUILDS.has(q.key) else (quest_spot(k,q) if hidden else place(k+3)+{"fiesta":Vector2(1,10),"jaguar":Vector2(26,0)}[q.key])
 			n.global_position=co.scene.point(spot)
 			co.scene.words(n,REQUESTS[q.key]+("   •   E" if BUILDS.has(q.key) else ""),2.7,42.)
 			if BUILDS.has(q.key): job_marker(n,q.key)
@@ -1249,6 +1384,7 @@ func field_tasks():
 					Art._box(n,Vector3(1,.8,.8),"faf8de",Vector3.UP*.4)
 					for size in [Vector3(.5,.13,.85),Vector3(.14,.55,.85)]: Art._box(n,size,"c92720",Vector3.UP*.4)
 					patrols[key]=co.main.director.spawn_squad("assault",3,n.position,n.position,7.)
+					for a in patrols[key]: a.died.connect(co.main.campaign.drop_from)
 				"fiesta","jaguar":
 					var col=CollisionShape3D.new()
 					col.shape=BoxShape3D.new()

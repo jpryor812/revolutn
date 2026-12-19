@@ -25,8 +25,8 @@ var tips := {
 	"Crew": "Who works where. Hover a job to see what they'd do.",
 	"Field": "The banana field: plant, reserve crates, see what ripens.",
 	"Warehouse": "Crates in store, and how long before the oldest turns brown.",
-	"Cart": "The horse cart to the pier. Four times what a shipper carries.",
-	"Cables": "Telegrams from buyers abroad. Sign contracts, pick tonight's port, buy improvements.",
+	"Cart": "The horse cart to the pier. Four times what one person carries.",
+	"Cables": "Telegrams from buyers abroad. Sign contracts, pick the next port, buy improvements.",
 	"Journal": "Shipping, settlement services, recruiting and skills.",
 	"Build": "Towers, walls, beds. The General's rocket men aim at whatever you build.",
 	"½×": "Half speed (0)", "Pause": "Stop the clock.", "1×": "Normal speed.", "2×": "Twice as fast.", "4×": "Four times. A raid drops you back to 1×."}
@@ -105,6 +105,12 @@ func setup(controller: CanvasLayer) -> void:
 	button(tools,"›",choose.bind(1))
 	button(tools,"Done",office.set_build.bind(false))
 	tools.hide()
+	pitches = Hud.reminder()
+	add_child(pitches)
+	pitches.hide()
+
+const Hud = preload("res://scripts/ui/game_hud.gd")
+var pitches: Button   # "you can still pitch today", as on foot
 
 func _tooltip_theme() -> Theme:
 	var t := Theme.new()
@@ -241,9 +247,14 @@ func refresh() -> void:
 		text = "Soldiers here in %d game min   /   " % ceili(office.main.day.first_due+office.main.day.FIRST_WALK-office.main.day.clock.minute) + text
 	status.text = ("PAUSED     /     " if office.speed == 0 else "") + text
 	var room:float=size.x-office.panel.size.x if office.panel.visible else size.x
-	status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	status.size=Vector2(minf(room-32,status.get_theme_font("font").get_string_size(status.text,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+40),0)
+	var wide:float=status.get_theme_font("font").get_string_size(status.text,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+40
+	# Only wrap what doesn't fit: a label that wraps while it has no width yet grows as tall as the screen.
+	status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART if wide>room-32 else TextServer.AUTOWRAP_OFF
+	status.size=Vector2(minf(room-32,wide),0)
 	status.position=Vector2(size.x-room+(room-status.size.x)*.5,76)
+	Hud.dress_reminder(pitches, co.competition.to_do(), office.main._open_heroes)
+	pitches.position=Vector2(size.x-room+16,size.y-118)
+	if office.building: pitches.hide()
 	# Centred over the part of the map you can see.
 	var left: float = office.panel.size.x if office.panel.visible else 0.
 	tools.position.x = minf(left+(size.x-left-tools.size.x)*.5, size.x-tools.size.x-8.)
@@ -360,7 +371,7 @@ func books() -> Dictionary:
 	var owed_in := 0
 	var at_sea := 0
 	for c in t.open_contracts():
-		owed_in += (int(c.crates) - t.still_needed(c)) * int(c.price)
+		owed_in += t.with_bonus(c, int(c.crates) - t.still_needed(c))
 	for v in t.voyages:
 		at_sea += int(v.good)
 	var items := []
@@ -378,4 +389,4 @@ func books() -> Dictionary:
 	items.append({"text":"Open the Cable Office","note":"Contracts, the pier, the sea chart, improvements.","do":func():
 		office.main.story.card.close()
 		office.main.cables.open.call_deferred("board")})
-	return {"title":"Company books","corner":"$%d" % town.money,"who":"DAY %d   /   WAGES AT 11:59 PM   /   SHIP SAILS AT 6 PM" % town.day,"items":items,"close":"Done","paper":"ledger"}
+	return {"title":"Company books","corner":"$%d" % town.money,"who":"DAY %d   /   WAGES AT 11:59 PM   /   SHIP SAILS AT NOON" % town.day,"items":items,"close":"Done","paper":"ledger"}

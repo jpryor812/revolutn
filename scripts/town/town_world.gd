@@ -461,28 +461,34 @@ func _build_dock() -> void:
 	else:
 		ship = get_tree().get_first_node_in_group("steamship")
 
-## Boats you've bought lie at anchor out beyond the first, each a little further along.
-const ANCHORAGE := [Vector2(-7, 17), Vector2(9, 32), Vector2(-12, 47)]
+const ANCHORAGE := [Vector2(-10,15),Vector2(18,21),Vector2(-15,32),Vector2(14,39),Vector2(-9,51)]
 var _fleet: Array = []
+var _hulls: Dictionary = {}
+var _moored: Array = []
 func _moor() -> void:
-	if ship == null or not is_instance_valid(ship): return
-	var want: int = town.trade.boats() - 1
-	while _fleet.size() > want: _fleet.pop_back().queue_free()
-	while _fleet.size() < want:
-		var i := _fleet.size()
-		var other: Node3D
-		if ship is MeshInstance3D:   # the same hull, sharing its mesh and paint
-			other = MeshInstance3D.new()
-			other.mesh = ship.mesh
-			other.material_override = ship.material_override
-			for k in ship.get_surface_override_material_count(): other.set_surface_override_material(k, ship.get_surface_override_material(k))
-		else: other = Art.ship()
-		other.name = "Boat%d" % (i + 2)
-		add_child(other)
-		other.global_transform = ship.global_transform
-		other.global_position += Vector3(ANCHORAGE[i].x, 0, ANCHORAGE[i].y)
-		other.rotate_y([0.08, -0.06, 0.05][i])
-		_fleet.append(other)
+	if not is_instance_valid(ship) or not ship is MeshInstance3D: return
+	var kinds=town.trade.fleet()
+	if kinds==_moored: return
+	_moored=kinds.duplicate()
+	while _fleet.size()>kinds.size()-1: _fleet.pop_back().queue_free()
+	for i in kinds.size():
+		var kind=kinds[i]
+		if not _hulls.has(kind):
+			_hulls[kind]=preload("res://scripts/world/village.gd").mesh_of("boat_"+kind)
+		if i==0:
+			ship.mesh=_hulls[kind]
+			var shape=ship.get_node_or_null("Solid/CollisionShape3D")
+			if shape: shape.shape.size=Vector3(5.4,2.6,20.) if kind=="coaster" else Vector3(4.9,2.6,17.)
+			continue
+		if _fleet.size()<i:
+			var other=MeshInstance3D.new()
+			add_child(other)
+			other.global_transform=ship.global_transform
+			var offset=ANCHORAGE[i-1]
+			other.global_position+=Vector3(offset.x,0,offset.y)
+			other.rotate_y(.07 if i%2 else -.09)
+			_fleet.append(other)
+		_fleet[i-1].mesh=_hulls[kind]
 
 ## Where you step off (world).
 func pier_end() -> Vector3:

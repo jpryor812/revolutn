@@ -1,10 +1,11 @@
 {
   "_readme": "Contracts, freshness, sailings and upgrades. Rules in scripts/town/trade.gd. Hours are game hours (1 game hour = 1 real minute).",
   "shelf_hours": 96,
-  "sail_hour": 18,
-  "hold": 20,
-  "boat_prices": [150, 300, 500],
-  "_boats_note": "What the second, third and fourth cargo boats cost. Each one carries an order a night and adds two contract slots.",
+  "sail_hour": 12,
+  "fleet": {
+    "schooner": {"price":75, "hold":18, "time":1.0, "prestige":1},
+    "coaster": {"price":150, "hold":25, "time":0.8, "prestige":2}
+  },
   "slots": 2,
   "spot": {
     "price": 2,
@@ -12,13 +13,12 @@
     "_note": "Captain Hale buys a few crates outright for the ship's galley. No contract needed, barely worth it."
   },
   "salvage": 0.25,
-  "offers_per_day": 1,
   "offer_days": 2,
   "ports": [
     {
       "id": "havana",
       "city": "Havana",
-      "hours": 18,
+      "hours": 24,
       "buyers": [
         "Casa Montalvo & Hijos",
         "The Malecón Fruit Bar"
@@ -56,7 +56,7 @@
     {
       "id": "new_orleans",
       "city": "New Orleans",
-      "hours": 30,
+      "hours": 48,
       "buyers": [
         "Gulf & Caribbean Fruit Co.",
         "Vaccaro's Wharf Exchange"
@@ -75,7 +75,7 @@
     {
       "id": "houston",
       "city": "Houston",
-      "hours": 36,
+      "hours": 48,
       "buyers": [
         "Bayou City Grocers",
         "Galveston Wharf Co."
@@ -94,7 +94,7 @@
     {
       "id": "new_york",
       "city": "New York",
-      "hours": 84,
+      "hours": 96,
       "buyers": [
         "Atlantic Banana Trust",
         "Delmonico's Kitchens"
@@ -132,7 +132,7 @@
     {
       "id": "liverpool",
       "city": "Liverpool",
-      "hours": 200,
+      "hours": 192,
       "buyers": [
         "Elder, Dempster & Co.",
         "The Royal Fruit Auction"
@@ -150,7 +150,7 @@
     }
   ],
   "starter": {
-    "port": "new_orleans",
+    "port": "havana",
     "buyer": "Gulf & Caribbean Fruit Co.",
     "crates": 6,
     "price": 6,
@@ -191,7 +191,7 @@
       "cost": 120,
       "voyage": 0.7,
       "rep": 3,
-      "text": "Captain Hale charters something faster than prayer. Voyages take 30% less time."
+      "text": "Captain Hale charters something faster than prayer. Long voyages take 30% less time, in whole days. Havana and Miami still take one."
     },
     {
       "id": "hold",
@@ -212,6 +212,5 @@
       "text": "A copper wire to the cable station. One extra offer every morning."
     }
   ],
-  "board": 4,
-  "_offers_note": "One new offer each morning while the board holds fewer than `board`; each lasts `offer_days`. A port appears once your best shipper reaches its `level`."
+  "_offers_note": "Day N brings N regular offers plus Telegraph. Offers expire after two days."
 }

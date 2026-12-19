@@ -31,7 +31,7 @@ func run():
 	g.launch()
 	g.find_village(g.s.villages[0],0)
 	g.field_tasks()
-	t.civic.second_boat=true
+	t.civic.fleet=["schooner","coaster"]
 	var when=m.day.countdown()
 	var old=m.expedition.at(m.expedition.camps[0])
 	m.save_settlement()

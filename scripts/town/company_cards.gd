@@ -110,7 +110,7 @@ func stores(view_north:=false) -> Dictionary:
 	for id in co.PACK:
 		items.append({"row":id.capitalize()+"   •   %d in stock   /   %d packed"%[wh.count(id),s.pack[id]],"buttons":[button("Pack",co.pack_item.bind(id,false),not here or not s.invited or wh.count(id)==0 or s.pack[id]>=co.PACK[id]),button("Unload",co.pack_item.bind(id,true),not here or s.pack[id]==0)]})
 	var off: bool=local or not here or not s.invited or s.quests.has("food")
-	items.append({"row":"Relief crates   •   %d / 3"%s.food,"note":"%d stored at the capital. Reserve three before shippers load."%co.home.count("store"),"buttons":[button("Pack",co.food.bind(true),off),button("Return",co.food.bind(false),off)]})
+	items.append({"row":"Relief crates   •   %d / 3"%s.food,"note":"%d stored at the capital. Reserve three before farmers carry them to the dock."%co.home.count("store"),"buttons":[button("Pack",co.food.bind(true),off),button("Return",co.food.bind(false),off)]})
 	items.append({"row":"Capital reserve   •   %d"%co.home.reserve,"buttons":[button("Keep 3",co.home.set_reserve.bind(3)),button("Ship all",co.home.set_reserve.bind(0))]})
 	return sheet("Saddlebags   /   "+("San Plátano" if local else "Capital"),items)
 func promote(i: int) -> void:
@@ -141,7 +141,7 @@ func jobs(i: int) -> Dictionary:
 func crew() -> Dictionary:
 	if co.front.occupied: return co.front.board()
 	var items := [{"say":"%d of %d jobs guaranteed. Hover over a role to compare output. Click to assign, or click a name to appoint a manager."%[co.north.hired().size(),s.offer.jobs]}]
-	items.append({"say":"$%d per worker per day under the agreement. $%d due from shared cash. Farmers harvest red fruit. A local shipper moves surplus across the repaired bridge. Capital shippers finish delivery for $3 extra per crate."%[s.offer.wage,co.payroll_due()]})
+	items.append({"say":"$%d per worker per day under the agreement. $%d due from shared cash. Farmers harvest red fruit. A local cart driver moves surplus across the repaired bridge. Capital shippers finish delivery for $3 extra per crate."%[s.offer.wage,co.payroll_due()]})
 	items.append({"text":"Compare export orders and capital wages","do":co.main.story.crew_book.open.bind(co.main.story,"Sales & profit")})
 	for i in co.north.people.size():
 		if not co.north.people[i].has("away"): items.append(jobs(i))
@@ -160,7 +160,7 @@ func route() -> Dictionary:
 	if not c.is_empty(): status=("To capital" if c.out else "Returning")+"   •   %d min"%ceili(c.left)
 	return sheet("Mountain freight",[
 		{"line":status,"value":"Depot   •   %d red crates, %d wood"%[s.fruit,co.stock.count("wood")]},
-		{"say":"Farmers harvest every 4h. E at an open plot plants the charter’s free cutting or one reserved crate. New trees mature in 24h. Capital shippers sell red fruit at the dock for $3 extra."},
+		{"say":"Farmers harvest every 4h. E at an open plot plants the charter’s free cutting or one reserved crate. New trees mature in 24h. The capital sells red fruit at the dock for $3 extra."},
 		switch(s,"route","Automatic dispatch","Up to 12 crates or 120 wood per trip. Current journeys always finish."),
 		stepper(s,"keep","Keep this much wood",0,100,5),stepper(s,"hold","Keep this many red crates",0,12),
 		switch(s,"supplies","Return with cloth and metal","Top up to 4 cloth and 6 metal, leaving at least 2 cloth and 4 metal in the capital."),

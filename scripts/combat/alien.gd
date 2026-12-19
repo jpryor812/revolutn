@@ -860,6 +860,7 @@ func _run_home() -> void:
 		encounter.report.knocked_out-=1
 		leaving=false
 		return
+	if has_meta("rally"): get_tree().call_group("raid", "bag_for", self)
 	leaving = true
 	rig.set_gun("")
 	_look = Vector3.FORWARD

@@ -161,7 +161,8 @@ func _process(dt):
 				if is_instance_valid(a): m.director.despawn(a)
 			troops.erase(i)
 
-func down(_a,i):
+func down(who,i):
+	m.campaign.drop_from(who)
 	var b=camps[i]
 	if b.clear: return
 	m.campaign.community.gain(1.)
@@ -210,7 +211,7 @@ func rings() -> Array:
 		if i<0 or i>=camps.size() or camps[i].clear: continue
 		var turn:=float(absi(hash("ring%d"%i))%628)/100.
 		out.append({"at":at(camps[i])+Vector2.from_angle(turn)*36.,"r":SEARCH_RADIUS,"for":wanted[i]})
-	return out
+	return out+league.quest_rings()
 
 func target(kind):
 	var choices=[]

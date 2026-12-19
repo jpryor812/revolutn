@@ -22,7 +22,7 @@ func _draw() -> void:
 	var dark:=Color(skin).darkened(.19).to_html(false)
 	var hair:String=["392432","462a24","703b25","2b272b"][seed_id%4]
 	var shirt:String=["185958","9d4031","2b5573","705074"][(seed_id/5)%4]
-	var hat:bool=person.role in ["Mercenary","Shipper","Agronomist","Engineer"]
+	var hat:bool=person.role in ["Mercenary","Negotiator","Agronomist","Engineer"]
 	draw_rect(Rect2(0,0,144,144),Color("eed08b"))
 	oval(75,66,53,53,"fff0bc")
 	for side in [-1,1]:

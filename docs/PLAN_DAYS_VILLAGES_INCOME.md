@@ -252,6 +252,30 @@ visiting it, and each business stays locked until its level.
 
 ---
 
+## Play-test changes, December 18 (built)
+
+These replace the older rules on the same subjects above.
+
+- **Salespeople replace shippers.** Job id is still `shipper`. `town.sales_bonus()` raises new contracts by
+  8% at level 1 and 4% a level, 50% at most. Level 3 adds a day to deadlines. The specialist role is "Negotiator".
+- **Everything sails at noon** and lands at noon (`trade.json` `sail_hour`, whole-day `voyage_minutes`).
+- **Signing is blocked** when the boats can't carry an order in time (`trade.sign_problem`, `hold_room`).
+- **Days 1–5** bring only Havana and Miami. Every morning has an order a schooner can carry in time.
+- **Trees** take 6 hours, 10 minutes less per farmer level, never under 2 (`town.grow_minutes`).
+- **Recruiting days** turn over at midnight. The day you find someone is day 1 of 4. They answer at 7 am.
+- **Salary is a floor:** $0.50 more for every level gained after signing. Village defense grades: D 5, C 10, B 20, A 30.
+- **Guards** can be posted on the front path, the dock, a tower or a turret from their talk card (`campaign.posts`).
+- **Every beaten soldier** leaves one bag. One in three has a watch or a necklace.
+- **Captives** are gone once the soldiers carrying them reach the stone bridge (`raid.gd` `ON_BRIDGE`).
+- **Banana stand** (December 19): nothing sells without a vendor. The vendor uses the salesperson skill:
+  10–15 customers a day at level 1, five more per level, two bananas each at $0.50 (`shops.gd` `crowd`).
+- **Contracts** (December 19): schooner 18 crates, coaster 25. At least two offers a morning fit what your
+  boats have free (`trade.gd` `_fit`), one of them for the next free sailing. `tests/test_balance.gd` plays
+  ten days with no looting: days 1–5 bring in about $120 against $62 of wages (it was $53).
+- Test: `tests/test_playtest.gd`.
+
+---
+
 ## Not doing
 
 - Building up or defending partner villages day to day.

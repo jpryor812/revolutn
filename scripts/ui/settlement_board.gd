@@ -23,6 +23,16 @@ const BASE := {"Food": ["Village gardens", 4, "Plants"], "Water": ["Village well
 const FACES_SHOWN := 5
 const TILE := 82
 
+## "+6 water": what one of these adds. For anything else, the start of its description.
+static func gain(def: Dictionary) -> String:
+	var id := String(def.get("base_id", def.get("id", "")))
+	for key in SOURCES:
+		for row in SOURCES[key]:
+			if row[0] != id: continue
+			var n: int = int(row[1]) if key != "Defense" else int(def.get("defense", 0))
+			if n > 0: return "+%d %s" % [n, String(key).to_lower()]
+	return String(def.get("benefit", "")).get_slice(". ", 0)
+
 var g: Node            # the campaign
 var act: Callable
 var _face_page := 0

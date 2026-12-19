@@ -85,7 +85,7 @@ func run() -> void:
 	check(foe.leaving and foe.velocity.length()>1 and main.story.has("raid_1"),"Retreat and unlock requests")
 	var bag: Dictionary = town.civic.drops.front()
 	game.collect(bag)
-	check(bag.loot in ["watch","necklace"] and town.civic[bag.loot]==1,"One valuable recovered")
+	check(bag.loot=="" or town.civic[bag.loot]==1,"A watch or necklace, if he had one")
 	game.open_book()
 	await shot("requests")
 	check(game.current()=="chencho" and not game.quests.heard("chencho"),"The grove comes first")

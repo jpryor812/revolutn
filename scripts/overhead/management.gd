@@ -54,7 +54,9 @@ func setup(game: Node) -> void:
 	hide()
 	landmarks = {"Field": VL.FIELD.get_center(), "Cart": VL.CART_YARD, "Warehouse": VL.STOREHOUSE,
 		"Workshop": VL.WORKBENCH, "Plaza": VL.ELDER, "Port": VL.DOCK, "Pass": VL.GUARD_POSTS[0]}
-	main.day.bugle.connect(func(_n): alert(main.company.front.warning(main.company.front.day_plan())))
+	main.day.bugle.connect(func(_n):
+		if active and speed>1: set_speed(1)
+	)
 	world.raid.sighted.connect(func(_n): alert(main.company.front.alert()))
 	world.raid.arrived.connect(func(): alert(main.company.front.alert()))
 	world.raid.over.connect(func(_report): alert("Raid over  ·  Check your harvest"))

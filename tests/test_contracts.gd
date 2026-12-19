@@ -9,28 +9,23 @@ func _init():
 	var tr = t.trade
 	check(tr.offers.size() >= 3, "morning board has offers (%d)" % tr.offers.size())
 	var starter = tr.offers.filter(func(o): return o.get("starter", false))[0]
-	check(starter.city == "New Orleans" and starter.crates == 6, "starter contract from New Orleans")
+	check(starter.city == "Havana" and starter.crates == 4, "starter contract from Havana")
 	check(tr.accept(starter.id), "sign it")
 	check(tr.loading == starter.id, "pier loads for it")
-	# Six fresh crates to the dock at 10am
+	# Four fresh crates to the dock at 10am
 	t.minute = 600.0
-	for i in 6:
+	for i in 4:
 		var c = t._new_crate("loose", Vector2.ZERO)
 		t._sell(c)
-	check(t.count("ship") == 6, "six on the pier")
+	check(t.count("ship") == 4, "four on the pier")
 	var m0 = t.money
-	t.minute = 1080.0
+	t.minute = 720.0
 	tr.tick()
-	check(t.count("sea") == 6 and tr.voyages.size() == 1, "sailed at six")
-	# 30 hours later
-	t.next_day(); t.minute = 1440.0 + 0
-	t.minute = 0.0
-	for h in 30:
-		t.minute += 60.0
-		if t.minute >= 1440.0:
-			t.next_day()
-		tr.tick()
-	check(starter.state == "done" and t.money == m0 + 36 - t.wages_due() * 0, "landed and paid $36 (money %d -> %d)" % [m0, t.money])
+	check(t.count("sea") == 4 and tr.voyages.size() == 1, "sailed at noon")
+	t.next_day()
+	t.minute = 720.
+	tr.tick()
+	check(starter.state == "done" and t.money == m0 + 20, "landed and paid $20")
 	# Rot: a crate left 4 days
 	var old = t._new_crate("store", Vector2.ZERO)
 	old.born = tr.now() - 97 * 60.0
@@ -43,7 +38,7 @@ func _init():
 		t._sell(t._new_crate("loose", Vector2.ZERO))
 	check(t.money - before == 8 and t.count("ship") == 2, "galley buys four at $2, two wait on the pier")
 	# Failure pays a quarter
-	var o = tr.offers[0]
+	var o = tr.offers.filter(func(x):return tr.sign_problem(x.id)=="")[0]
 	tr.rep = 9
 	tr.accept(o.id)
 	t.minute += 60

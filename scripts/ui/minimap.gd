@@ -231,6 +231,10 @@ func _draw() -> void:
 				draw_circle(at, 5.2, Color(0, 0, 0, 0.7))
 				draw_circle(at, 3.8, RED)
 				aliens += 1
+			elif is_instance_valid(a) and a.has_meta("last") and a.is_alive():   # the last few of a fight, off the edge
+				var rim := _spot(a.global_position, v, RADIUS - 4.0)
+				draw_circle(rim, 6.4, Color(0, 0, 0, 0.75))
+				draw_circle(rim, 4.8, RED)
 	for ring in _rings():   # off the edge: a yellow dot on the rim shows the way
 		if ring.at.distance_to(Vector2(here.x, here.z)) > REACH + ring.r:
 			var c := _spot(Vector3(ring.at.x, 0, ring.at.y), v, RADIUS - 3.0)

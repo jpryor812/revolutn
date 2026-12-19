@@ -76,6 +76,12 @@ static func _synth(name: String) -> AudioStreamWAV:
 	rng.seed = hash(name)
 	var data: PackedFloat32Array
 	match name:
+		"wire_dot", "wire_dash":
+			var length:=.17 if name=="wire_dash" else .065
+			data=_make(length,rng,func(t,n,_st):
+				var env=smoothstep(0.,.005,t)*smoothstep(0.,.012,length-t)
+				return env*(sin(TAU*740.*t)+.15*sin(TAU*1480.*t)+.32*n*exp(-t*180.))
+			)
 		"shot":
 			# A sharp crack, a low boom and a short tail.
 			data = _make(0.55, rng, func(t, n, st):

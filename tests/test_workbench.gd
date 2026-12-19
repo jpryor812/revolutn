@@ -168,7 +168,7 @@ func run() -> void:
 	print("The harbor")
 	t.money = 3000
 	for i in 5: t.trade.buy_boat()
-	check(t.trade.boats() == 4 and main.town_world._fleet.size() == 3, "three more ships lie at anchor")
+	check(t.trade.boats() == 6 and main.town_world._fleet.size() == 5, "five more ships lie at anchor")
 	if out != "":
 		main.day.clock.minute = 1380.0
 		for i in 40: await physics_frame

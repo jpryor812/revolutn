@@ -20,6 +20,7 @@ const REACH := 1.9
 const LOOTER_SIGHT := 10.0
 const PATIENCE := 32.0             # game minutes of fighting before they all remember the bananas
 const TROOP_OFF := 30.0            # game minutes to be gone after the retreat sounds
+const ON_BRIDGE := -86.0           # village-local y where the bridge starts
 const GONE := 40.0                 # this far past the bridge's foot they're home free
 
 var world: Node3D                  # town_world.gd
@@ -410,7 +411,9 @@ func _command(s: Dictionary) -> void:
 		jammed=world.clock.minute-float(s.still)>6. and who.global_position.distance_to(world.player.global_position)>40.
 		# Already over the bridge and out of sight: no need to watch him walk the last stretch.
 		var over: bool = who.global_position.z<RL.bridge_foot().y and who.global_position.distance_to(world.player.global_position)>60.
-		if who.global_position.z<RL.bridge_foot().y-GONE or jammed or over:
+		# With one of your people over his shoulder he only has to reach the bridge.
+		var away_with: bool = s.get("captive","")!="" and at.y<ON_BRIDGE
+		if who.global_position.z<RL.bridge_foot().y-GONE or jammed or over or away_with:
 			front.relinquish(s,true)
 			for id in s.crates:
 				town.crate_lost(int(id))
@@ -827,7 +830,11 @@ func _on_knocked_out(who: Node, s: Dictionary) -> void:
 		town.crate_dropped(int(id), _local(who) + Vector2(0.6, 0.4) * float(s.crates.find(id) + 1))
 		report.dropped += 1
 	s.crates = []
-	if not s.revived: world.main.campaign.drop(_local(who))
+	world.main.campaign.drop_from(who)
+
+## A soldier who was going to get up and fight, but has had enough (alien.gd): he leaves his bag too.
+func bag_for(who: Node) -> void:
+	if soldiers.any(func(s): return s.who==who): world.main.campaign.drop_from(who)
 
 func _finish() -> void:
 	active = false

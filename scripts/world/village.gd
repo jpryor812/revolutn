@@ -85,6 +85,14 @@ static func mesh_of(file: String) -> Mesh:
 	var found: Array = scene.find_children("*", "MeshInstance3D", true, false)
 	var mesh: Mesh = found[0].mesh if not found.is_empty() else (scene as MeshInstance3D).mesh
 	scene.free()
+	# The GLB stores the livery in linear vertex colors. Extracting the mesh
+	# alone can lose the imported scene's material override.
+	if file in ["boat_schooner","boat_coaster"]:
+		var paint:=StandardMaterial3D.new()
+		paint.vertex_color_use_as_albedo=true
+		paint.cull_mode=BaseMaterial3D.CULL_DISABLED
+		paint.roughness=.8
+		mesh.surface_set_material(0,paint)
 	return mesh
 
 # ---------------------------------------------------------------- helpers
@@ -343,24 +351,36 @@ func _dock() -> void:
 			_solid(pier, Vector3(x, -.2, z), Vector3(.34, 1.9, .34))
 	for p: Vector3 in [Vector3(2.3, 2.36, 1.21), Vector3(-2.3, 2.36, 16.91), Vector3(7.3, 2.36, 18.91)]:
 		_light(pier.position + p, 8.0)
-	var berth := RL.to_world(VL.SHIP)
-	# Stern to the west, bow to the open east: she leaves forward.
-	var ship := _place("steamship", Vector3(berth.x, RL.SEA, berth.y), PI * .5)
+	# Timber extensions at the head and a separate landing alongside Hale's launch.
+	for wing in [[Vector3(15,0,21.3),13.8,7.5],[Vector3(11,0,26.9),21.8,3.7],[Vector3(-4.3,0,9),3.2,8.]]:
+		var center:Vector3=wing[0]
+		var span:=Vector3(wing[1],.4,wing[2])
+		_solid(pier,center-Vector3.UP*.2,span)
+		var art=preload("res://scripts/town/town_art.gd")
+		var count=ceili(span.z/.55)
+		for j in count:
+			art._box(pier,Vector3(span.x,.38,span.z/count-.012),["916042","ab7652","996745"][j%3],center+Vector3(0,-.19,(j+.5)*span.z/count-span.z*.5))
+		for x in [-.45,.45]:
+			art._tube(pier,.19,.17,3.1,"624535",center+Vector3(x*span.x,-1.25,span.z*.44))
+	var berth := RL.to_world(Vector2(-7,123))
+	var ship := _place("steamship", Vector3(berth.x, RL.SEA, berth.y), 0.,0.,.44)
 	ship.name = "Steamship"
-	ship.add_to_group("steamship")
+	ship.add_to_group("hale_launch")
 	_solid(ship, Vector3(0, .6, 0), Vector3(6.6, 3.6, 21.0), "metal")
 	_solid(ship, Vector3(0, .6, -12.8), Vector3(5.0, 3.8, 5.4), "metal")
 	_solid(ship, Vector3(0, .8, 12.4), Vector3(3.8, 4.6, 4.6), "metal")
 	_solid(ship, Vector3(0, 3.0, -.9), Vector3(4.4, 2.6, 8.8), "metal")
 	_solid(ship, Vector3(0, 5.4, 1.7), Vector3(3.6, 2.3, 2.7), "metal")
 	_solid(ship, Vector3(0, 6.2, -2.2), Vector3(1.6, 4.4, 1.6), "metal")
-	var plank := _place("gangway", Vector3(start.x + 3.4, DECK, start.y + 23.2))
-	plank.scale = Vector3(1, 1, 1.42)
-	var deck := Node3D.new()
-	deck.position = plank.position
-	add_child(deck)
-	_solid(deck, Vector3(0, .8, 2.1), Vector3(1.1, 1.5, 4.1))
-	_smoke(ship, Vector3(0, 8.6, -2.5), 1.0, 22)
+	var home:=RL.to_world(VL.SHIP)
+	_kit["boat_schooner"]=mesh_of("boat_schooner")
+	var cargo:=_place("boat_schooner",Vector3(home.x,RL.SEA,home.y),-PI*.5)
+	cargo.add_to_group("steamship")
+	_solid(cargo,Vector3(0,.55,0),Vector3(4.9,2.6,17.))
+	var bridge=Vector3(12,.27,29.36)
+	preload("res://scripts/town/town_art.gd")._box(pier,Vector3(1.6,.16,1.6),"af8158",bridge,Vector3(-.37,0,0))
+	_solid(pier,bridge,Vector3(1.6,.16,1.6),"wood",-.37)
+	_smoke(ship, Vector3(0, 8.6, -2.5), .5, 12)
 
 ## Lazy puffs from the funnel, and from the cook's oven.
 func _smoke(ship: Node3D, from: Vector3, size: float, amount: int) -> void:

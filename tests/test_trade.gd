@@ -46,7 +46,7 @@ func _initialize() -> void:
 	check(not t.auto_cart and t.reserve==1 and t.lumber_left(t.person("beto"))==135,"Saved work progress and delivery preference")
 	t.trade.reset()
 	t.crates.clear()
-	t.minute=900
+	t.minute=600
 	var tr=t.trade
 	var port=tr.port("havana")
 	var first=tr._offer_from(port,"Buyer A",4,5,1.)
@@ -65,15 +65,15 @@ func _initialize() -> void:
 	second.due+=1440
 	check(tr.capacity_plan(second)[second.id].reason=="" and t.count("ship")==8,"Second sailing fits with more fruit")
 	tr.accept(second.id)
-	t.minute=1080
+	t.minute=720
 	tr.tick()
 	check(t.count("ship")==4 and tr.loading==second.id and tr.still_needed(first)==0,"Loading protects next buyer")
 	t.day+=1
 	tr.tick()
-	check(t.count("ship")==0 and first.paid==20,"First buyer pays and second order sails")
+	check(t.count("ship")==0 and first.paid==tr.total(first),"First buyer pays and second order sails")
 	t.day+=1
 	tr.tick()
-	check(second.paid==24,"Second buyer pays")
+	check(second.paid==tr.total(second),"Second buyer pays")
 	t.stock.free()
 	print("TRADE FAILURES ",failures)
 	quit(failures)

@@ -49,7 +49,7 @@ func staffing_totals(jobs:Array) -> Array:
 			cost+=t.wage(person)
 			match job:
 				"farmer": amount+=t.tree_capacity(person)
-				"shipper": amount+=t.voyage_cut(person)
+				"shipper": amount+=t.sales_cut(person)
 				"logger": amount+=int(t.data().work.lumber_yield)
 				"miner": amount+=int(t.data().work.mine_stone)+int(t.data().work.mine_metal)
 				"guard": aim+=t.guard_accuracy(person)
@@ -61,8 +61,8 @@ func staffing_totals(jobs:Array) -> Array:
 				output="%d trees"%amount
 				tip="Combined tree capacity. Actual harvest depends on planted and mature trees."
 			"shipper":
-				output="−%d%% voyage"%mini(50,amount)
-				tip="How much sooner ships land with this crew. 50% at most."
+				output="+%d%% pay"%mini(50,amount)
+				tip="How much more new contracts pay with this team. 50% at most."
 			"miner":
 				output="%d ore"%amount
 				tip="Stone and metal from one load each."
@@ -80,7 +80,7 @@ func staffing_totals(jobs:Array) -> Array:
 			"recruiter":
 				output="%d pts"%story.main.campaign.community.rate()
 				tip="Effective daily radio points, including specialist bonuses. Maximum 3. Broadcasts pause during raids."
-		if job in Town.Shops.LIST: output="%d visits"%(Town.Shops.visitors(t)*people.size())
+		if job in Town.Shops.LIST: output="%d %s"%[Town.Shops.visitors(t,job)*people.size(),"people" if job=="stand" else "visits"]
 		outputs.append(output)
 		tips.append(tip)
 	return [outputs,wages,tips]
@@ -196,10 +196,10 @@ func savings(available:int) -> String:
 func job_block(p:Dictionary,job:String) -> String:
 	if job in Town.Shops.LIST and p.job!=job and not t.with_job(job).is_empty(): return "Shop staffed"
 	if p.state=="driving": return "Wait for the cart"
-	if p.get("only","") not in ["",job]: return "Promised only %s work"%Town.JOB_NAMES[p.only].to_lower()
+	if t.kept_to(p) not in ["",Town.craft_of(job)]: return "Promised only %s work"%Town.JOB_NAMES[p.only].to_lower()
 	if job=="botanist" and p.job!=job and not story.lab_open(): return "The lab opens in Chapter 2"
-	if job=="recruiter" and p.job!=job and t.with_job(job).size()>=t.civic.get("radios",0): return "Build another radio tower" if t.civic.get("radios",0)>0 else "Build a radio tower first"
-	var fee:int=0 if p.get("special",false) else t.level(p,job)*Town.price("wage")
+	if job=="recruiter" and p.job!=job and not t.radio_free(): return "Build another radio tower" if t.civic.get("radios",0)>0 else "Build a radio tower first"
+	var fee:int=0 if p.get("special",false) else ceili(Town.wage_at(t.level(p,job)))
 	if not p.hired and fee>t.money: return "Need $%d to hire"%fee
 	return ""
 
@@ -221,11 +221,11 @@ func roster(box:VBoxContainer) -> void:
 	var table:=column(4)
 	table.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	chart.add_child(table)
-	var roles:={"miner":"Per load","botanist":"Per morning","recruiter":"Per day","farmer":"Tree limit","shipper":"Faster ships","guard":"Within 25 m","logger":"Per load"}
+	var roles:={"miner":"Per load","botanist":"Per morning","recruiter":"Per day","farmer":"Tree limit","shipper":"Contract pay","guard":"Within 25 m","logger":"Per load"}
 	var header:=line(table,6)
 	label(header,"RESIDENT   /   CURRENT JOB",14,P.PENCIL,true)
 	header.get_child(0).custom_minimum_size.x=190
-	var width:=clampf((float(spec().width)-290.)/jobs.size(),112.,188.)
+	var width:=clampf((float(spec().width)-290.)/jobs.size(),88.,188.)
 	for job in jobs:
 		var title:=label(header,"%s  ·  %d\n%s"%[Town.JOB_NAMES[job],t.with_job(job).size(),roles.get(job,"Per day")],15,GREEN,true)
 		title.custom_minimum_size.x=width
@@ -242,10 +242,10 @@ func roster(box:VBoxContainer) -> void:
 		name.tooltip_text="View work, guard posts and dismissal"
 		for job in jobs:
 			var level:int=t.level(p,job)
-			var fee:int=0 if p.get("special",false) else level*Town.price("wage")
+			var fee:int=0 if p.get("special",false) else ceili(Town.wage_at(level))
 			var chosen:bool=p.hired and p.job==job
 			var mark:="✓ " if chosen else ("★ " if p.talent==job else "")
-			var words:="%s%s\nLv %d   %s"%[mark,t.job_output(p,job),level,"salaried" if p.get("special",false) else "$%d/day"%fee]
+			var words:="%s%s\nLv %d   %s"%[mark,t.job_output(p,job),level,"salaried" if p.get("special",false) else Town.wage_text(Town.wage_at(level))+"/day"]
 			var b:=button(row,words,assign.bind(p.id,job),chosen,width)
 			b.add_theme_font_size_override("font_size",13)
 			b.set_meta("words","%s: %s"%[p.name,Town.JOB_NAMES[job]])
@@ -276,7 +276,7 @@ func roster(box:VBoxContainer) -> void:
 	detail=label(preview_box,"",15,P.INK,false,true)
 	detail.custom_minimum_size.y=42
 	reset_hint()
-	label(box,"Click a guard’s name to have them watch the front path, the dock or a tower.",15,P.PENCIL)
+	label(box,"Click a guard’s name to post them on the front path, the dock, a tower or a turret. You can also just talk to them.",15,P.PENCIL)
 
 func recommended(p:Dictionary,job:String) -> bool:
 	if not t.plot_owned: return false
@@ -292,7 +292,7 @@ func preview_job(title:String,text:String) -> void:
 		detail.text=text
 
 func reset_hint() -> void:
-	preview_job("Compare a job   •   Point at a job to preview its cost","Farmers harvest and carry to the dock. Shippers speed up the ships. The galley pays up to $%d/day. After village wages that leaves %s. Use Sales & profit for bigger orders and Payroll to plan upgrades."%[quota()*trade.spot_price(),P.dollars(balance())])
+	preview_job("Compare a job   •   Point at a job to preview its cost","Farmers harvest and carry to the dock. Salespeople get better pay on contracts. The galley pays up to $%d/day. After village wages that leaves %s. Use Sales & profit for bigger orders and Payroll to plan upgrades."%[quota()*trade.spot_price(),P.dollars(balance())])
 
 func person(box:VBoxContainer) -> void:
 	var p:Dictionary=t.person(selected)
@@ -302,8 +302,6 @@ func person(box:VBoxContainer) -> void:
 	label(card,p.about,16,P.INK,false,true)
 	if p.hired: label(card,story._doing(p).capitalize()+"   •   %s/day"%t.wage_text(t.wage_exact(p)),17,P.PENCIL)
 	for spot in story._job_buttons(p): label(card,spot.text+"    "+story._job_tip(p,spot.job),16,P.INK,false,true)
-	if t.civic.get("radios",0)>0:
-		label(card,"Recruiter %d    "%t.level(p,"recruiter")+story._job_tip(p,"recruiter"),16,P.INK,false,true)
 	if p.hired and p.job=="guard":
 		var posts:Dictionary=story.main.campaign.posts(p)
 		var row:=line(card)
@@ -353,14 +351,14 @@ func sales(box:VBoxContainer) -> void:
 	button(controls,"Keep none",t.set_reserve.bind(0),false,150).disabled=t.reserve==0 or not selling()
 	var first:=panel(box,LIGHT,12)
 	label(first,"1    Grow and move the fruit" if selling() else "Preview    /    Dock closed until Chencho’s grove is restored",18,GREEN,true)
-	first.tooltip_text="Farmers harvest, store crates and walk the surplus to the dock. Shippers shorten the voyage. Keep reserves for planting or guards."
+	first.tooltip_text="Farmers harvest, store crates and walk the surplus to the dock. Salespeople talk up the price. Keep reserves for planting or guards."
 	var spot:=panel(box,LIGHT,12)
 	var rate:int=trade.spot_price()
 	label(spot,"2    Quick cash   /   $%d per crate   •   %d of %d sold today"%[rate,trade.spot_today,quota()],18,GREEN,true)
 	label(spot,"With no contract loading, the galley pays on delivery. After %d crates the rest wait for export. Daily maximum $%d for regular fruit. After village wages, %s before other costs."%[quota(),rate*quota(),P.dollars(balance())],16,P.INK,false,true)
 	var export_box:=panel(box,LIGHT,12)
 	var head:=line(export_box)
-	label(head,"3    Export contracts   /   Ships leave at 6 pm",18,GREEN,true)
+	label(head,"3    Export contracts   /   Ships leave at noon",18,GREEN,true)
 	if trade.loading: button(head,"Resume galley",trade.set_loading.bind(0),false,150)
 	button(head,"Cable Office   O",story.main.cables.open.bind("board" if trade.loading else "cables"),true,175).disabled=not selling()
 	label(export_box,"Choose a source and sign in O. Check which order is loading. Galley sales pause. Get the full order there fresh and on time for full pay. Miss it and delivered fruit earns only a quarter.",16,P.INK,false,true)
@@ -371,7 +369,7 @@ func sales(box:VBoxContainer) -> void:
 		var right:=maxi(0,int(b.crates)-ready(b))
 		return left<right if left!=right else int(a.price)>int(b.price))
 	for c in offers:
-		if trade.last_sailing(c)<trade.next_sailing() or orders.size()>=3: continue
+		if trade.sign_problem(c.id)!="" or trade.last_sailing(c)<trade.next_sailing() or orders.size()>=3: continue
 		if orders.is_empty() and selling() and int(c.price)>rate:
 			var missing:=maxi(0,int(c.crates)-ready(c))
 			var advice:="Ready to sign" if missing==0 else "Get %d more fresh crates to the pier"%missing
@@ -385,8 +383,8 @@ func sales(box:VBoxContainer) -> void:
 		var state:="Loading" if trade.loading==c.id else ("Signed" if c.has("signed") else "Offer")
 		var goal:="In transit" if needed<=0 else ("%d/%d ready"%[mini(cargo,needed),needed] if trade.next_sailing()<=trade.last_sailing(c) else "Too late")
 		var row:=line(export_box)
-		label(row,"%s   •   %s"%[state,c.city],15,GREEN,true)
-		label(row,"%d × $%d = $%d"%[c.crates,c.price,c.crates*c.price],15,P.INK,true)
+		label(row,"%s   •   %s\n%s"%[state,c.city,trade.requirement(c)],15,GREEN,true)
+		label(row,trade.sum_text(c),15,P.INK,true)
 		label(row,goal,15,GREEN if cargo>=needed else RED)
 		label(row,"Last ship "+P.when(trade.last_sailing(c)),14,P.PENCIL)
 	if not orders.is_empty(): label(export_box,"Ready counts matching pier fruit that will land fresh. Offers assume Puerto Platanera. Each row uses the same stock.",14,P.PENCIL,false,true)

@@ -1,6 +1,6 @@
 extends Control
 ## A pilot's chart of the Americas: the Republic of Platanera is the island in the Caribbean,
-## dashed sea lanes run to every port, ports your shippers can't reach yet are greyed out, and
+## dashed sea lanes run to every port, ports your salespeople can't reach yet are greyed out, and
 ## little steamers move along the lanes while a cargo is at sea. Liverpool is off the right edge.
 const Paper = preload("res://scripts/ui/paper.gd")
 var trade: RefCounted
@@ -104,10 +104,10 @@ func _draw() -> void:
 	draw_string(font, _p(Vector2(0.02, 0.80)), "PACIFIC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("6d8f8a"))
 	var busy := {}
 	for c in trade.open_contracts(): busy[String(c.port)] = true
-	var level: int = trade.shipper_level()
+	var level: int = trade.sales_level()
 	for p in trade.ports():
 		var id := String(p.id)
-		var locked: bool = int(p.get("level", 1)) > level
+		var locked: bool = int(p.get("level", 1)) > level or trade.tier(id)>1 or (trade.tier(id)==1 and "coaster" not in trade.fleet())
 		var lit: bool = busy.has(id)
 		var col := Paper.LABEL_GREEN if lit else (Color(Paper.NAVY, 0.28) if locked else Color(Paper.NAVY, 0.75))
 		var lane := _lane(id)
@@ -122,7 +122,7 @@ func _draw() -> void:
 			draw_string(font, at + Vector2(-w - 2, -10), "→ " + name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
 		else:
 			draw_string(font, at + Vector2(dx, -3 + float(DROP.get(id, 0.0))), name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
-		var sub := ("SHIPPER LV %d" % int(p.get("level", 1))) if locked else Paper.span(trade.voyage_minutes(p)).to_upper()
+		var sub:String=trade.CLASSES[trade.tier(id)].to_upper()+" • "+(("SALES LV %d"%int(p.level) if int(p.get("level",1))>level else "NOT OWNED") if locked else Paper.span(trade.voyage_minutes(p)).to_upper())
 		var sw := font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
 		draw_string(font, at + Vector2(dx if right else -sw - 8.0, 10 + float(DROP.get(id, 0.0))), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, col)
 	# Home: the Republic of Platanera.
@@ -137,7 +137,6 @@ func _draw() -> void:
 		var lane := _lane(String(c.get("port", "")))
 		var f: float = clampf((trade.now() - float(v.sail)) / maxf(1.0, float(v.arrive) - float(v.sail)), 0.0, 1.0)
 		var s := along(lane, f)
-		draw_colored_polygon(PackedVector2Array([s + Vector2(-8, 0), s + Vector2(8, 0), s + Vector2(5, 5), s + Vector2(-5, 5)]), Paper.INK)
-		draw_rect(Rect2(s + Vector2(-2, -7), Vector2(4, 7)), Color("c0392b"))
+		preload("res://scripts/ui/boat_icon.gd").paint(self,v.get("boat","coaster"),s,.3)
 	draw_rect(Rect2(Vector2.ZERO, size), Paper.NAVY, false, 2.0)
 	draw_string(font, Vector2(size.x - 150, size.y - 8), "Hale's soundings, 1909", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(Paper.INK, 0.6))

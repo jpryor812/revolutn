@@ -110,7 +110,7 @@ func _draw_jungle() -> void:
 		var c: Vector2 = to.call(ring.at)
 		draw_circle(c, ring.r * zoom, Color(1, .84, .1, .34))
 		draw_arc(c, ring.r * zoom, 0, TAU, 96, Color("ffd21f"), 5.0, true)
-		_tag(font, c, "SEARCH HERE   •   " + String(ring.for))
+	for ring in rings: _tag(font, to.call(ring.at), "FIND " + String(ring.get("short", ring.for)))   # over every circle
 	draw_rect(Rect2(to.call(home) - Vector2(9, 9), Vector2(18, 18)), OWNER_INK[0])
 	_tag(font, to.call(home) + Vector2(0, 24), "HOME")
 	for k in game.s.villages.size():

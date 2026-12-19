@@ -18,8 +18,8 @@ Use this as a walkthrough or a checklist for a UI review. The first three sectio
 1. Accept Chencho’s request. Hire **Chencho as Picker** and **Tomás as Hauler** on the request card or in L → Hiring. Leave them assigned until the counter reaches 2/2.
 2. Pickers cut ripe fruit. Haulers collect loose crates. The crew uses the first two stored crates to plant trees. A white timer counts down to fruit and a green check marks ripeness. The request counts planting immediately. Each new tree takes 24 game hours to mature, then four hours per bunch. One bunch makes one crate of ten bananas.
 3. Speak to Nico and Nena in the square. At the dock use E with Captain Hale and buy the missing cottage supplies. On the green neighborhood plot use B → Homes → Village Cottage and left-click. The housing check looks for two beds at the designated site.
-4. Return to the family and tell them the home is ready. Both join as shippers. Keep a picker, a hauler, a shipper and two guards employed. Review the second shipper against wages and the storage backlog.
-5. Open L → Shipping. Four mature trees can produce up to 24 crates per day before interruptions. The local galley buys only four a day. Compare its income with payroll in Ledger. Sign the six-crate New Orleans lesson order, keep the harvest routed to Dock and watch the sailing and payment rows. A payment arriving after payroll cannot cover tonight’s wages.
+4. Return to the family and tell them the home is ready. Both join as salespeople. Keep a picker, a hauler, a shipper and two guards employed. Review the second shipper against wages and the storage backlog.
+5. Open L → Shipping. Four mature trees can produce up to 24 crates per day before interruptions. The local galley buys only four a day. Compare its income with payroll in Ledger. Sign the six-crate Havana lesson order, keep the harvest routed to Dock and watch the sailing and payment rows. A payment arriving after payroll cannot cover tonight’s wages.
 6. Reinvest after a completed order. A harvested crate can become a tree or Hale sells planting stock. Expand the field from 8 to 16 and then 48 plots. Talk to Remedios to buy Canela, then use G to ride north. Explore before rivals secure village agreements.
 
 ## 3. Run the business
@@ -40,20 +40,23 @@ Use this as a walkthrough or a checklist for a UI review. The first three sectio
 ### Jobs, wages and stock
 
 - Hiring charges the first day immediately. Later payroll runs at 6 pm. A job costs $1 per level per day. Idle employees cost $1. Dismissal frees the wage. Workers gain experience in practiced jobs, eight practice points per rank up to level 6. Watch for rising payroll.
-- Pickers have a tree limit. Haulers carry loose fruit to storage. Shippers transport surplus from storage to the dock on foot or drive a cart. A larger carry limit and faster movement affect different parts of the trip. Ripe trees waiting suggest a picker shortage. Crates on the ground suggest a hauler shortage. Stored surplus suggests a shipper or routing problem.
+- Pickers have a tree limit. Farmers carry fruit to storage and on to the dock. Salespeople raise the price of new contracts (8%, plus 4% per level, 50% at most) and drive the cart if you build one. At level 3 they win an extra day on deadlines. A larger carry limit and faster movement affect different parts of the trip. Ripe trees waiting suggest a picker shortage. Crates on the ground or stored surplus suggest too few farmers or a routing problem.
 - Use the field or storehouse controls to change the harvest destination. Replant prioritizes open plots. Dock enables delivery. A reserve protects stored fruit. Check automatic delivery and the cart at the yard if nothing moves. At the field, level 3 pickers can cross two stored crates for Sun Gold.
 - Manual handling remains optional. Hold E to harvest or plant, use E to pick up or deposit, and O when the prompt offers to open a crate for ammunition. Each full crate spent on planting, food, retail or ammunition leaves less for export.
-- Guards patrol or use a built tower. A guard’s level affects accuracy, fire rate and defense. Lumberjacks supply ten wood per four working hours. Recruiters use powered radio towers. Botanists add their job level to daily research. Shop jobs appear after construction.
+- Talk to a guard to post them on the front path, the dock, a tower or a turret. A guard’s level affects accuracy, fire rate and defense. Lumberjacks supply ten wood per four working hours. Recruiters use powered radio towers. Botanists add their job level to daily research. Shop jobs appear after construction.
 
 ### Orders and shipping
 
 | Decision | Rule |
 |---|---|
-| Pick an order | Check buyer, variety, crates, price, last sailing, freshness on arrival and deadline. Shipper skill opens ports. Offers expire. |
-| Choose a boat | One boat starts with two contracts due on different days. Buy boat two in Shipping for $150. Two boats allow four ordinary orders and up to two due each day. Each partner adds one flexible slot that can cover a duplicate due day. |
-| Load | Sign to reserve a slot. Use Load first to change priority. At 6 pm each available boat can take one eligible order. A boat skips cargo that will spoil before delivery. The base hold is 20 crates. A large order can use several sailings. |
+| Pick an order | Check buyer, variety, crates, price, last sailing, freshness on arrival and deadline. Salesperson level opens ports. Offers expire. |
+| Review offers | Day 1 adds one regular offer, Day 2 adds two, and Day N adds N. Telegraph adds one more. Review offers before they expire. Each shows its minimum boat, and the salesperson level if yours is too low. Days 1–5 bring only easy orders. Each morning has one a schooner can carry in time. |
+| Choose a boat | L → Shipping → Boats. Start with a free schooner. Extra schooners cost $75, carry 18 crates and serve Havana and Miami. A $150 coaster carries 25, takes two days to the Gulf and adds New Orleans and Houston. Freighters and liners are previews. |
+| Manage the fleet | Own up to six ships. Each adds two contract slots. Orders with the same due day need separate eligible boats or flexible partner slots. Sell for half the price rounded down when signed work remains covered. The starter retires for $0. Keep at least one boat. |
+| Recruit | Schooners add one prestige each and coasters add two. Fleet prestige earns C at 5, B at 10, B+ at 13 and A at 17. Six coasters reach 12. |
+| Load | Use Load first to change priority. At noon each available boat can take one eligible order. Spare boats help with large orders after other buyers get a turn. Ships skip cargo that would spoil in transit. Until noon you can take crates back off the dock with E, or open one with O. |
 | Get paid | Completed orders pay on arrival. Partners collectively receive 5% each, rounded together to whole dollars per completed contract. Failed or canceled orders pay reduced salvage on landed fruit and damage reputation. Tear up a failing order to free capacity. |
-| Improve the route | Paraffin Dip, Pick Them Green and Ice Hold improve freshness. Twin-Screw Steamer shortens voyages. Second Hold increases capacity. Telegraph Line adds a morning offer. It gives no slot. |
+| Improve the route | Paraffin Dip, Pick Them Green and Ice Hold improve freshness. Twin-Screw Steamer shortens long voyages, in whole days. Second Hold increases capacity. Telegraph Line adds a morning offer. It gives no slot. |
 | Protect demand | Base shelf life is 96 hours. Match strain to destination, check at-sea quantities and leave slack for sleep, combat, rations and retail. |
 
 ## 4. Build, power and retain residents

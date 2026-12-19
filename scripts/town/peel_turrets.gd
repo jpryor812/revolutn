@@ -32,6 +32,10 @@ func setup(campaign: Node) -> void:
 	_damage = float(revolver.damage)
 	process_physics_priority = 5   # after the player has moved
 
+## Turrets have no names, so they're known by where they stand.
+static func key(piece: Node3D) -> String:
+	return "%d,%d" % [roundi(piece.global_position.x * 2.0), roundi(piece.global_position.z * 2.0)]
+
 func all() -> Array:
 	return g.community.structures.get("hand_peel", []).filter(func(n): return is_instance_valid(n) and not n.is_queued_for_deletion())
 
@@ -183,6 +187,8 @@ func _post_guards() -> void:
 	var town: RefCounted = g.town
 	var guards: Array = town.with_job("guard")
 	var fighting: bool = town.alarm and not g.world.raid.opening
+	town.stations = {}
+	for piece in all(): town.stations[key(piece)] = stand(piece, facing(piece))
 	for p in town.people:
 		if not p.has("turret"): continue
 		var mine = p.turret
@@ -194,6 +200,10 @@ func _post_guards() -> void:
 		var best := {}
 		for p in guards:
 			if p.bonked > 0.0 or p.has("away") or p.has("turret") or town.towers.has(int(p.post)): continue
+			if p.get("station", "") == key(piece):   # you put them here
+				best = p
+				break
+			if p.get("station", "") != "" and town.stations.has(p.station): continue
 			if best.is_empty() or p.pos.distance_to(flat(piece.global_position)) < best.pos.distance_to(flat(piece.global_position)): best = p
 		if best.is_empty(): continue
 		best.turret = piece

@@ -121,6 +121,9 @@ func _update() -> void:
 				if nearest<INF: hint+="   •   Nearest %d m"%ceili(nearest)
 			next=["fight",false,hint,marker]
 			if not main.town_world.town.crafted.has("38_revolver"): next=["gun",false,"E at the workbench • Make your Banana Revolver",VL.at(VL.WORKBENCH)]
+	elif not main.company.competition.fight_status().is_empty():
+		var fight: Array = main.company.competition.fight_status()
+		next = ["village_fight", false, fight[0], fight[1]]
 	elif main.company.front.state.get("track_exchange",false):
 		var co: Node=main.company
 		next=["exchange",false,"Ride to the mountain crossing  •  E to exchange prisoners",co.scene.point(co.front.exchange_at())]
@@ -151,6 +154,7 @@ func _show() -> void:
 		var left := ceili(maxf(0,main.day.first_due+main.day.FIRST_WALK-main.day.clock.minute))
 		held = "Soldiers arrive in %s   •   L journal" % ("1 hour" if left >= 60 else "%d min" % left)
 	main.hud.set_task(_text, held)
+	main.hud.set_pitches(main.company.competition.to_do(), main._open_heroes)
 	if _text == "" or _target == Vector3.INF or not main.exploring:
 		main.hud.set_objective(Vector3.INF)
 		return
