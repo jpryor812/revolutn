@@ -105,11 +105,14 @@ func setup(controller: CanvasLayer) -> void:
 	button(tools,"›",choose.bind(1))
 	button(tools,"Done",office.set_build.bind(false))
 	tools.hide()
+	add_child(clocks)
+	clocks.bind_day(office.main.day)
 	pitches = Hud.reminder()
 	add_child(pitches)
 	pitches.hide()
 
 const Hud = preload("res://scripts/ui/game_hud.gd")
+var clocks := preload("res://scripts/ui/countdowns.gd").new()
 var pitches: Button   # "you can still pitch today", as on foot
 
 func _tooltip_theme() -> Theme:
@@ -207,7 +210,9 @@ func update_map(dt: float) -> void:
 func refresh() -> void:
 	cooldown = .16
 	brand.text = String(town.civic.company).to_upper()
-	stats.text="%s   •   $%d"%[office.main.day.clock.label(),town.money]
+	var plus: String=office.main.hud.gain_text()
+	stats.text="%s   •   $%d%s"%[office.main.day.clock.label(),town.money,"   "+plus if plus!="" else ""]
+	stats.add_theme_color_override("font_color",Color("07702e") if plus!="" else Paper.INK)
 	var co:Node=office.main.company
 	if office.main.campaign and office.main.campaign.community.t:
 		var community=office.main.campaign.community
@@ -216,9 +221,12 @@ func refresh() -> void:
 			var row=rows[j]
 			var cell=services[j]
 			cell.text="%s %d"%[row[0],row[1]]+("/%d"%row[2] if row[2]>0 else "")
+			if row[0]=="Happiness": cell.text+=" +%d%%"%community.t.productivity()
 			cell.add_theme_color_override("font_color",Color("07502e") if row[1]>=row[2] else Color("a0110e"))
 		xp.text=community.badge_text()
-		xp.add_theme_color_override("font_color",Color("ac2420") if community.g.main.day.countdown()!="" and community.g.main.day.garrison_day()==community.g.main.day.clock.day else Color("07502e") if "+" in xp.text else Paper.INK)
+		clocks.show_rows(community.timers(),office.main.day)
+		clocks.position=Vector2(size.x-clocks.size.x-14,76)
+		xp.add_theme_color_override("font_color",Color("07502e") if "+" in xp.text else Paper.INK)
 		var books=town.summary()
 		var cost=books.running+books.invested
 		income.text="Today     Revenue $%d      Expenses $%d      Profit %s"%[books.earned,cost,Paper.dollars(books.earned-cost)]
@@ -246,7 +254,7 @@ func refresh() -> void:
 	if office.main.day.first_due >= 0 and not office.main.day.raided:
 		text = "Soldiers here in %d game min   /   " % ceili(office.main.day.first_due+office.main.day.FIRST_WALK-office.main.day.clock.minute) + text
 	status.text = ("PAUSED     /     " if office.speed == 0 else "") + text
-	var room:float=size.x-office.panel.size.x if office.panel.visible else size.x
+	var room:float=size.x-office.panel.size.x if office.panel.visible and not office.panel.wide() else size.x
 	var wide:float=status.get_theme_font("font").get_string_size(status.text,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+40
 	# Only wrap what doesn't fit: a label that wraps while it has no width yet grows as tall as the screen.
 	status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART if wide>room-32 else TextServer.AUTOWRAP_OFF
@@ -254,16 +262,19 @@ func refresh() -> void:
 	status.position=Vector2(size.x-room+(room-status.size.x)*.5,76)
 	Hud.dress_reminder(pitches, co.competition.to_do(), office.main._open_heroes)
 	pitches.position=Vector2(size.x-room+16,size.y-118)
-	if office.building: pitches.hide()
+	var covered:bool=office.panel.visible and office.panel.wide()
+	status.visible=not covered
+	clocks.visible=not covered and not office.building
+	if office.building or covered: pitches.hide()
 	# Centred over the part of the map you can see.
-	var left: float = office.panel.size.x if office.panel.visible else 0.
+	var left: float = office.panel.size.x if office.panel.visible and not office.panel.wide() else 0.
 	tools.position.x = minf(left+(size.x-left-tools.size.x)*.5, size.x-tools.size.x-8.)
 
 func pin(at: Vector3,key: String,words: String,bg: Color) -> void:
 	if not office.chart.known(at) or office.camera.is_position_behind(at):
 		return
 	var pt: Vector2 = office.camera.unproject_position(at)
-	if office.panel.visible and pt.x<office.panel.size.x+42: return
+	if office.panel.visible and (office.panel.get_rect().grow(24).has_point(pt) if office.panel.wide() else pt.x<office.panel.size.x+42): return
 	if pt.x<10 or pt.x>size.x-10 or pt.y<136 or pt.y>size.y-70:
 		return
 	var width := font.get_string_size(words.to_upper(),HORIZONTAL_ALIGNMENT_LEFT,-1,13).x+24.
@@ -295,9 +306,8 @@ func _draw() -> void:
 		if office.chart.known(a) and office.chart.known(b):
 			draw_dashed_line(camera.unproject_position(a),camera.unproject_position(b),GOLD,4,10)
 	if town.plot_owned:
-		var f: Rect2 = VL.FIELD if town.capacity()==48 else (Rect2(8,3,16,17) if town.capacity()==16 else VL.SMALL_FIELD)
 		var points := PackedVector2Array()
-		for pos in [f.position,Vector2(f.end.x,f.position.y),f.end,Vector2(f.position.x,f.end.y),f.position]:
+		for pos in VL.boundary(town.capacity()):
 			var at := VL.at(pos)
 			if not office.chart.known(at) or camera.is_position_behind(at):
 				points.clear()
@@ -348,7 +358,7 @@ func field(i: int) -> Dictionary:
 			if q.minder != "": state += "   /   "+town.person(q.minder).name
 		items.append({"line":"Plot %d" % (n+1),"value":state})
 		if not q.planted:
-			items.append({"text":"Plant here   •   "+("Queued crate" if town.suckers>0 else ("One stored crate" if town.count("store")>0 else "Buy from Hale for $8")),"off":"Harvest a crate first" if town.suckers==0 and town.count("store")==0 and not town.civic.get("shipping",false) else ("Need $8" if town.suckers==0 and town.count("store")==0 and town.money<8 else ""),"do":plant_here.bind(n)})
+			items.append({"text":"Plant here   •   "+("Queued crate" if town.suckers>0 else ("One stored crate" if town.count("store")>0 else "Buy from Hale for $%d"%town.CRATE_PRICE)),"off":"Harvest a crate first" if town.suckers==0 and town.count("store")==0 and not town.civic.get("shipping",false) else ("Need $%d"%town.CRATE_PRICE if town.suckers==0 and town.count("store")==0 and town.money<town.CRATE_PRICE else ""),"do":plant_here.bind(n)})
 		elif town.plants().size()>1:
 			var sure: bool = chopping==n
 			items.append({"text":"Really chop it down?" if sure else "Chop down this tree","note":"Gone for good, along with any fruit on it. A tree keeps its variety for life: chop it to plant a new one here.","do":func():
@@ -389,4 +399,4 @@ func books() -> Dictionary:
 	items.append({"text":"Open the Cable Office","note":"Contracts, the pier, the sea chart, improvements.","do":func():
 		office.main.story.card.close()
 		office.main.cables.open.call_deferred("board")})
-	return {"title":"Company books","corner":"$%d" % town.money,"who":"DAY %d   /   WAGES AT 11:59 PM   /   SHIP SAILS AT NOON" % town.day,"items":items,"close":"Done","paper":"ledger"}
+	return {"title":"Company books","corner":"$%d" % town.money,"who":"DAY %d   /   WAGES AND SAILINGS AT 10 AM" % town.day,"items":items,"close":"Done","paper":"ledger"}

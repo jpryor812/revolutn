@@ -139,7 +139,7 @@ func suggestions() -> Array:
 	# The village's needs.
 	for row in g.community.levels():
 		if int(row[2]) > 0 and int(row[1]) < int(row[2]):
-			var fix: String = {"Food": "build a chicken coop ($30), a dairy cow ($40) or a banana peeler", "Water": "build a well or a pump", "Defense": "hire or train guards, or build a guard tower", "Happiness": "build a park or a soccer field", "Beds": "build a cottage"}.get(row[0], "build more")
+			var fix: String = {"Food": "build a chicken coop ($30 and 4 wood), a dairy cow ($40 and 6 wood) or a banana peeler", "Water": "build a well or a pump", "Defense": "hire or train guards, or build a guard tower", "Happiness": "build a park or a soccer field", "Beds": "build a cottage"}.get(row[0], "build more")
 			out.append("%s is short (%d of %d): %s. Press B." % [row[0], int(row[1]), int(row[2]), fix])
 	if t.plot_owned:
 		if t.with_job("farmer").is_empty() and t.plants().any(func(q):return q.stage==3): out.append("Ripe bananas waiting • L → Hiring → Farmer")
@@ -165,7 +165,7 @@ func suggestions() -> Array:
 	# Exploring.
 	if co.s.get("invited", false) and co.competition.active:
 		var left: int = 0
-		for k in 3:
+		for k in co.competition.POSTS.size():
 			if not co.competition.visited(k): left += 1
 		if left > 0: out.append("%d outpost%s still unexplored up the north road. Specialists may be waiting. M opens the map." % [left, "" if left == 1 else "s"])
 	if out.is_empty(): out.append("All's well. Grow, ship and explore.")

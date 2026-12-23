@@ -230,7 +230,7 @@ func _homes() -> void:
 	var s: MeshInstance3D = v._place("shrine", v._ground(VL.SHRINE), -PI * .5, 160.0)
 	v._solid(s, Vector3(0, 1.2, -.05), Vector3(1.5, 2.6, 1.2), "stone")
 
-func _fence(id: String, from: Vector2, to: Vector2, list: Array, solid: Node3D, gate := -1.0) -> void:
+func _fence(id: String, from: Vector2, to: Vector2, list: Array, solid: Node3D, gate := -1.0, layer: Array = []) -> void:
 	var n := maxi(1, roundi(from.distance_to(to) / 2.0))
 	var d := (to - from) / n
 	var yaw := atan2(-d.y, d.x)
@@ -238,7 +238,8 @@ func _fence(id: String, from: Vector2, to: Vector2, list: Array, solid: Node3D, 
 		var p := from + d * (i + .5)
 		if gate >= 0.0 and absf((i + .5) / n - gate) < .51 / n:
 			if id in ["wattle", "stake_rope"]:
-				v._place("picket_gate", at(p.x, p.y), yaw, 120.0)
+				var entry=v._place("picket_gate", at(p.x, p.y), yaw, 120.0)
+				if id=="stake_rope": layer.append(entry)
 			continue
 		list.append(Transform3D(Basis(Vector3.UP, yaw).scaled_local(Vector3(d.length() / 2.0, 1, 1)), at(p.x, p.y)))
 		if solid:
@@ -276,10 +277,11 @@ func _gardens() -> void:
 	v._many("net_pile", bags, 60.0)
 
 func _field_edge() -> void:
-	var plots:=[VL.SMALL_FIELD,Rect2(8,3,16,17),VL.FIELD]
-	for i in plots.size():
+	for i in v.soil_sets.size():
 		var list:Array=[]
-		_round("stake_rope",plots[i].grow(.7),list,null,3,.22)
+		var edge:=VL.boundary(8+4*i,.7)
+		for j in range(1,edge.size()):
+			_fence("stake_rope",edge[j-1],edge[j],list,null,.22 if j==edge.size()-1 else -1.,v.soil_sets[i])
 		v.soil_sets[i].append(v._many("stake_rope",list,120.0))
 	_thing("tool_shed", VL.SHED, facing(VL.SHED, Vector2(20, 26)), Vector3(2.0, 2.1, 1.7))
 	_thing("scarecrow", Vector2(16.0, 20.6), -.4)

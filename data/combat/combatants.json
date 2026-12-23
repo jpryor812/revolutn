@@ -4,7 +4,7 @@
     "default": {"name": "Settler", "health": 100, "armor": 0, "protection": 0.0, "head_multiplier": 2.0},
     "rare_armor": {"name": "Settler (rare armor)", "health": 100, "armor": 100, "protection": 0.30, "head_multiplier": 1.25, "speed_scale": 0.95}
   },
-  "fall_damage": {"safe_speed": 12.0, "per_mps": 6.0},
+  "fall_damage": {"safe_speed": 12.0, "per_mps": 1.5},
   "aliens": {
     "assault":   {"name": "Assault", "implemented": true, "health": 75, "protection": 0.0, "head_multiplier": 2.0, "speed": 4.0,
                   "damage": 6.75, "burst": 3, "burst_gap": 0.12, "burst_cycle": 1.25, "range": 60, "sight": 80,

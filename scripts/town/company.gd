@@ -86,11 +86,14 @@ func save_state() -> Dictionary:
 		out.workers.append([p.job,p.pos.x,p.pos.y,p.bonked,p.worked,bodies[i].pocket,p.get("away","")])
 	return out
 
-func add_arrival(who:String) -> void:
+func add_arrival(who:String,talent:="") -> void:
 	if not s.has("arrivals"): s.arrivals=[]
 	s.arrivals.append(who)
 	var p:Dictionary=north.add_resident(who,ORIGIN+Road.HOMES[s.arrivals.size()%6]+Vector2(0,4.))
 	p.id="ridge"+str(north.people.size()-1)
+	if not s.has("arrival_talents"): s.arrival_talents={}
+	if talent!="": s.arrival_talents[who]=talent
+	p.talent=s.arrival_talents.get(who,p.talent)
 	var body:=preload("res://scripts/town/villager.gd").new()
 	body.setup(north,world,p)
 	world.add_child(body)
@@ -189,6 +192,9 @@ func invite() -> void:
 	main.story.say("EXPLORE   /   Discover other villages\nG calls Canela. Ride north to the gold flags. K opens specialists, M the map, L → Lab the banana lab.",8.)
 
 func mount(on: bool) -> void:
+	if on and world.town.civic.has("pack_eta"):
+		note("Canela is delivering crates. Meet her back in town." if world.town.trade.now()<world.town.civic.pack_eta else "Canela is waiting at home.")
+		return
 	var p: Node = main.survivor
 	if on and (not s.horse or main.management.active or p.dead or world.carried>0 or p.climbing or p.mantling or main.build_mode.enabled):
 		note("Buy Canela from Remedios in the plaza. Call her on foot with empty hands.")
@@ -460,7 +466,7 @@ func objective() -> Array:
 	var target := track()
 	var text := "Chapter 2 • Talk to Remedios in the plaza about her sister."
 	if s.invited: text="Explore for villages and specialists • G ride • K specialists • M map"
-	if competition.won: text="Victory • The republic is free. K for trade and recruiting."
+	if competition.won: text=competition.s.race.last if competition.s.race.last!="" else "Free republic • Continue trading."
 	if main.day.imminent():
 		text="%d min   •   "%ceili(main.day.next_march()-clock.minute)+front.warning(front.day_plan())
 		target=Road.CENTER if s.raid_north and at_north() else VL.RL.CENTER
@@ -516,7 +522,6 @@ func advance() -> void:
 			while progress>=240:
 				progress-=240
 				stock.add("wood",mill_yield())
-				north.practice(p)
 			s.timber[p.id]=progress
 	if not s.cart.is_empty():
 		s.cart.left-=elapsed
@@ -571,7 +576,6 @@ func arrive() -> void:
 			if unsafe_route: Inventory.add(id,int(load_data[id]))
 			else: stock.add(id,int(load_data[id]))
 		var p: Dictionary=north.people[s.driver]
-		north.practice(p)
 		p.pos=ORIGIN+STOP
 		p.task={}
 		p.state="idle"
@@ -630,6 +634,5 @@ func work(dt: float) -> void:
 		if p.task.left<=0:
 			if p.state=="harvesting" and ripe(p.task.tree):
 				harvest(p.task.tree)
-				north.practice(p)
 			p.task={}
 

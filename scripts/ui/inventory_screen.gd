@@ -134,8 +134,8 @@ func details_for(which: int, entry: Dictionary) -> Array:
 			return [["Spare", str(entry.amount)]]
 		3:
 			match id:
-				"watch","necklace": return [["Sell to Captain Hale","$2 each" if id=="watch" else "$3 each"],["Workbench","1 %s each"%("gear" if id=="watch" else "crystal")]]
-				"gear","crystal": return [["", "A generator takes 3 gears, 2 crystals and 4 metal."]]
+				"watch","necklace": return [["Sell to Captain Hale","$4 each"],["Workbench","1 %s each"%("gear" if id=="watch" else "crystal")]]
+				"gear","crystal": return [["", "A generator takes 3 gears, 2 crystals and 4 metal."]]+([["Sell to Captain Hale","$4 each"]] if id=="gear" else [])
 				"crates": return [["", "Plant a full crate at a mound, sell it at the dock or open it for %d bananas at the storehouse." % town.shots_per_crate()]]
 				"suckers": return [["", "One crate per new tree. Hold E at a mound in the field, or leave it to your farmers."]]
 				"pack": return [["", "Walk into the village to unload your pack into the stockpile."]]

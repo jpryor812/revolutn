@@ -1,15 +1,15 @@
 extends Node
-## Wages settle at 11:59 pm. The clock rolls over at midnight without moving the player.
+## Wages settle at 10 am. The clock rolls over at midnight without moving the player.
 
 signal announce(message: String, seconds: float)
 signal bugle(count: int)          ## dust on the north road: about 15 minutes to go
-signal payday                     ## 11:59 pm: the books
+signal payday                     ## 10 am: the books
 signal morning(day: int)
 
 const GameClock = preload("res://scripts/core/game_clock.gd")
 const CombatData = preload("res://scripts/combat/combat_data.gd")
 const START_HOUR := 6.0           # you step off the ship
-const PAYDAY := 23 * 60 + 59
+const PAYDAY := 10 * 60
 const HOME_RADIUS := 190.0        # the village, its road and the dock
 const WAIT_SPEED := 6.0
 const MARCH_MINUTES := 9.0        # from forming up to the bridge
@@ -20,6 +20,51 @@ var player: Node3D
 var home := Vector3.ZERO
 var world: Node3D                 # scripts/town/town_world.gd
 var waiting := false
+var sim_until := INF
+var sim_target := ""
+const SIM_SPEED := 16.0
+
+func simulating() -> bool:
+	return sim_until != INF
+
+func event_target(rows:Array) -> Dictionary:
+	var start:float=clock.day*1440.+clock.minute
+	var next:float=clock.day*1440.+PAYDAY+(1440 if clock.minute>=PAYDAY else 0)
+	var title:="10 am accounts"
+	for row in rows:
+		var due:=floorf(start)+float(row.left)
+		# Leave preparation time before village fights and departures.
+		if due-15. < next:
+			next=due-15.
+			title=String(row.title).trim_suffix(" in")
+	return {"at":next,"name":title}
+
+func unsafe_to_sim() -> bool:
+	if not player.is_alive() or clock.held() or warned or world.raid.active: return true
+	var main=world.main
+	if main.build_mode.enabled or main.management.building or main.story.card.is_open or main.inventory_screen.is_open: return true
+	if player.focus and player.focus.active: return true
+	for enemy in main.director.alive:
+		if is_instance_valid(enemy) and enemy.is_alive() and enemy.global_position.distance_to(player.global_position)<60.: return true
+	return false
+
+func toggle_sim() -> void:
+	if waiting:
+		stop_waiting()
+		return
+	var main=world.main
+	var event:=event_target(main.campaign.community.timers())
+	if unsafe_to_sim() or event.at<=clock.day*1440.+clock.minute:
+		announce.emit("Stay at normal speed • Event imminent, busy or in danger",3.)
+		return
+	sim_until=event.at
+	sim_target=event.name
+	waiting=true
+	main.fast_forward=false
+	if main.management.active: main.management.set_speed(SIM_SPEED)
+	else: Engine.time_scale=SIM_SPEED
+	announce.emit("16×   •   "+sim_target+"   •   T to stop",3.)
+
 var first_due := -1.0
 var warned := false
 var night_warned:=false
@@ -47,11 +92,11 @@ func bind(town_world: Node3D) -> void:
 var river_seed:=randi()
 var last_rush:=-1
 var last_garrison:=0
-## The opening: the scouts on day 1, 8 troops at 11 pm on day 2, then the first garrison on day 5
+## The opening: the scouts on day 1, 8 troops at 11 pm on day 2, then the first garrison on day 4
 ## and one every third day after. River rushes only start after the first garrison.
 const SECOND_DAY:=2
 const SECOND_SIZE:=8
-const FIRST_GARRISON:=5
+const FIRST_GARRISON:=4
 var second_done:=false
 
 func second_pending() -> bool:
@@ -66,8 +111,17 @@ func company() -> Node:
 	return world.main.get("company") if world and world.get("main") else null
 
 func garrison_day() -> int:
-	if last_garrison==0: return maxi(FIRST_GARRISON,clock.day)
-	return last_garrison+3
+	var due=maxi(clock.day, maxi(FIRST_GARRISON,last_garrison+1))
+	return due+posmod(FIRST_GARRISON-due,3)
+
+## The same as a ticking clock for the corner of the screen (countdowns.gd), or {} if you don't know.
+func troops_due() -> Dictionary:
+	if company() and company().competition.won or world==null or world.raid.active: return {}
+	if second_pending():
+		if intel()<1: return {}
+		return {"title":"Troops return in","left":ceili((maxi(SECOND_DAY,clock.day)-clock.day)*1440+1380-clock.minute)}
+	if first_due!=-2 or intel()<2: return {}
+	return {"title":"Garrison attacks in","left":ceili((garrison_day()-clock.day)*1440+1380-clock.minute)}
 
 ## "" until you've read their orders. Then the follow-up attack, then the garrison.
 func countdown() -> String:
@@ -85,7 +139,7 @@ func river_time(week:int) -> int:
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=river_seed+week
 	var d:=week*7+rng.randi_range(2 if week==0 else 1,7)
-	while d%3==0: d+=-1 if d==week*7+7 else 1
+	while d>=FIRST_GARRISON and (d-FIRST_GARRISON)%3==0: d+=-1 if d==week*7+7 else 1
 	return (d-1)*1440+rng.randi_range(1260,1680)
 
 func river_week() -> int:
@@ -146,6 +200,13 @@ func _process(_delta: float) -> void:
 	if clock == null:
 		return
 	CombatData.night = clock.daylight() < .25
+	if simulating():
+		var current:float=clock.day*1440.+clock.minute
+		if current>=sim_until or unsafe_to_sim() or Engine.time_scale!=SIM_SPEED:
+			var target:=sim_target
+			stop_waiting()
+			announce.emit("Normal speed   •   "+target,3.)
+		return
 	if waiting and (not player.is_alive() or clock.held() or clock.minute >= _wait_until or (world and world.raid.active)):
 		stop_waiting()
 
@@ -154,6 +215,7 @@ func _on_minute(_day: int, m: int) -> void:
 		return
 	if not paid and m >= PAYDAY:
 		paid = true
+		world.advance_books()
 		payday.emit()
 
 func _rollover(number: int) -> void:
@@ -165,7 +227,7 @@ func _rollover(number: int) -> void:
 	raided = false
 	paid = false
 	if world and world.has_method("rollover"): world.rollover()
-	stop_waiting()
+	if not simulating(): stop_waiting()
 	morning.emit(number)
 
 func next_day() -> void:
@@ -178,7 +240,7 @@ func next_event() -> Array:
 	var now: float = clock.minute
 	if not events or raid_minute() == INF:
 		return []
-	if not paid and PAYDAY<bugle_minute(): return [PAYDAY,"wages at 11:59 pm"]
+	if not paid and PAYDAY<bugle_minute(): return [PAYDAY,"wages at 10 am"]
 	if next_march()<=1440 and (warned or not is_river()): return [next_march() if warned else bugle_minute(),"the raid"]
 	return [1440.0,"midnight"]
 
@@ -200,6 +262,12 @@ func start_waiting() -> bool:
 func stop_waiting() -> void:
 	if waiting:
 		waiting = false
+		if simulating():
+			sim_until=INF
+			sim_target=""
+			if world.main.management.active:
+				world.main.management.set_speed(1.)
+				return
 		Engine.time_scale = 1.0
 
 func save_state() -> Dictionary:

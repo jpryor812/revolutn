@@ -247,6 +247,7 @@ func _recovery() -> void:
 				town.hire("nena", "shipper")
 				town.hire("lupe", "guard")
 				style.walls = 3                     # and two barricades and a wall out of the same timber
+			if town.plants().size()>=6 and town.capacity()==8: town.expand()
 			_day(town, style, SKILL[skill])
 			cash.append(town.money)
 			town.next_day()

@@ -5,8 +5,10 @@ const LIST={
 	"stand":["NOT a Banana Stand",2,1,1,10],
 	"rum":["Platanera Rum",4,1,4,8],
 	"canoe":["Leaf canoes",6,2,12,4],
-	"arms":["Banana Repeaters",8,3,24,3]}
-const GOODS=["bananas","rum glasses","canoes","repeaters"]
+	"arms":["Banana Repeaters",8,3,24,3],
+	"bakery":["Village bakery",3,1,4,4],
+	"chips":["Banana chips",4,1,4,5]}
+const GOODS=["bananas","rum glasses","canoes","repeaters","loaves","chip bags"]
 
 static func lock_reason(id,level,rank):
 	if id not in LIST: return ""
@@ -15,13 +17,45 @@ static func lock_reason(id,level,rank):
 
 ## Customers in a day. The banana stand goes by its vendor's sales level: 10–15 at level 1, five more
 ## for each level after that. Every partner village sends two more to any shop.
-static func visitors(t,id:="rum"):
-	var more:int=2*int(t.civic.get("partners",0))
-	if id!="stand": return 4+int(t.civic.get("owner_level",1))+more
+static func visitors(t,id:="rum",level:=0):
+	var workers=t.with_job(id)
+	if level==0:
+		if workers.is_empty(): return 0
+		level=t.level(workers[0],id)
+	var partners=2*int(t.civic.get("partners",0))
+	var row=t.civic.get("shop_sales",{}).get(id,{})
+	var luck=int(row.get("luck",0)) if row.get("day",0)==t.day else SPREAD/2
+	var audience=t.present().size()*2+partners+maxi(0,t.happiness()-40)/5
+	var draw=(10+5*(level-1)+luck if id=="stand" else 4+level*2)+partners
+	return mini(draw,audience+level)
+
+static func units_per_customer(id):
+	return 2 if id=="stand" else 1
+
+static func crate_budget(t,id,remaining=true):
+	if not t.civic.get("shops",{}).has(id) or t.with_job(id).is_empty(): return 0
+	var row=t.civic.get("shop_sales",{}).get(id,{})
+	var sold=int(row.get("sales",0)) if remaining and row.get("day",0)==t.day and t.minute<CLOSE else 0
+	var need=(visitors(t,id)-sold)*units_per_customer(id)-int(row.get("left",0) if remaining else 0)
+	return maxi(0,ceili(float(need)/LIST[id][4]))
+
+## What the stand should take on an ordinary day, in dollars, with `crates` to sell. Each customer
+## buys two bananas at 50 cents.
+static func stand_income(t,crates:int) -> int:
 	var who=t.with_job("stand")
-	if who.is_empty(): return 0
+	if who.is_empty() or not t.civic.get("shops",{}).has("stand"): return 0
+	return mini(crowd(t,who[0]).x+SPREAD/2+2*int(t.civic.get("partners",0)),crates*5)
+
+## What it has taken today, and what today's last customers should still bring.
+static func stand_today(t) -> int:
 	var row=t.civic.get("shop_sales",{}).get("stand",{})
-	return crowd(t,who[0]).x+more+(int(row.get("luck",0)) if row.get("day",0)==t.day else SPREAD/2)
+	return int(row.get("income",0)) if row.get("day",0)==t.day else 0
+
+static func stand_rest(t,crates:int) -> int:
+	if t.minute>=CLOSE or t.with_job("stand").is_empty() or not t.civic.get("shops",{}).has("stand"): return 0
+	var row=t.civic.get("shop_sales",{}).get("stand",{})
+	if row.get("day",0)!=t.day: row={"left":row.get("left",0)}
+	return clampi(visitors(t,"stand")-int(row.get("sales",0)),0,crates*5+int(row.get("left",0))/2)
 
 const SPREAD:=5
 static func crowd(t,p) -> Vector2i:
@@ -29,16 +63,14 @@ static func crowd(t,p) -> Vector2i:
 	return Vector2i(low,low+SPREAD)
 
 ## Stored crates the open shops still want today (tomorrow's, once they've shut).
-static func wanted(t) -> int:
+static func processing_demand(t) -> int:
+	var need=0
+	for id in ["stand","rum","bakery","chips"]: need+=crate_budget(t,id)
+	return need-t.crates_at("store").filter(func(x):return t.trade.stage(x)==2).size()
+
+static func wanted(t,remaining=true) -> int:
 	var n:=0
-	for id in LIST:
-		if not t.civic.get("shops",{}).has(id) or t.with_job(id).is_empty(): continue
-		if id!="stand":
-			n+=2
-			continue
-		var row=t.civic.get("shop_sales",{}).get("stand",{})
-		if row.get("day",0)!=t.day or t.minute>=CLOSE: row={}
-		n+=clampi(ceili((2.*(visitors(t,"stand")-int(row.get("sales",0)))-int(row.get("left",0)))/10.),0,4)
+	for id in t.civic.get("shops",{}): n+=crate_budget(t,id,remaining)
 	return n
 
 ## Crates the stand goes through in a whole day, for the shipping forecast.
@@ -63,16 +95,22 @@ static func run(t):
 		var spec=LIST[id]
 		if row.left==0:
 			var stock=t.crates_at("store").filter(func(x):return not t.trade.rotten(x))
-			if stock.size()<=t.reserve: continue
-			stock.sort_custom(func(a,b):return a.born<b.born)
+			var processing=id in ["stand","bakery","chips","rum"] and c.get("process_old",true)
+			if not processing: stock=stock.filter(func(x):return t.trade.stage(x)<2)
+			if c.get("routing","shops")=="export" and not t.trade.open_contracts().is_empty():
+				stock=stock.filter(func(x):return t.trade.stage(x)==2)
+				if t.count("store")<=t.reserve: continue
+			if stock.is_empty() or t.count("store")<=t.reserve: continue
+			stock.sort_custom(func(a,b):return t.trade.hours_left(a)<t.trade.hours_left(b))
 			var x=stock.front()
-			row.baked=id=="stand" and t.trade.hours_left(x)<=6
+			row.baked=id=="stand" and t.trade.stage(x)==2
+			row.used=int(row.get("used",0))+1
 			row.left=spec[4]
 			t._move(x,"retail")
 		var units=mini(row.left,2 if id=="stand" else 1)
 		row.left-=units
 		row.sales+=1
-		if id=="stand" and row.sales%3==0: t.practice(workers[0])   # selling is how you learn to sell
+		if id=="bakery": c.bread_day=t.day
 		var half=spec[3]*units+int(c.get("half",0))
 		var product=GOODS[LIST.keys().find(id)]
 		if row.baked:
@@ -85,7 +123,9 @@ static func run(t):
 		t.happened.emit("customer",{"shop":id,"product":product})
 		if id=="arms" and row.sales==1: c.anger=int(c.get("anger",0))+1
 		if id=="rum" and row.sales==1 and randi_range(1,4)==1:
-			if t.money>=5: t.book(-5,"mishap","Rum fine")
+			if t.money>=5:
+				t.book(-5,"mishap","Rum fine")
+				row.fine=5
 			else: row.left=0
 			t.happened.emit("collector",{})
 
@@ -102,4 +142,4 @@ static func rows(t,items):
 			if row.get("day",0)!=t.day: row={}
 			why="L → Hiring • Assign "+t.JOB_NAMES[id] if staff.is_empty() else "%s • %d/%d customers • $%d today"%[staff[0].name,row.get("sales",0),visitors(t,id),row.get("income",0)]
 		items.append({"line":spec[0],"value":why})
-	items.append({"say":"Open 8 am–8 pm. Nothing sells without a worker. Shops use stored crates above reserve. A better salesperson draws more people to the banana stand. Old fruit becomes bread and chips. Rum risks a fine. Selling guns adds one soldier per sales day."})
+	items.append({"say":"Open 8 am–8 pm. Nothing sells without a worker. Shops use stored crates above reserve. Sales skill, population and partners drive foot traffic. Old fruit becomes bread and chips. Rum risks a fine. Selling guns adds one soldier per sales day."})

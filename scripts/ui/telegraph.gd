@@ -18,6 +18,9 @@ var day: Node
 var deadline := 0.
 var last_minute := -1
 var duration := 8.
+var foot := Paper.label("",12,Color("21564b"),null,true)
+var news := false        # good news rather than soldiers: no clock to run down
+var waiting: Array = []  # more of it, shown one after the other
 
 func _ready():
 	hide()
@@ -36,9 +39,39 @@ func _ready():
 	tape.add_child(stack)
 	stack.add_child(headline)
 	stack.add_child(body)
-	stack.add_child(Paper.label("PLATANERA   •   PRIORITY WIRE                  Y   Fast travel home",12,Color("21564b"),null,true))
+	stack.add_child(foot)
+
+## Good news off the wire, in green. Soldiers on the way go first.
+var town
+func record(title,details):
+	if not town: return
+	var logbook=town.civic.get("wire_history",[])
+	logbook.push_front([Paper.when(town.trade.now()),title,details])
+	if logbook.size()>80: logbook.pop_back()
+	town.civic.wire_history=logbook
+
+func notice(title:String,details:String,queued:=false) -> void:
+	if not queued: record(title,details)
+	if visible:
+		waiting.append([title,details])
+		return
+	news=true
+	headline.text=title
+	headline.add_theme_color_override("font_color",Color("17692f"))
+	body.text=details
+	foot.text="PLATANERA   •   CABLE & WIRELESS"
+	elapsed=0.
+	pulse=0
+	duration=6.5
+	show()
+	set_process(true)
+	_process(0.)
 
 func warn(cycle:Node,details:String):
+	record("TROOP WARNING",details)
+	news=false
+	headline.add_theme_color_override("font_color",RED)
+	foot.text="PLATANERA   •   PRIORITY WIRE                  Y   Fast travel home"
 	day=cycle
 	deadline=cycle.next_march()
 	body.text=details
@@ -52,14 +85,18 @@ func warn(cycle:Node,details:String):
 
 func _process(delta):
 	elapsed+=delta
-	var remaining:=maxi(0,ceili(deadline-day.clock.minute))
-	if remaining!=last_minute:
-		headline.text="SOLDIERS   /   March begins in %d min"%remaining if remaining else "SOLDIERS   /   On the move"
-		last_minute=remaining
-	if remaining==0: duration=minf(duration,elapsed+.55)
+	if not news:
+		var remaining:=maxi(0,ceili(deadline-day.clock.minute))
+		if remaining!=last_minute:
+			headline.text="SOLDIERS   /   March begins in %d min"%remaining if remaining else "SOLDIERS   /   On the move"
+			last_minute=remaining
+		if remaining==0: duration=minf(duration,elapsed+.55)
 	if elapsed>=duration:
 		hide()
 		set_process(false)
+		if not waiting.is_empty():
+			var next:Array=waiting.pop_front()
+			notice(next[0],next[1],true)
 		return
 	var screen=get_viewport_rect().size
 	var w=clampf(screen.x*.43, minf(395.,screen.x-132.),560.)
@@ -70,7 +107,7 @@ func _process(delta):
 	var enter=smoothstep(0.,.25,elapsed)
 	var exit=smoothstep(duration-.35,duration,elapsed)
 	var feed=smoothstep(.23,.97,elapsed)*(1.-exit)
-	position=Vector2(lerpf(-115.,14.,enter*(1.-exit)),maxf(76.,screen.y*.105))
+	position=Vector2(lerpf(-115.,14.,enter*(1.-exit)),maxf(76.,screen.y*.105) if not news else maxf(140.,screen.y*.165))
 	tape.position=Vector2(roundf(w*(feed-1.)),(h-tape.size.y)*.5)
 	if pulse<PULSES.size() and elapsed>=PULSES[pulse]:
 		Sfx.play_ui(self,"wire_dash" if pulse==2 else "wire_dot",-17.)

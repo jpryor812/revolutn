@@ -4,6 +4,8 @@ const SIZE := 2048
 const STEP := 4.0
 const RADIUS := 14
 var marks := {}
+var revision := 0
+var footsteps := Image.create(SIZE, SIZE, false, Image.FORMAT_L8)
 var last := Vector2i.MAX
 var chart := Image.create(SIZE, SIZE, false, Image.FORMAT_L8)
 var texture := ImageTexture.create_from_image(chart)
@@ -50,6 +52,8 @@ func _stamp(c: Vector2i) -> void:
 	if marks.has(c) or not Rect2i(0,0,SIZE,SIZE).has_point(c):
 		return
 	marks[c] = true
+	revision += 1
+	footsteps.set_pixelv(c,Color.WHITE)
 	for y in range(maxi(0,c.y-RADIUS),mini(SIZE,c.y+RADIUS+1)):
 		for x in range(maxi(0,c.x-RADIUS),mini(SIZE,c.x+RADIUS+1)):
 			var a := 1.0-smoothstep(8.,14.,c.distance_to(Vector2i(x,y)))
@@ -62,6 +66,8 @@ func save_state() -> Array:
 
 func restore(saved: Array) -> void:
 	marks.clear()
+	revision += 1
+	footsteps.fill(Color.BLACK)
 	last = Vector2i.MAX
 	chart.fill(Color.BLACK)
 	dirty = true

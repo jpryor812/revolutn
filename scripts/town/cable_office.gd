@@ -43,7 +43,7 @@ func _spec() -> Dictionary:
 	return {"title": "Cable Office", "who": "PUERTO PLATANERA  ·  WIRE OPEN 6 AM TO MIDNIGHT  ·  REPUTATION %s" % _stars(trade.rep),
 		"corner": Paper.dollars(town.money), "paper": "form", "band": Paper.NAVY, "seal": "C&W", "form": "WIRE NO. %04d" % (1900 + town.day * 7),
 		"width": 720.0, "items": items, "close": "Close the window",
-		"footer": "Fruit lasts %s from the knife. Captain Hale sails at noon, every day." % Paper.span(trade.shelf_minutes())}
+		"footer": "Fruit lasts %s from the knife. Captain Hale sails at 10 am, every day." % Paper.span(trade.shelf_minutes())}
 
 static func _stars(n: int) -> String:
 	return "★".repeat(mini(n, 8)) + ("☆" if n < 8 else "") if n > 0 else "UNKNOWN"

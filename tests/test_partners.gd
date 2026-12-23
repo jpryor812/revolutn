@@ -29,28 +29,31 @@ func run():
 		g.ui.index=k
 		g.ui.council([],v)
 		check(v.tasks.size()==2 and not g.buy_village(v),"Two requests required")
-	check(t.civic.xp_total-xp==50,"10 + 5 + 15 + 20 XP")
+	check(t.civic.xp_total-xp==14,"Flat discovery XP, 4 + 2 + 4 + 4")
 	var v=g.s.villages[2]
 	var money=t.money
 	for q in v.tasks: g.finish_task(v,q,true)
 	check(t.money==money-100 and g.buy_village(v),"Skip both and commit")
 	g._village_fights()
 	check(g.defending(2).is_empty(),"Time to prepare")
-	c.minute+=60
+	c.minute+=120
 	g._village_fights()
-	check(g.defending(2).size()==3,"Defense launches")
+	check(g.defending(2).size()==8,"Defense launches")
 	for a in g.defending(2): a.take_damage(9999)
 	g._village_fights()
-	check(v.owner==0 and v.residents.size()==3 and t.civic.partners==1,"Partner joins")
+	check(v.owner==0 and v.seats==3 and t.civic.partners==1,"Partner joins")
+	for k in [0,2,3]: g.pick(v,k)
+	g.welcome(v)
+	check(v.residents.size()==3 and t.civic.sharing==1,"Welcome chosen volunteers")
 	g.partner_day(2)
 	g.partner_day(4)
-	check(t.count("store")==18,"8 then 10 crates")
+	check(t.trade.slots()==t.trade.boats()*2+1,"Partner adds a contract slot")
 	g.partner_day(7)
 	g.partner_day(10)
-	check(t.count("store")==18 and t.person(v.residents[0]).has("away"),"Trouble and departure")
+	check(t.civic.partners==0 and t.person(v.residents[0]).has("away"),"Trouble and departure")
 	g.resolve(v)
 	g.partner_day(11)
-	check(t.count("store")==36,"Delivery restored")
+	check(t.civic.partners==1,"Contract slot restored")
 	var ex=m.expedition
 	raid_check(m)
 	check(t.civic.get("burned_huts",0)==1 and t.plants().any(func(q):return q.has("burnt")),"Housing and tree loss")
@@ -59,7 +62,7 @@ func run():
 	for j in ex.camps[i].left: ex.down(null,i)
 	check(ex.camps[i].clear and m.company.front.state.held.values()[0].escort,"Clear camp and escort")
 	ex.reset()
-	check(not ex.bases.has(i),"No camp respawn")
+	check(ex.bases.has(i) and ex.camps[i].clear and not ex.troops.has(i),"Cleared site remains without troops")
 	await process_frame
 	quit(fails)
 

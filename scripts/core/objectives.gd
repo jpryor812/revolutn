@@ -81,7 +81,7 @@ func steps() -> Array:
 	elif request=="":
 		out.append(["business",false,main.campaign.lesson(),Vector3.INF])
 	elif request=="chencho":
-		out.append(["grove",false,"L → Hiring • Make Chencho and Tomás farmers. They replant automatically (%d/2)."%q.planted(),VL.at(VL.FIELD.get_center())])
+		out.append(["grove",false,("Chencho and Tomás are replanting the first two crates (%d/2)" if q.FARMERS.all(q.farming) else "L → Hiring • Make Chencho and Tomás farmers. They replant the first two crates (%d/2)")%q.planted(),VL.at(VL.FIELD.get_center())])
 	elif t.suckers > 0:
 		var i: int = t.next_free_plot()
 		if i >= 0:
@@ -101,6 +101,9 @@ func _update() -> void:
 	var next: Array = []
 	if main.survivor.dead:
 		next = ["down", false, "", Vector3.INF]
+	elif not main.story.someone_down().is_empty():
+		var hurt: Dictionary=main.story.someone_down()
+		next=["revive",false,"%s is down! Stand beside them and hold E to wake them   •   %d bananas"%[hurt.name,main.town_world.town.revive_bananas],VL.at(hurt.pos)]
 	elif raid.active:
 		var front: Node=main.company.front
 		var ridge: bool=raid.targets.has("ridge") and (main.company.at_north() or not raid.targets.has("port") or front.state.sites.ridge.hold>0)

@@ -37,12 +37,10 @@ func build(terrain: Node3D) -> void:
 	_plaza()
 	_dock()
 	_gate_and_signs()
-	_field(8)
-	_field(16)
-	_field(48)
-	field_size(8)
+	for size in range(8,49,4): _field(size)
 	works = Works.new()
 	works.build(self)
+	field_size(8)
 	life = Life.new()
 	life.build(self)
 	_night_lights()
@@ -545,29 +543,35 @@ func _gate_and_signs() -> void:
 var soil_sets: Array=[]
 func field_size(slots:int) -> void:
 	for i in soil_sets.size():
-		for node in soil_sets[i]: node.visible=slots==[8,16,48][i]
+		for node in soil_sets[i]: node.visible=slots==8+4*i
 	# The tilled ground painted on the terrain follows the same size.
-	var rect: Rect2 = (VL.FIELD if slots==48 else (Rect2(8,3,16,17) if slots==16 else VL.SMALL_FIELD)).grow(.9)
+	var rect: Rect2 = VL.cultivated(slots).grow(.9)
 	var a: Vector2 = RL.to_world(rect.position)
 	var b: Vector2 = RL.to_world(rect.end)
 	if land and land.ground_material:
 		land.ground_material.set_shader_parameter("field_rect", Vector4(a.x, a.y, b.x, b.y))
+		var partial:=Vector3.ZERO
+		for col in [1,4,0,5]:
+			if VL.depth(slots,col)==4:
+				var start:=RL.to_world(Vector2(4.+4.*col,3.))
+				partial=Vector3(start.x-.9,start.x+4.9,start.y-.9)
+		land.ground_material.set_shader_parameter("partial_lane",partial)
 
 func _field(slots:int) -> void:
-	var full:=slots==48
 	var r := RandomNumberGenerator.new()
 	r.seed = 8
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var soil := Color("7a4229").srgb_to_linear()
 	var dark := Color("55301f").srgb_to_linear()
-	var z0 := (VL.FIELD.position.y if full else VL.SMALL_FIELD.position.y) + .6
 	var z1 := VL.FIELD.end.y - .6
 	var steps := 84
 	var across := [-.62, -.38, -.14, .14, .38, .62]
 	var up := [-.03, .055, .095, .095, .055, -.03]
 	for row in VL.FIELD_ROWS:
-		if (slots==8 and row not in [14.,18.]) or (slots==16 and (row<10 or row>22)): continue
+		var depth:=VL.depth(slots,VL.FIELD_ROWS.find(row))
+		if depth==0: continue
+		var z0:=VL.lane_start(depth)+.6
 		var rows: Array = []
 		for i in steps + 1:
 			var z := lerpf(z0, z1, float(i) / steps)
@@ -603,7 +607,6 @@ func _field(slots:int) -> void:
 
 ## Dead leaves pulled off the plants and laid along the rows to keep the soil damp.
 func _mulch(r: RandomNumberGenerator,slots:int) -> MultiMeshInstance3D:
-	var full:=slots==48
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for side in 2:
@@ -625,9 +628,10 @@ func _mulch(r: RandomNumberGenerator,slots:int) -> MultiMeshInstance3D:
 	_kit["mulch"].surface_set_material(0, load(ART + "art.tres"))
 	var at: Array = []
 	for row in VL.FIELD_ROWS:
-		if (slots==8 and row not in [14.,18.]) or (slots==16 and (row<10 or row>22)): continue
-		for i in 46:
-			var p := Vector2(row + r.randfn(0.0, .55), r.randf_range((VL.FIELD.position.y if full else VL.SMALL_FIELD.position.y) + .8, VL.FIELD.end.y - .8))
+		var depth:=VL.depth(slots,VL.FIELD_ROWS.find(row))
+		if depth==0: continue
+		for i in 6*depth:
+			var p := Vector2(row + r.randfn(0.0, .55), r.randf_range(VL.lane_start(depth) + .8, VL.FIELD.end.y - .8))
 			var up := .09 * clampf(1.0 - absf(p.x - row) / .62, 0.0, 1.0)
 			at.append(Transform3D(Basis.from_euler(Vector3(r.randf_range(-.12, .12), r.randf() * TAU, 0)).scaled(Vector3.ONE * r.randf_range(.6, 1.15)), _ground(p) + Vector3(0, up, 0)))
 	return _many("mulch", at, 60.0, false)

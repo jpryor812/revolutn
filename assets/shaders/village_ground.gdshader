@@ -17,6 +17,7 @@ uniform sampler2D masks2 : filter_linear, repeat_disable; // dry crown, damp sha
 uniform vec4 mask_area = vec4(0.0, 0.0, 1.0, 1.0);
 // The part of the painted field that is tilled now (world x0, z0, x1, z1): the starting patch,
 // or the whole field once it is expanded. Outside it the field stays grass.
+uniform vec3 partial_lane = vec3(0.0);
 uniform vec4 field_rect = vec4(-1e5, -1e5, 1e5, 1e5);
 uniform bool detailed = false;
 uniform bool stone = false;
@@ -125,13 +126,18 @@ void fragment(){
 			base = mix(base, texture(rock_tex, p * .9).rgb * vec3(1.15, 1.0, .84), stones * fringe * .9);
 			base *= 1.0 - m2.a * .30 * path;
 			// Wheel ruts and a grassy crown down the middle of the north road.
-			float north = (1.0 - smoothstep(-34.0, -18.0, wp.z)) * smoothstep(-218.0, -200.0, wp.z);
-			float across = UV2.x + .22 * (macro - .5);
-			base *= 1.0 - .20 * exp(-pow((abs(across) - .82) / .19, 2.0)) * north * path;
+			float north = (1.0 - smoothstep(-34.0, -18.0, wp.z)) * path;
+			float lane = min(abs(UV2.x + .18*(macro-.5)), abs(UV2.y + .15*(mid-.5)));
+			float rut = 1.0 - smoothstep(.055, .21, abs(lane-.82) + (crumb-.5)*.09);
+			float crown = (1.0 - smoothstep(.04,.58,lane)) * smoothstep(.24,.72,mid+.2*(hs.r-.5));
+			base = mix(base, grass, crown*north*.54);
+			base *= 1.0 - (.18+.25*mid)*rut*north;
+			base += vec3(.038,.024,.011)*north*(1.0-smoothstep(.0,.10,abs(lane-1.05)))*crumb;
 			// Field soil: dark, rich, turned earth.
 			field = smoothstep(.4, .6, m.b + (hs.g - .5) * .35 + (mid - .5) * .2);
 			vec2 ragged = vec2(wp.x, wp.z) + (vec2(mid, hs.g) - .5) * 1.1;
 			field *= step(field_rect.x, ragged.x) * step(ragged.x, field_rect.z) * step(field_rect.y, ragged.y) * step(ragged.y, field_rect.w);
+			if (ragged.x > partial_lane.x && ragged.x < partial_lane.y && ragged.y < partial_lane.z) field = 0.0;
 			vec3 soil = earth * vec3(.46, .50, .56);
 			// Rows run every 3 m from x = 5.5: a damp dark furrow between them, hoe lines, dry crumbs.
 			float lane_ = cos((wp.x - 5.5 + (mid - .5) * .5) * 2.0944);

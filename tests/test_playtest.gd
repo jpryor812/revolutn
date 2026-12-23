@@ -46,7 +46,7 @@ func trade_rules() -> void:
 	nico.arrives=1
 	t.hire("nico","shipper")
 	var lv:int=t.level(nico,"shipper")
-	check(t.sales_bonus()==4+4*lv and t.JOB_NAMES.shipper=="Salesperson","A level %d salesperson adds %d%%"%[lv,t.sales_bonus()])
+	check(t.sales_bonus()==2*lv and t.JOB_NAMES.shipper=="Salesperson","A level %d salesperson adds %d%%"%[lv,t.sales_bonus()])
 	var o:Dictionary=tr._offer_from(tr.port("miami"),"Buyer",10,5,0.)
 	tr.set_ship_by(o,10)
 	tr.offers=[o]
@@ -138,7 +138,7 @@ func run() -> void:
 	var p:Dictionary=t.person(h.uid)
 	check(is_equal_approx(g.salary(h),6.),"Signed at $6")
 	t.civic.xp[p.id+"logger"]=int(t.civic.xp.get(p.id+"logger",0))+16
-	check(is_equal_approx(g.salary(h),6.5) and g.upkeep()==7,"One level up, in any job: $6.50")
+	check(is_equal_approx(g.salary(h),6.) and g.upkeep()==6,"No raises: what they signed for")
 	t.civic.xp[p.id+"logger"]=0
 	check(g.salary(h)>=6.,"It never goes below what they signed for")
 
@@ -202,14 +202,16 @@ func run() -> void:
 			var spot:Vector2=g.quest_spot(n,q)
 			var far:float=spot.distance_to(g.place(n+3))
 			check(far>=40. and far<=111. and g._walkable(g.place(n+3),spot,false),"%s: %s is %d m off, on a walkable line"%[v.name,q.key,far])
-	check(g.quest_rings().size()==8 and m.expedition.rings().size()>=8,"Each has a circle on the maps")
+	check(g.quest_rings().is_empty(),"No search circles before choosing a request")
+	g.toggle_tracking(g.s.villages[0],g.s.villages[0].tasks[0])
+	check(g.quest_rings().size()==1,"One village search circle at a time")
 	for ring in g.quest_rings(): if ring.r<19.: check(false,"The circle must cover the spot")
 	var v0:Dictionary=g.s.villages[0]
 	m.survivor.global_position=c.scene.point(g.quest_spot(0,v0.tasks[0]))+Vector3(2,.3,0)
 	for i in 8: await physics_frame
 	c.here=Vector2(m.survivor.global_position.x,m.survivor.global_position.z)
 	g.field_tasks()
-	check(g.props.has("0mule"),"The mule is standing there")
+	check(g.props.has("0:mule"),"The mule is standing there")
 
 	# A village fight always ends.
 	m.survivor.health.max_health=1e9
@@ -264,7 +266,7 @@ func run() -> void:
 		t.minute+=1.
 	var sales:Dictionary=t.civic.shop_sales.stand
 	check(sales.sales>=10 and sales.sales<=15 and t.money-till>=sales.sales,"A level 1 day: %d customers, $%d"%[sales.sales,t.money-till])
-	check(int(t.civic.xp.inesshipper)>=3,"Selling teaches selling")
+	check(int(t.civic.xp.inesshipper)==0,"Selling doesn't change anyone's level")
 	check(m.story._shop_row(ines).size()==1,"The talk card offers the stand")
 	t.civic.partners=villages
 

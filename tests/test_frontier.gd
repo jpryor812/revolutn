@@ -19,8 +19,10 @@ func run():
 	var ex=m.expedition
 	var raid=m.town_world.raid
 	d.first_due=-2
+	d.second_done=true
+	d.last_garrison=5
 	d.river_seed=0
-	while d.river_time(0)%1440>=25: d.river_seed+=1
+	while d.river_time(0)%1440>=25 or d.river_time(0)<5*1440: d.river_seed+=1
 	var when=d.river_time(0)-31
 	c.day=1+when/1440
 	c.minute=when%1440
@@ -37,8 +39,10 @@ func run():
 	c.advance(1)
 	check(raid.river and raid.sent==6,"Midnight dispatch")
 	raid.load_state({})
-	c.day=9
-	t.day=9
+	d.last_garrison=8
+	d.last_rush=1
+	c.day=11
+	t.day=11
 	c.minute=1380.
 	d._dispatch()
 	check(raid.garrison and raid.standing()==36,"Third garrison")
@@ -66,9 +70,12 @@ func run():
 			for n in ex.camps[q.camp].left: ex.down(null,q.camp)
 		g.field_tasks()
 		if key in ["jaguar","fiesta"]:
-			for j in 3: g.shot({"collider":g.props["0"+key]})
+			for j in 3: g.shot({"collider":g.props["0:"+key]})
 		if key in ["medicine","mule"]: g.found(q)
-		g.finish_task(v,q,false)
+		if g.BUILDS.has(key):
+			var work=g.build_job(0,q)
+			for j in work.left: work.done.call(Transform3D(Basis.IDENTITY,work.at+Vector3.RIGHT*2*j))
+		else: g.finish_task(v,q,false)
 		check(q.done,"Request "+key)
 	for i in 3:
 		if ex.camps[i].clear: continue

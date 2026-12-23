@@ -38,7 +38,7 @@ func bigger_fleet() -> void:
 	legacy.city="New York"
 	tr.contracts=[legacy]
 	tr.loading=89
-	t.minute=720.
+	t.minute=600.
 	t.crates=[]
 	tr.voyages=[]
 	for i in 2: t._new_crate("ship",Vector2.ZERO)
@@ -49,7 +49,7 @@ func bigger_fleet() -> void:
 		t.civic.erase("second_boat")
 		t.civic.fleet=[]
 		for i in n: t.civic.fleet.append("coaster")
-		t.minute=600.
+		t.minute=480.
 		tr._sailed_day=0
 		tr.voyages=[]
 		t.crates=[]
@@ -57,7 +57,7 @@ func bigger_fleet() -> void:
 		tr.loading=90
 		for i in 90: t._new_crate("ship",Vector2.ZERO)
 		var plan=tr.capacity_plan()
-		t.minute=720.
+		t.minute=600.
 		tr._sail()
 		var loads=tr.voyages.map(func(v):return v.good)
 		var big=0
@@ -73,7 +73,7 @@ func bigger_fleet() -> void:
 func mixed():
 	var tr=t.trade
 	t.civic.fleet=["coaster","schooner"]
-	t.minute=600.
+	t.minute=480.
 	tr._sailed_day=0
 	tr.voyages=[]
 	t.crates=[]
@@ -86,7 +86,7 @@ func mixed():
 	for i in 35: t._new_crate("ship",Vector2.ZERO)
 	var plan=tr.capacity_plan()
 	check(tr.sale_problem(0)!="" and tr.sale_problem(1)!="","Protect signed routes and capacity")
-	t.minute=720.
+	t.minute=600.
 	tr._sail()
 	check(tr.voyages.size()==2 and tr.voyages[0].boat=="schooner" and tr.voyages[1].boat=="coaster","Use coaster on Gulf run")
 	for v in tr.voyages: check(plan[v.contract].eta==v.arrive and plan[v.contract].left==0,"ETA and hold agree")
@@ -128,12 +128,12 @@ func _initialize():
 	check(t.money==150 and tr.slots()==4 and tr.accept(11) and not tr.accept(12),"Second boat")
 	t.civic.partners=1
 	check(tr.accept(12) and tr.accept(13) and tr.accept(14) and not tr.accept(15),"Flexible partner slot")
-	t.minute=720
+	t.minute=600
 	for i in 8: t._new_crate("ship",Vector2.ZERO)
 	tr._sail()
 	check(tr.voyages.size()==2 and tr.voyages[0].contract!=tr.voyages[1].contract,"Two voyages")
 	for voyage in tr.voyages.duplicate(): tr._land(voyage)
-	check(t.money==188 and t.summary().dividends==2,"5% share on each completed contract")
+	check(t.money==173 and t.summary().dividends==2 and t.summary().fleet_cost==15,"Rounded 3%% shares, two crew bills and one fuel charge ($%d left)"%t.money)
 	bigger_fleet()
 	mixed()
 	t.stock.free()

@@ -1,33 +1,31 @@
 extends Control
-## The world map (M), after the notebook sketch: four company settlements in the corners
-## (yours top-left), sixteen villages joined by jungle paths, the General's palace in the middle
-## with a diamond of four villages around it, and specialists' tiny outposts off the paths. Clouds cover
-## everything you haven't explored. Places that exist in the 3D world (your capital, San Plátano,
-## the two council villages and the three outposts on the north road) uncover as you find them;
-## the rest of the republic stays under cloud for now.
+## M opens a local map of discovered places. The republic view shows company territory.
 const Paper = preload("res://scripts/ui/paper.gd")
 var game: Node             ## competition.gd
 var on_village: Callable   ## (k) open a council village's page
 var on_north: Callable     ## open San Plátano
+var _points=[]
 var _hover := -1
-var _jungle := false       ## showing the real jungle at full size instead of the republic
+var _jungle := true       ## showing the real jungle at full size instead of the republic
 
 const OWNER_INK := [Color("1f5b3d"), Color("a5402d"), Color("2f5d8f"), Color("7d4596")]
 const CORNERS := [Vector2(0.07, 0.11), Vector2(0.93, 0.11), Vector2(0.07, 0.89), Vector2(0.93, 0.89)]
 const PALACE := Vector2(0.5, 0.5)
 ## Villages: [position, name, what it is in the game]. "north" = San Plátano, "v0"/"v1" = council villages.
 const VILLAGES := [
-	[Vector2(0.28, 0.10), "San Plátano", "v2"], [Vector2(0.50, 0.17), "Piedra Alta", ""], [Vector2(0.72, 0.10), "Agua Clara", ""],
+	[Vector2(0.28, 0.10), "San Plátano", "v2"], [Vector2(0.50, 0.17), "Piedra Alta", "v4"], [Vector2(0.72, 0.10), "Agua Clara", "v7"],
 	[Vector2(0.09, 0.33), "Santa Esperanza", "v0"], [Vector2(0.17, 0.50), "Las Brisas", "v1"], [Vector2(0.09, 0.67), "Tres Palmas", "v3"],
-	[Vector2(0.91, 0.33), "La Ceiba", ""], [Vector2(0.83, 0.50), "Monte Verde", ""], [Vector2(0.91, 0.67), "El Mango", ""],
-	[Vector2(0.28, 0.90), "Los Cocos", ""], [Vector2(0.50, 0.83), "Río Dulce", ""], [Vector2(0.72, 0.90), "Valle de Oro", ""],
-	[Vector2(0.50, 0.33), "San Racimo", ""], [Vector2(0.35, 0.50), "Las Hojas", ""], [Vector2(0.65, 0.50), "Puerto Sol", ""],
-	[Vector2(0.50, 0.67), "El Tallo", ""]]
+	[Vector2(0.91, 0.33), "La Ceiba", "v5"], [Vector2(0.83, 0.50), "Monte Verde", "v8"], [Vector2(0.91, 0.67), "El Mango", "v9"],
+	[Vector2(0.28, 0.90), "Los Cocos", "v10"], [Vector2(0.50, 0.83), "Río Dulce", "v11"], [Vector2(0.72, 0.90), "Valle de Oro", "v6"],
+	[Vector2(0.50, 0.33), "San Racimo", "v12"], [Vector2(0.35, 0.50), "Las Hojas", "v13"], [Vector2(0.65, 0.50), "Puerto Sol", "v14"],
+	[Vector2(0.50, 0.67), "El Tallo", "v15"],
+	[Vector2(.26,.29),"Miraflores","v16"],[Vector2(.74,.29),"El Faro","v17"],
+	[Vector2(.26,.71),"La Isla","v18"],[Vector2(.74,.71),"Santa Rosa","v19"]]
 ## Paths between places: corner c<n> or village index.
 const PATHS := [["c0", 0], [0, 1], [1, 2], [2, "c1"], ["c0", 3], [3, 4], [4, 5], [5, "c2"],
 	["c1", 6], [6, 7], [7, 8], [8, "c3"], ["c2", 9], [9, 10], [10, 11], [11, "c3"],
 	[1, 12], [4, 13], [7, 14], [10, 15], [12, 13], [13, 15], [15, 14], [14, 12],
-	[12, "p"], [13, "p"], [14, "p"], [15, "p"]]
+	[12, "p"], [13, "p"], [14, "p"], [15, "p"],[0,16],[16,13],[2,17],[17,14],[9,18],[18,13],[11,19],[19,14]]
 ## Specialist outposts: one house and a well off the paths. The first three are the north-road posts.
 const OUTPOSTS := [Vector2(0.20, 0.21), Vector2(0.27, 0.36), Vector2(0.39, 0.25),
 	Vector2(0.63, 0.27), Vector2(0.75, 0.39), Vector2(0.26, 0.74), Vector2(0.77, 0.77), Vector2(0.60, 0.74)]
@@ -36,7 +34,6 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	custom_minimum_size = Vector2(760, 440)
 	clip_contents = true
-	_jungle = game != null and not game.co.main.expedition.rings().is_empty()   # something to look for
 
 func _p(v: Vector2) -> Vector2:
 	return Vector2(14, 10) + v * (size - Vector2(28, 20))
@@ -50,22 +47,15 @@ func _end(key) -> Vector2:
 ## Is village `k` uncovered on the map?
 func known(k: int) -> bool:
 	if not game.active: return false
-	match String(VILLAGES[k][2]):
-		"north": return game.co.s.get("discovered", false) or game.co.s.signed
-		"v0", "v1", "v2", "v3":
-			var v: Dictionary = game.s.villages[int(String(VILLAGES[k][2]).substr(1))]
-			return v.seen[0] or v.owner >= 0
-	return false
+	var v: Dictionary = game.s.villages[int(String(VILLAGES[k][2]).substr(1))]
+	return v.seen[0] or v.owner >= 0
 
 func owner(k: int) -> int:
 	if not game.active: return -1
-	match String(VILLAGES[k][2]):
-		"north": return 0 if game.co.s.signed and not game.co.front.occupied else -1
-		"v0", "v1", "v2", "v3": return int(game.s.villages[int(String(VILLAGES[k][2]).substr(1))].owner)
-	return -1
+	return int(game.s.villages[int(String(VILLAGES[k][2]).substr(1))].owner)
 
 func _post_known(k: int) -> bool:
-	return k < 3 and game.visited(k)
+	return k < game.POSTS.size() and game.visited(k)
 
 func _clear_spots() -> Array:
 	var out := [CORNERS[0]]
@@ -95,9 +85,15 @@ func _draw_jungle() -> void:
 	var main = game.co.main
 	var ex = main.expedition
 	var here: Vector2 = game.co.here
-	var home := Vector2(0, 12)
+	var home := preload("res://scripts/world/village_layout.gd").RL.CENTER
 	var rings: Array = ex.rings()
+	var pins=ex.pins()
 	var box := Rect2(home, Vector2.ZERO).expand(here)
+	for pin in pins: box=box.expand(pin[0])
+	var convoy=ex.c.get("convoy",{})
+	var show_route=convoy.get("intel",false) and not convoy.get("done",false)
+	if show_route:
+		box=box.expand(Vector2(-224,-545)).expand(Vector2(224,-250))
 	for ring in rings: box = box.merge(Rect2(ring.at - Vector2.ONE * ring.r, Vector2.ONE * ring.r * 2.0))
 	box = box.grow(45.0)
 	var zoom := clampf(minf(size.x / box.size.x, size.y / box.size.y), 0.3, 1.6)
@@ -113,16 +109,44 @@ func _draw_jungle() -> void:
 	for ring in rings: _tag(font, to.call(ring.at), "FIND " + String(ring.get("short", ring.for)))   # over every circle
 	draw_rect(Rect2(to.call(home) - Vector2(9, 9), Vector2(18, 18)), OWNER_INK[0])
 	_tag(font, to.call(home) + Vector2(0, 24), "HOME")
-	for k in game.s.villages.size():
-		var v: Dictionary = game.s.villages[k]
-		if not v.seen[0]: continue
-		var c: Vector2 = to.call(game.place(k + 3))
-		draw_circle(c, 7.0, Color("f4ecd2"))
-		draw_arc(c, 7.0, 0, TAU, 24, Paper.INK, 1.5, true)
-		_tag(font, c + Vector2(0, 20), String(v.name))
-	for i in ex.camps.size():
-		if ex.camps[i].clear or not ex.camps[i].seen: continue
-		draw_circle(to.call(ex.at(ex.camps[i])), 6.0, Color("e86448"))
+	var road=preload("res://scripts/world/north_road.gd")
+	for side in [-1,1]:
+		var edge=PackedVector2Array()
+		for z in range(-730,-274,5): edge.append(to.call(road.outer_flank(z,side)))
+		draw_polyline(edge,Color("99713d"),1.6,true)
+	for z in road.CROSSINGS:
+		var line=PackedVector2Array()
+		for x in range(-472,473,8): line.append(to.call(road.branch(x,z)))
+		var report=show_route and z==road.FORKS[int(convoy.route)]
+		draw_polyline(line,Color("99713d"),1.6,true)
+		if report: draw_polyline(line.slice(31,88),Color("ffb037"),4.,true)
+	for side in [-1,0,1]:
+		var line=PackedVector2Array()
+		for z in range(-730 if side else -532,-174,5): line.append(to.call(road.flank(z,side) if side else road.trail(z)))
+		draw_polyline(line,Color("99713d"),2.,true)
+	_points.clear()
+	for pin in pins:
+		var marker:Vector2=to.call(pin[0])
+		_points.append([marker,pin])
+		draw_circle(marker,7,Paper.INK)
+		draw_circle(marker,5,Color(pin[2]))
+	var occupied=[_corner(),Rect2(to.call(here)-Vector2(19,24),Vector2(38,34)),Rect2(to.call(home)-Vector2(23,9),Vector2(46,42))]
+	for row in _points: occupied.append(Rect2(row[0]-Vector2(8,8),Vector2(16,16)))
+	for row in _points:
+		var label:String=row[1][1]
+		var width=font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x+6.
+		for offset in [Vector2(0,18),Vector2(0,-18),Vector2(width*.5+10,0),Vector2(-width*.5-10,0)]:
+			var center:Vector2=row[0]+offset
+			var bounds=Rect2(center-Vector2(width*.5,9),Vector2(width,18))
+			if not Rect2(Vector2.ZERO,size-Vector2(0,23)).encloses(bounds): continue
+			if occupied.any(func(rect):return rect.intersects(bounds)): continue
+			_tag(font,center,label)
+			occupied.append(bounds)
+			break
+	if ex.c.has("waypoint"):
+		var w=ex.c.waypoint
+		draw_arc(to.call(Vector2(w[0],w[1])),11,0,TAU,24,Color.CYAN,3.)
+	draw_string(font,Vector2(12,size.y-10),"Click a marker to track it  •  Click again to clear  •  Hover for details",0,-1,13,Color.WHITE)
 	var me: Vector2 = to.call(here)
 	draw_circle(me, 8.0, Color(0, 0, 0, .7))
 	draw_circle(me, 6.0, Color.WHITE)
@@ -145,21 +169,42 @@ func _gui_input(e: InputEvent) -> void:
 		queue_redraw()
 		accept_event()
 		return
-	if _jungle: return
+	if _jungle:
+		if not (e is InputEventMouseMotion or e is InputEventMouseButton): return
+		tooltip_text=""
+		var closest=[]
+		var distance=13.
+		for row in _points:
+			var d=e.position.distance_to(row[0])
+			if d<=distance:
+				closest=row
+				distance=d
+		if not closest.is_empty():
+			var row=closest
+			var pin=row[1]
+			tooltip_text=pin[1]+"   •   "+pin[3]+"   •   %d m"%roundi(game.co.here.distance_to(pin[0]))
+			if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
+				var c=game.co.main.expedition.c
+				var at=[pin[0].x,pin[0].y]
+				if c.get("waypoint",[])==at: c.erase("waypoint")
+				else: c.waypoint=at
+				queue_redraw()
+				accept_event()
+		return
 	if e is InputEventMouseMotion:
 		var h := -1
 		for k in VILLAGES.size():
 			if _p(VILLAGES[k][0]).distance_to(e.position) < 16.0: h = k
 		var tip := ""
 		if h >= 0: tip = (String(VILLAGES[h][1]) + "\n" + _status(h)) if known(h) else "Unexplored. Clouds cover this part of the jungle."
-		elif _p(PALACE).distance_to(e.position) < 26.0: tip = "The Presidential Palace\nGeneral Bombardón's seat. Rush it and take it to win the game."
+		elif _p(PALACE).distance_to(e.position) < 26.0: tip = "The Presidential Palace\nL → Revolution to challenge General Bombardón."
 		else:
 			for c in 4:
 				if _p(CORNERS[c]).distance_to(e.position) < 24.0:
 					tip = "Settlement %d   •   %s%s" % [c + 1, game.firm(c), "  (you)" if c == 0 else "\nA rival company's base"]
 			for k in OUTPOSTS.size():
 				if _p(OUTPOSTS[k]).distance_to(e.position) < 12.0:
-					tip = ("Specialist outpost   •   " + game.POSTS[k] + "\nA house and a well off the path. Specialists wait here.") if _post_known(k) else "Unexplored. A specialist might be hiding out here."
+					tip = ("Specialist outpost   •   " + game.POSTS[k] + "\nMeet specialists by the gold flag.") if _post_known(k) else "Unexplored. A specialist might be hiding out here."
 		tooltip_text = tip
 		if h != _hover:
 			_hover = h
@@ -227,7 +272,7 @@ func _draw() -> void:
 		var o := owner(k)
 		draw_string(font, c + Vector2(14, 4), String(VILLAGES[k][1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, OWNER_INK[o] if o >= 0 else Paper.INK)
 		if k == _hover: draw_arc(c, 15.0, 0, TAU, 24, Color("e0a420"), 2.5, true)
-	for k in 3:
+	for k in game.POSTS.size():
 		if _post_known(k): draw_string(font, _p(OUTPOSTS[k]) + Vector2(-20, 14), "OUTPOST", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("7a5a33"))
 	for c in 4:
 		var at := _p(CORNERS[c])
@@ -255,10 +300,9 @@ func _draw() -> void:
 	draw_circle(plot.call(Vector2(0,12)),4,Color("61ff87"))
 	for i in ex.camps.size():
 		var b=ex.camps[i]
-		if b.clear: continue
 		var point=plot.call(ex.at(b))
 		if b.seen:
-			draw_circle(point,4,Color("e86448"))
+			draw_circle(point,4,Color("e8dfbf") if b.clear else Color("e86448"))
 			draw_string(font,point+Vector2(4,0),str(i+1),0,-1,11,Color.WHITE)
 	for ring in ex.rings():
 		draw_circle(plot.call(ring.at),ring.r*.21,Color(1,.84,.1,.4))

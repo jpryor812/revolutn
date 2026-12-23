@@ -10,13 +10,36 @@ static func make(host:Node3D,id:String,ghost:Material) -> Array:
 	var box:=func(w,h,d,x,y,z,color):return A._box(root,Vector3(w,h,d),color,Vector3(x,y,z))
 	var tube:=func(r,h,x,y,z,color):return A._tube(root,r,r,h,color,Vector3(x,y,z))
 	match id:
-		"stand","rum","canoe","arms":
-			var tint={"stand":"e2a620","rum":"b84332","canoe":"348b80","arms":"474565"}[id]
+		"warehouse","extension","depot","icehouse","ice_hold","vents","compost":
+			var cold:=id in ["icehouse","ice_hold"]
+			var roof:="4b97ad" if cold else "a94b36"
+			box.call(1.95,.18,1.9,0,.09,0,Timber)
+			for side in [-1,1]:
+				box.call(.12,1.0 if id=="compost" else 2.,1.8,.87*side,1. if id!="compost" else .5,0,Timber)
+			if id=="compost":
+				for j in 5: box.call(1.7,.14,.11,0,.22+j*.18,.86,"bd8850")
+				for j in 8: tube.call(.26,.3,j%4*.36-.54,1.+.09*sin(j),.45-j/4*.8,Green if j%2 else "724729")
+			else:
+				box.call(1.8,2.,.14,0,1.,-.85,Cream)
+				for side in [-1,1]: box.call(1.21,.17,2.2,side*.54,2.21,0,roof).rotation.z=-side*.36
+				box.call(1.9,.3,.15,0,1.85,.89,Cream)
+				if id=="vents":
+					for j in 7: box.call(1.6,.09,.16,0,.4+j*.18,.77,"82969b").rotation.x=.42
+				else:
+					for j in 6:
+						box.call(.7,.44,.72,(j%2-.5)*.78,.42+j/2*.47,0,"abe1eb" if cold else "d99f4b")
+						box.call(.72,.06,.74,(j%2-.5)*.78,.46+j/2*.47,0,Cream)
+		"stand","rum","canoe","arms","bakery","chips":
+			var tint={"bakery":"df8150","chips":"729036","stand":"e2a620","rum":"b84332","canoe":"348b80","arms":"474565"}[id]
 			box.call(1.8,.9,1.3,0,.45,0,Timber)
 			box.call(2.,.12,1.5,0,.94,0,Cream)
 			for side in [-1,1]: box.call(.09,2.2,.09,side*.84,1.1,-.51,Timber)
 			for i in 8: box.call(.25,.19,1.9,i*.25-.875,2.24,0,tint if i%2 else Cream).rotation.x=.14
-			if id=="canoe":
+			if id in ["bakery","chips"]:
+				for i in 5:
+					box.call(.28,.17 if id=="bakery" else .44,.35,i*.33-.65,1.13 if id=="bakery" else 1.27,0,"d7994a" if id=="bakery" else "f8c331")
+				box.call(.23,1.,.24,.57,2.35,-.5,"803c2b")
+			elif id=="canoe":
 				box.call(1.65,.24,.42,0,1.13,0,Green)
 				for d in [-1,1]: box.call(.4,.19,.42,.77*d,1.25,0,Green).rotation.z=d*.54
 			elif id=="arms":
@@ -68,6 +91,17 @@ static func make(host:Node3D,id:String,ghost:Material) -> Array:
 				spout.rotation.x=PI/2
 			if id=="auto_peel": tube.call(.17,.28,0,1.85,0,"de4428")
 		"dairy":
+			# A split-rail fence round the cow, with the gate at the front.
+			for x in [-.94,0.,.94]:
+				for z in [-.94,0.,.94]:
+					if x!=0. or z==-.94: box.call(.1,.95,.1,x,.47,z,Timber)
+			for y in [.4,.76]:
+				box.call(1.9,.08,.05,0,y,-.94,"9a6b3f")
+				for side in [-1,1]: box.call(.05,.08,1.9,side*.94,y,0,"9a6b3f")
+				box.call(1.72,.07,.05,0,y,.94,Cream)
+			box.call(1.75,.07,.05,0,.58,.95,Cream).rotation.z=.2
+			box.call(.5,.2,.26,-.62,.11,-.7,Timber)
+			box.call(.42,.1,.18,-.62,.2,-.7,"d8b13c")
 			box.call(1.33,.72,.76,0,.91,0,Cream)
 			for x in [-.44,.44]:
 				for z in [-.27,.27]: box.call(.17,.67,.18,x,.34,z,"564339")

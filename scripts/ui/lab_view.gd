@@ -45,9 +45,9 @@ func _gui_input(e: InputEvent) -> void:
 func _tip(name: String) -> String:
 	var v: Dictionary = Lab.VARIETIES[name]
 	var lines := ["%s   •   %s" % [name, v.tier], String(v.note)]
-	lines.append("Dock price  %s a crate   •   Keeps  %s" % ["+$%d" % int(v.price) if int(v.price) > 0 else "base", ("%+d h" % int(v.shelf)) if int(v.shelf) != 0 else "as usual"])
+	lines.append("Variety orders • up to $%d per crate%s • Shelf life %+d h" % [preload("res://scripts/town/trade.gd").fruit_limit(name), " and $400 total" if v.row<=1 else "",v.shelf])
 	if not v.needs.is_empty(): lines.append("Needs: " + ", ".join(v.needs))
-	if Lab.known(s, name): lines.append("Bred. Click to grow it in new harvests.")
+	if Lab.known(s, name): lines.append("Bred. Plant its seed or a matching crate.")
 	elif Lab.open(s, name): lines.append("%d / %d research. Click to research toward it." % [Lab.progress(s, name), int(v.cost)])
 	else: lines.append("%d research once its parents are bred." % int(v.cost))
 	return "\n".join(lines)
@@ -80,7 +80,7 @@ func _draw() -> void:
 		_banana(c + Vector2(0, 2), Color("e9c22c") if (known or open) else Color("c9bd9c"))
 		var w := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 		draw_string(font, c + Vector2(-w * 0.5, r + 17), name, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, ink)
-		var sub := "Growing" if name == growing else ("Bred" if known else ("%d/%d" % [Lab.progress(s, name), int(v.cost)] if open else String(v.tier)))
+		var sub := "Selected" if name == growing else ("Bred" if known else ("%d/%d" % [Lab.progress(s, name), int(v.cost)] if open else String(v.tier)))
 		var sw := font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 		draw_string(font, c + Vector2(-sw * 0.5, r + 31), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Paper.LABEL_GREEN if name == growing else Color(ink, 0.85))
 		if name == target:   # progress bar under the target

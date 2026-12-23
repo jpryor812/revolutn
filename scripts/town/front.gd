@@ -93,7 +93,8 @@ func deployed(id: String) -> bool:
 	return raid.active and raid.targets.has(id)
 
 func strength(day: int) -> int:
-	return General.total(rules,day,mode)+(int(main.town_world.town.civic.get("anger",0)) if General.garrison_day(day) else 0)
+	var reduction=3*co.home.perk("resist")
+	return maxi(0,General.total(rules,day,mode)-reduction)+(int(main.town_world.town.civic.get("anger",0)) if General.garrison_day(day) else 0)
 
 func total(plan: Dictionary) -> int:
 	var sum:=0
@@ -207,8 +208,8 @@ func check_flag(id: String,enemy_here: bool,dt: float) -> void:
 	var target: Vector2=site.plaza if enemy_here else Vector2.INF
 	if site.town.rally!=target:
 		site.town.rally=target
-		for p in site.town.with_job("guard"): p.task={}
-	if not danger or (not player.dead and (co.here-VL.RL.CENTER).distance_to(site.plaza)<rules.flag_radius) or site.town.with_job("guard").any(func(p):return p.bonked<=0):
+		for p in site.town.home_guards(): p.task={}
+	if not danger or (not player.dead and (co.here-VL.RL.CENTER).distance_to(site.plaza)<rules.flag_radius) or site.town.home_guards().any(func(p):return p.bonked<=0):
 		if rec.hold>0:
 			rec.hold=0.
 			update_flag(site)
@@ -236,7 +237,7 @@ func after_raid(report: Dictionary) -> void:
 		site.town.rally=Vector2.INF
 		state.sites[id].hold=0.
 		update_flag(site)
-		for p in site.town.with_job("guard"): p.task={}
+		for p in site.town.home_guards(): p.task={}
 	if report.get("retake",false):
 		state.liberated=report.ran==0
 		log_event("Garrison cleared • Press E at the northern flag" if state.liberated else "The garrison regrouped. Try again at the flag.")
@@ -312,7 +313,7 @@ func hold(id: String,p: Dictionary) -> void:
 	if p.id!="founder":
 		var t: RefCounted=sites[id].town
 		if t.guns_needed: record.gun=t.drop_gun(p)   # it falls where they were taken
-		if p.hired: t.dismiss(p.id)
+		if p.hired: t.dismiss(p.id,true)
 		p.hired=false
 		p.job="idle"
 		p.post=-1
@@ -463,7 +464,7 @@ func successors() -> Dictionary:
 func succeed(id: String,uid: String) -> void:
 	var actor: Dictionary=sites[id].town.person(uid)
 	if uid!="":
-		sites[id].town.dismiss(uid)
+		sites[id].town.dismiss(uid,true)
 		if id=="ridge" and co.s.manager==co.north.people.find(actor): co.s.manager=-1
 		status(id,actor,"leader")
 	state.leader=uid

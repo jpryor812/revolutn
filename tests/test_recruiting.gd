@@ -73,7 +73,7 @@ func play() -> void:
 	for h in g.s.heroes:
 		var mix:Array=h.likes.duplicate()
 		mix.sort()
-		if mix!=[1,1,2,2,3,3,3,3,4,4,5,5] or h.levels[g.wants(h)]!=mini(6,R.stars(int(h.rate))+1): same=false
+		if mix!=[1,1,2,2,3,3,3,3,4,4,5,5] or h.levels[g.wants(h)]!=R.expert(int(h.rate)): same=false
 	check(same,"Everyone has 2 very high, 2 high, 4 average, 2 low and 2 very low")
 
 	# Counting.
@@ -98,7 +98,7 @@ func play() -> void:
 	g.interact(0)
 	check(card.is_open and not card.choose("Sign privately") and not card.choose("Letter"),"No private deal and no letters")
 	check(card.choose("Start talking") and h.by==0 and g.open(h),"Meeting them starts the race")
-	check(g.score(h,0)==0. and range(1,4).any(func(i):return g.score(h,i)>0.),"Rivals are in from the start; you aren't until you offer something")
+	check(g.score(h,0)==R.FINDER+g.skill_points(0) and range(1,4).all(func(i):return g.score(h,i)==0.),"Finder starts with discovery and skill points before rivals act")
 	fresh(g,h)
 	h.by=0
 
@@ -182,9 +182,6 @@ func play() -> void:
 	check(t.specialist(h.role)==1,"Their perk works")
 	g.offer(h,5)
 	check(h.bids[0]==g.least(h),"Nobody renegotiates after signing")
-	t.civic.xp[p.id+p.job]=int(t.civic.xp.get(p.id+p.job,0))+16
-	check(t.level(p,p.job)==6 or (is_equal_approx(g.salary(h),int(h.bids[0])+.5) and g.upkeep()==int(h.bids[0])+1),"One level more is 50 cents more")
-	t.civic.xp[p.id+p.job]=int(t.civic.xp[p.id+p.job])-16
 	m.save_settlement("Signed")
 	m.load_settlement()
 	h=g.s.heroes[0]

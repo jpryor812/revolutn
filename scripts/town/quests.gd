@@ -6,7 +6,7 @@ const Art = preload("res://scripts/town/town_art.gd")
 const Body = preload("res://scripts/build/buildable.gd")
 const Catalog = preload("res://scripts/build/piece_catalog.gd")
 
-const ORDER := ["chencho", "alcazar"]
+const ORDER := ["alcazar", "chencho"]
 const TITLES := {"chencho": "The banana grove", "remedios": "The chapel doors", "alcazar": "A place to stay", "lupe": "The village well"}
 const GIVERS := {"chencho": "Don Chencho", "remedios": "Doña Remedios", "alcazar": "Nico and Nena", "lupe": "Lupe"}
 const ABOUT := {"chencho": "the banana grove", "remedios": "the chapel", "alcazar": "a place to stay", "lupe": "the village well"}
@@ -94,7 +94,13 @@ func card(id: String) -> Dictionary:
 	var items: Array = []
 	if not heard(id):
 		items.append({"say": _reward(id), "pencil": true})
-		items.append({"text": "I'll do it", "note": "Adds the request to your journal (L).", "do": func(): agree(id)})
+		if id == "chencho":
+			var fee := _farmers_fee()
+			items.append({"text": "You're hired. Get planting!", "note": "Hires Chencho and Tomás as farmers   •   $%d for today" % fee if fee > 0 else "They get to work right away.",
+				"off": "You need $%d for their first day" % fee if fee > town.money else "", "do": func():
+					agree(id)
+					game.main.story.card.close()})
+		else: items.append({"text": "I'll do it", "note": "Adds the request to your journal (L).", "do": func(): agree(id)})
 		return {"title": GIVERS[id], "who": "A REQUEST  ·  " + String(TITLES[id]).to_upper(), "corner": "$%d" % town.money,
 			"text": _ask(id), "items": items, "close": "Not now", "width": 760.0}
 	items.append_array(steps(id))
@@ -106,13 +112,25 @@ func card(id: String) -> Dictionary:
 
 func agree(id: String) -> void:
 	state()[id] = "heard"
-	if id=="chencho": c.restore_grove=true
+	if id=="chencho":
+		c.restore_grove=true
+		for pid in FARMERS: _hire(pid,"farmer")
+		for p in town.people:   # anyone already walking fruit to the storehouse turns round
+			if p.task.get("kind","")=="stowing": p.task={}
 	game.main.story.say(_first_hint(id), 8.0)
+
+## What their first day costs, for whoever isn't working for you yet.
+func _farmers_fee() -> int:
+	var fee := 0
+	for pid in FARMERS:
+		var p: Dictionary = town.person(pid)
+		if not p.is_empty() and not p.hired: fee += ceili(town.wage_at(town.own_level(p, "farmer")))
+	return fee
 
 func _ask(id: String) -> String:
 	match id:
 		"chencho":
-			return "“We have two trees left. Hire me to pick and Tomás to haul. We’ll plant the first two crates, then Captain Hale will trade with us.”"
+			return "“We have two trees left. Hire Tomás and me, and we’ll replant the first two crates we pick, right there in the field. After that, every crate is yours to export.”"
 		"remedios":
 			return "“The back room behind the chapel is yours.”"
 		"alcazar":
@@ -130,7 +148,7 @@ func _reward(id: String) -> String:
 func _first_hint(id: String) -> String:
 	match id:
 		"chencho":
-			return "L → Hiring • Chencho picks and replants. Tomás hauls crates to storage."
+			return "CHENCHO   /   On it! Tomás and I will replant the first two crates. The rest are for export."
 		"remedios":
 			return "Sleep behind the chapel with Z."
 		"alcazar":
@@ -147,11 +165,11 @@ func steps(id: String) -> Array:
 	match id:
 		"chencho":
 			tick.call(planted() >= 2, "Plant two banana trees   %d / 2" % mini(2, planted()))
-			out.append({"say":"Farmers cut ripe fruit and carry it to the storehouse. The first two crates are replanted automatically."})
+			out.append({"say":"Your farmers plant the first two crates they pick. After that they carry the rest for export."})
 			for pid in FARMERS:
 				var job="farmer"
 				var p=town.person(pid)
-				out.append({"row":p.name,"buttons":[{"text":("✓ " if farming(pid) else "Hire • ")+town.JOB_NAMES[job]+" $%d/day"%town.level(p,job),"on":farming(pid),"do":_hire.bind(pid,job)}]})
+				out.append({"row":p.name,"buttons":[{"text":("✓ " if farming(pid) else "Hire • ")+town.JOB_NAMES[job]+" $%d/day"%ceili(town.wage_at(town.own_level(p,job))),"on":farming(pid),"do":_hire.bind(pid,job)}]})
 		"alcazar":
 			tick.call(_house_ready() or bill()==0,"Supplies from Hale   •   "+Inventory.format_cost(HOUSE))
 			tick.call(_house_ready(),"B at green plot   •   Village Cottage   •   Left click to build")
@@ -186,7 +204,7 @@ func finish(id: String) -> void:
 			c.restore_grove=false
 			c["shipping"] = true
 			game.main.hud.toast("The grove is restored  •  Captain Hale has docked")
-			game.main.story.say("CHENCHO   /   The dock is open! Meet Nico and Nena on the plaza bench. They fled an occupied village.", 8.0)
+			game.main.story.say("CHENCHO   /   Our first four trees can earn wages for the village. Open L → Shipping. Sign the Havana order and get four crates to the pier by 10 am.", 8.0)
 		"remedios":
 			game.main.hud.toast("The chapel is mended  •  The back room is yours")
 			game.main.story.say("REMEDIOS   /   Your room is behind the chapel. Press Z beside the bed to sleep. Try not to snore during Mass.", 8.0)
@@ -195,7 +213,8 @@ func finish(id: String) -> void:
 				_hire(pid, "shipper")
 			game.main.story.card.close()
 			game.community.earn("family",2)
-			game.main.story.say("NENA   /   The galley buys only four crates a day. Press L → Open Shipping and land our first export before wages eat our savings!", 9.0)
+			c.needs_lesson=true
+			game.main.story.say("NENA   /   Two more mouths to feed! Check Food and Defense in L → Settlement. Build a chicken coop and barricades with B, then meet Chencho to grow our exports.", 9.0)
 		"lupe":
 			game.main.hud.toast("The well is working  •  The village has water")
 			game.main.story.say("LUPE   /   Clean water! I’ll stop pretending I like coconut milk.", 7.0)

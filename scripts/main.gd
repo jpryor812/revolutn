@@ -390,7 +390,7 @@ func _pause_card() -> Dictionary:
 				load_settlement()},
 			{"rule":true},
 			{"say":"Tab opens your office. Select workers, land and buildings on the map. Explore on foot to lift the clouds."},
-			{"say":"WASD pans the map. Q and E turn it. Scroll to zoom. Space pauses. 0 runs at half speed. Keys 1, 2 and 3 run time at 1×, 2× and 4×."}],
+			{"say":"WASD pans the map. Q and E turn it. Scroll to zoom. Space pauses. 0 runs at half speed. Keys 1, 2 and 3 run at 1×, 2× and 4×. T simulates to the next event at 16×. Tap again to stop."}],
 		"close":"Back to the village"}
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -429,12 +429,19 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_M:
 				if exploring and not survivor.dead and not (build_mode and build_mode.enabled): _open_map()
 			KEY_G:
-				if exploring and survivor.active and not survivor.dead: company.mount(not company.riding)
+				if exploring and survivor.active and not survivor.dead:
+					if town_world.carried>0 and company.s.horse and not expedition.at_home() and not town_world.town.civic.has("pack_eta"):
+						expedition.dispatch_pack()
+					else: company.mount(not company.riding)
 			KEY_B:
 				if exploring and build_mode:
 					build_mode.set_enabled(not build_mode.enabled)
 			KEY_Z:
 				if exploring and survivor.active and not survivor.dead and not build_mode.enabled: story.offer_sleep()
+			KEY_U:
+				if exploring and survivor.active and not survivor.dead and not build_mode.enabled:
+					day.stop_waiting()
+					story.card.open(campaign.community.level_card)
 			KEY_L:
 				if exploring and not survivor.dead: campaign.journal_map()
 			KEY_H:
@@ -443,8 +450,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				if exploring and inventory_screen:
 					inventory_screen.open()
 			KEY_T:
-				if exploring:
-					_wait_for_horde()
+				if exploring: day.toggle_sim()
 			KEY_F5:
 				if exploring: save_settlement("Saved")
 			KEY_F9:
@@ -461,9 +467,11 @@ func _on_trade_news(kind: String, info: Dictionary) -> void:
 		return
 	match kind:
 		"sailed": story.say("Captain Hale sails for %s with %d crates." % [info.city, int(info.crates)], 5.0)
-		"stayed": story.say("Nothing on the pier would reach %s sound. The ship waits." % info.city, 5.0)
+		"aging": story.wire.notice("FRUIT AT RISK","Overripe crates can still supply local shops. Check Production in L.")
+		"stayed": story.say("No departure for %s. Check fruit, vessels and load limits in L → Manifest." % info.city, 5.0)
 		"landed": story.say("%d crates landed sound in %s." % [int(info.crates), info.city], 5.0)
-		"paid": story.say("%s paid $%d in full. Your name is worth more on the wire." % [info.buyer, int(info.paid)], 6.0)
+		"paid":
+			story.wire.notice("CONTRACT PAID   /   +$%d" % int(info.paid), "%s: all %d crates landed in %s. The money is in your cash box." % [info.buyer, int(info.crates), info.city])
 		"failed": story.say("%s missed. They paid $%d for what came, and they're telling people." % [info.city, int(info.paid)], 6.0)
 		"rotted":
 			if info.get("where", "") in ["store", "ship"]:
@@ -528,7 +536,7 @@ func _process(delta: float) -> void:
 			if building:
 				hud.set_settlement_stats(SettlementStats.compute(build_grid, day, town_world.town,company))
 			_fast_forward()
-			hud.set_clock(day.clock.label()+("   ▶▶ 4×" if fast_forward else ""))
+			hud.set_clock(day.clock.label()+("   ▶▶ 16×" if day.simulating() else "   ▶▶ 4×" if fast_forward else ""))
 			_show_purse()
 	if not capture_path.is_empty():
 		capture_frame += 1
@@ -537,6 +545,7 @@ func _process(delta: float) -> void:
 
 ## Hold F to run the world at 4x: not in a fight, a menu or the build menu.
 func _fast_forward() -> void:
+	if day.waiting: return
 	var want: bool = Input.is_physical_key_pressed(KEY_F) and survivor.active and not survivor.dead \
 		and not story.card.is_open and not inventory_screen.is_open and not (build_mode and build_mode.enabled) \
 		and not town_world.raid.active and not day.imminent()

@@ -20,7 +20,7 @@ static func alien(id: String) -> Dictionary:
 	return data().get("aliens", {}).get(id, {})
 
 static func fall() -> Dictionary:
-	return data().get("fall_damage", {"safe_speed": 12.0, "per_mps": 6.0})
+	return data().get("fall_damage", {"safe_speed": 12.0, "per_mps": 1.5})
 
 ## Interpolates a [[distance, chance], ...] table.
 static func chance_at(table: Array, distance: float) -> float:

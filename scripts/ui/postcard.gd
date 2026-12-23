@@ -1,9 +1,9 @@
 extends Control
 var title=""
 var reward=""
-func reveal(game,v,xp):
+func reveal(game,v,xp,first:=true):
 	title=v.name
-	reward="+%d XP    /    %s"%[xp,"First discovery" if xp>5 else "Rivals arrived first"]
+	reward="+%d XP    /    %s"%[xp,"First discovery" if first else "Rivals arrived first"]
 	mouse_filter=MOUSE_FILTER_IGNORE
 	game.hud.add_child(self)
 	var x=get_viewport_rect().size.x*.5-195.

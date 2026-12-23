@@ -251,6 +251,11 @@ var priority_guard: Node3D
 func _wants_cover() -> bool:
 	return role=="support" or (role=="rush" and not _sheltered and health.health<health.max_health*SHAKEN)
 
+# Hearing can draw attention from behind. Sight rays still have to clear cover.
+static func notices_motion(distance:float, facing_dot:float, speed:float, low:bool) -> bool:
+	var hearing:=1.2 if speed<.15 else (3. if low else (14. if speed>5. else 8.))
+	return distance<=hearing or (facing_dot>=.38 and (not low or distance<=22.))
+
 func _decide() -> void:
 	if leaving or busy:
 		target = null
@@ -277,6 +282,11 @@ func _decide() -> void:
 			elif who.get("person")!=null and who.person.job!="guard": continue
 		var d := global_position.distance_to(who.global_position)
 		var limit := sight
+		if who is CharacterBody3D and who.get("intent")!=null and who!=target:
+			var low:bool=who.get("crouching")==true
+			var speed:float=Vector2(who.velocity.x,who.velocity.z).length()
+			var facing:=_flat(_look if _look.length_squared()>.01 else goal-global_position)
+			if not notices_motion(d,facing.dot(_flat(who.global_position-global_position)),speed,low): continue
 		if CombatData.night and who.get("crouching") == true:
 			limit = minf(limit, NIGHT_SIGHT_CROUCHED)
 		if d > limit or (d >= best_d and who!=priority_guard):
@@ -821,6 +831,7 @@ func _on_died(_info: Dictionary) -> void:
 	var motion := velocity
 	velocity = Vector3.ZERO
 	state = "dead"
+	set_meta("defender_ko",_info.get("defender",false))
 	died.emit(self)
 	rig.set_gun("")
 	rig.fabric.set_instance_shader_parameter("outfit", -1.0)

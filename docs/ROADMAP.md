@@ -2,6 +2,11 @@
 
 This is planned work. The README describes the playable build. For future design decisions, this document supersedes conflicting tutorial, construction and exploration plans in Design v2.
 
+## Logistics after the production playtest
+
+- Try a powered conveyor between warehouse and pier when the hauling forecast shows a bottleneck. Compare speed, throughput and operating costs against staffed carts.
+- Prototype scheduled donkey convoys carrying bananas and dividends to partner villages. Escort assignments should reduce home defense. Interceptions should start a timed rescue with the crew, donkey and cargo at stake.
+
 ## Exploration milestone • supersedes earlier world plans
 
 Every village outside player or company control starts government occupied. No independent or abandoned villages. Small outposts may host lone specialists. Liberate a village before bidding for its charter.
@@ -37,6 +42,15 @@ A new player should be able to house a family, predict a harvest, earn an export
 - [ ] Allow solo travel, bringing residents along, or requesting scouts at the discovered location with an arrival timer of roughly one real minute. Show the economic and home defense costs of sending workers away.
 - [ ] Liberation opens negotiations. Offer jobs, housing, happiness and protection to incorporate and retain residents. Show dissatisfaction, its causes and time to improve before anyone moves to another company.
 - [ ] Prioritize useful discoveries over scattered pickups. Include villages, specialists, wild varieties, fertile valleys, deposits, harbors, mountain passes, abandoned labs, prisons, rivals, ruins and government strongholds. No trail caches. Consider employed scouts while keeping a personal discovery advantage.
+
+## Troop boats at the dock (idea, not built)
+
+River rushes already land soldiers at the dock. A later version should make the boat itself a target.
+
+- [ ] Show the troop boat coming down the river early enough to react, with a lookout at the dock spotting it sooner.
+- [ ] Let the player place a turret by the dock that reaches the water. Guards can work it.
+- [ ] Give the boat health. Sink it and nobody lands. Damage it and fewer soldiers land, or they land late.
+- [ ] Decide what washes up from a sunk boat and how the General answers (an escort, or armour on the next boat).
 
 ## Later construction and economy work
 

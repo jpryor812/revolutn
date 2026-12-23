@@ -37,6 +37,11 @@ func run():
 	check(t.civic.get("anger",0)==1,"Arms consequence")
 	var panel=m.management.panel
 	m.management.enter()
+	panel.open("Production")
+	panel.open("Ledger")
+	var books=panel.ledger(t)
+	check(books.revenue.filter(func(row):return "est." in row[0] and row[1][0]>0).size()==t.Shops.LIST.size(),"Ledger includes every shop")
+	check(t.Shops.visitors(t,"chips",4)>t.Shops.visitors(t,"chips",1),"Sales skill increases local demand")
 	panel.open("Hiring")
 	panel.open("Settlement")
 	panel.dashboard(m.campaign,t)

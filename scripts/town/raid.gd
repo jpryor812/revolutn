@@ -36,7 +36,8 @@ var soldiers: Array = []           # {who, want, kind, phase, left, crates}
 var _think := 0.0
 var _arrived := false
 const CARRY_AFTER := 30.0          # seconds a guard or villager can lie there before they're taken
-const CARRY_WARNING := 18.0
+const CARRY_LED := 60.0            # with the Leader skill
+const CARRY_WARNING := 0.6         # of that time
 const CARRY_LIMIT := 3             # people one raid can take, the plaza falling included
 const FETCH_PATIENCE := 25.0       # seconds he spends trying to reach them
 const CARRY_PACE := 0.6            # slow enough to catch
@@ -65,6 +66,13 @@ func start(count: int,near:=false,force_north:=false) -> Array:
 
 var garrison:=false
 var river:=false
+var _marched:=0               # how many have set out this raid, to share out the road and the hill
+const Pass=preload("res://scripts/world/ranch_pass.gd")
+const ROAD_END:=-16.          # hilltop-local: where the road comes out of the cut
+
+## Still marching down the road: leave him to it (alien.gd steers along the bends).
+func _on_road(who: Node3D,at: Vector2) -> bool:
+	return who.has_meta("road") and who.follow_pass and at.y<ROAD_END and who.errand.is_empty()
 var wave_limit:=40
 
 func begin(order: Dictionary,counter:=false,near:=false,resume: Dictionary={},kind:="") -> Array:
@@ -81,9 +89,10 @@ func begin(order: Dictionary,counter:=false,near:=false,resume: Dictionary={},ki
 	sent=front.total(order)
 	wave_limit=ceili(sent/(2. if sent<36 else 3.)) if garrison else int(front.rules.simultaneous)
 	started_at=world.clock.minute
-	report={"north":northern,"retake":counter,"local":{},"sent":sent,"knocked_out":0,"ran":0,"stolen":0,"dropped":0,"burned":0,"blasted":0}
+	report={"garrison":garrison,"north":northern,"retake":counter,"local":{},"sent":sent,"knocked_out":0,"ran":0,"stolen":0,"dropped":0,"burned":0,"blasted":0}
 	soldiers.clear()
 	reserves.clear()
+	_marched=0
 	var made: Array=[]
 	for id in targets:
 		var n:=int(targets[id])
@@ -133,8 +142,17 @@ func reinforce(id: String,near:=false) -> Array:
 	for i in made.size():
 		var a: Node3D=made[i]
 		if id=="port":
-			a.follow_pass=false
-			a.global_position=world._on_ground(Vector2((i%3-1)*1.8,(-47 if opening else -76)-2*(i/3)))+Vector3.UP*.15
+			# Most of them march down the road; one in four cuts over the hill beside it.
+			var back: float=(-47. if opening else -76.)-2.*(i/3)
+			var side:=0.
+			a.follow_pass=not river and _marched%4!=2
+			if a.follow_pass:
+				a.route=[]
+				a.set_meta("road",true)
+				side=Pass.x_at(back+RL.CENTER.y)+a.lane_offset
+			else: side=(i%3-1)*1.8
+			_marched+=1
+			a.global_position=world._on_ground(Vector2(side,back))+Vector3.UP*.15
 		if river: a.global_position=from+Vector3((i%3-1)*2,.3,-2*(i/3))
 		if id!="port":
 			a.set_meta("ridge",true)
@@ -276,7 +294,10 @@ func _escape(at: Vector2) -> Array:
 	path.append(co.scene.loc(Vector2(0,-56)))
 	return path
 
-## Anyone left lying for half a minute gets picked up by the nearest soldier with free hands. Never
+func carry_after() -> float:
+	return CARRY_LED if world.main.campaign.community.rank("Leader")>0 else CARRY_AFTER
+
+## Anyone left lying for half a minute (a whole one with the Leader skill) gets picked up by the nearest soldier with free hands. Never
 ## you: you come round at home. Not in the first defense, which is there to learn on.
 func _watch_downed() -> void:
 	if opening or retake: return
@@ -288,10 +309,10 @@ func _watch_downed() -> void:
 					p.erase("down_warned")
 				continue
 			p.down_for=float(p.get("down_for",0.))+THINK
-			if p.down_for>=CARRY_WARNING and not p.has("down_warned") and not retreating and can_take()>0:
+			if p.down_for>=CARRY_WARNING*carry_after() and not p.has("down_warned") and not retreating and can_take()>0:
 				p.down_warned=true
 				world.main.story.say("%s is still down! Wake them, or the soldiers will carry them off."%p.name,5.)
-			if p.down_for<CARRY_AFTER or retreating or can_take()==0: continue
+			if p.down_for<carry_after() or retreating or can_take()==0: continue
 			if soldiers.any(func(s):return s.get("fetch","")==p.id and _free_hands(s)): continue
 			var best:={}
 			var best_d:=INF
@@ -380,12 +401,12 @@ func _command(s: Dictionary) -> void:
 	var who=s.who
 	var at:=_local(who)
 	if opening and s.phase!="home":
-		var guards: Array=town.with_job("guard")
+		var guards: Array=town.home_guards()
 		var slot:int=s.get("guard_slot",-1)
 		var preferred: Node3D=null
 		if slot>=0 and slot<guards.size(): preferred=world.bodies[guards[slot].id]
 		who.priority_guard=preferred
-		if at.y>=-88. and who.errand.is_empty():
+		if at.y>=-88. and who.errand.is_empty() and not _on_road(who,at):
 			var goal: Vector2=guards[slot].pos if preferred and preferred.is_alive() else VL.BOULDER+Vector2(-3,-3)
 			if at.distance_to(goal)>3.: who.errand=path_for("port",at,goal)
 			who.hold=at.distance_to(goal)<=3.
@@ -438,6 +459,7 @@ func _command(s: Dictionary) -> void:
 			return
 	else:
 		s.erase("still")
+	if _on_road(who,at): return
 	var site: Dictionary=front.sites[s.site]
 	var rec: Dictionary=front.state.sites[s.site]
 	if s.kind=="saboteur":
@@ -486,7 +508,7 @@ func _command(s: Dictionary) -> void:
 		if who.errand.is_empty():
 			var goal: Vector2=site.plaza
 			var nearest:=INF
-			var exposed=garrison and not site.town.with_job("guard").any(func(guard):return guard.bonked<=0)
+			var exposed=garrison and not site.town.home_guards().any(func(guard):return guard.bonked<=0)
 			for p in ([] if exposed else site.town.present()):
 				if p.bonked>0 or p.state in ["hauling","driving"]: continue
 				var d:=at.distance_to(p.pos)
@@ -817,6 +839,7 @@ func retreat() -> void:
 			_go_home(s)
 
 func _on_knocked_out(who: Node, s: Dictionary) -> void:
+	if who.get_meta("defender_ko",false): report.guard_kos=int(report.get("guard_kos",0))+1
 	if s.kind=="second" and not s.revived and not retreating:
 		s.revived=true
 		who.set_meta("rally",true)

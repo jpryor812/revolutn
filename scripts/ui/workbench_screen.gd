@@ -201,10 +201,16 @@ func primary() -> Dictionary:
 	if not t.crafted.has(g.id):
 		if g.id == "38_revolver": return {"text": "Make yours", "off": t.craft_problem(g.id), "do": func(): story.craft(g.id)}
 		return {"text": "Buy the first", "off": "Buy the first from Captain Hale at the dock for $%d." % t.REPEATER_PRICE}
+	if not story.player.has_weapon(g.id):
+		var spare:bool = t.spares(g.id)>0
+		return {"text": "Take spare" if spare else "Rebuild yours", "off": "" if spare else t.craft_problem(g.id), "do": _craft}
 	return {"text": "Craft one", "off": t.craft_problem(g.id) + ("." if t.craft_problem(g.id) != "" else ""), "do": _craft}
 
 func _craft() -> void:
 	var g: Dictionary = GUNS[gun]
+	if not story.player.has_weapon(g.id):
+		if story.replace_weapon(g.id): _tell("%s equipped." % g.name,true)
+		return
 	if _town().craft_spare(g.id): _tell("One spare %s, ready to hand out." % g.name, true)
 
 func _hand(p: Dictionary, id: String) -> void:
@@ -338,6 +344,7 @@ func _guns() -> void:
 		var on := i == gun
 		var mine: bool = t.crafted.has(GUNS[i].id)
 		var words: String = "%d spare" % t.spares(GUNS[i].id) if mine else ("Not made yet" if GUNS[i].id == "38_revolver" else "Locked")
+		if mine and not story.player.has_weapon(GUNS[i].id): words = "Lost • %d spare" % t.spares(GUNS[i].id)
 		_row_button(b, 40 + i * 28, i, on, GUNS[i].name)
 		_line(b, 40 + i * 28, GUNS[i].name, words, P.INK if on else (CREAM if mine else FAINT), 130.0)
 

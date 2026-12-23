@@ -24,8 +24,16 @@ var _swallow := false              # a hold that just finished needs the key up 
 var _had := false
 var _nag := 0.0
 
+var mission_notice:=Label.new()
+
 func setup(the_main: Node, the_world: Node3D, the_story: Node) -> void:
 	main = the_main
+	main.hud.add_child(mission_notice)
+	mission_notice.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	mission_notice.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	mission_notice.add_theme_stylebox_override("normal",preload("res://scripts/ui/paper.gd").sheet(Color("103e35f5"),Color("ffda65"),2,14,8))
+	mission_notice.add_theme_color_override("font_color",Color("fff3cf"))
+	mission_notice.hide()
 	world = the_world
 	town = world.town
 	story = the_story
@@ -38,6 +46,14 @@ func _busy() -> bool:
 
 ## Pad Triangle also opens the build menu; with something in reach it means this instead.
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.physical_keycode==KEY_E and event.pressed and not event.echo and mission_notice.visible and not _busy():
+		var league=main.company.competition
+		if not league.notices.is_empty():
+			var notice=league.notices.pop_front()
+			mission_notice.hide()
+			get_viewport().set_input_as_handled()
+			league.ui.show("Council",notice.village)
+			return
 	if event is InputEventJoypadButton and event.button_index == Pad.TRIANGLE and event.pressed and not target.is_empty() and not _busy():
 		_tapped = true
 		get_viewport().set_input_as_handled()
@@ -55,6 +71,15 @@ func _process(dt: float) -> void:
 	if world == null:
 		return
 	_firing_hands()
+	var notices:Array=main.company.competition.notices
+	mission_notice.visible=not notices.is_empty() and not _busy()
+	if mission_notice.visible:
+		var notice:Dictionary=notices.front()
+		mission_notice.text=notice.message+"\nE   View village missions"
+		mission_notice.reset_size()
+		mission_notice.position=Vector2((get_viewport().get_visible_rect().size.x-mission_notice.size.x)*.5,108)
+		notice.left-=dt/Engine.time_scale
+		if notice.left<=0: notices.pop_front()
 	if _busy():
 		_clear()
 		_tapped = false
@@ -141,6 +166,7 @@ func revive(p: Dictionary) -> void:
 	if p.state != "bonked" or int(player.ammo.get("bananas", 0)) < cost: return
 	player.add_ammo("bananas", -cost)
 	p.bonked = 0.01
+	town.civic.revived = true
 	main.hud.toast("%s comes round  •  −%d bananas" % [p.name, cost])
 
 ## Everything you could do within a few steps of `at` (hilltop-local).
@@ -160,14 +186,21 @@ func options(at: Vector2) -> Array:
 				if town.available(q.i) and at.distance_to(q.pos) < 1.9:
 					add.call("replant_"+str(q.i),"Plant this whole crate",q.pos,1.9,1.1,plant_carried.bind(int(q.i)),-2.7)
 		var where := "Put the crate down"
+		if main.company.s.horse and not main.expedition.at_home() and not town.civic.has("pack_eta"):
+			where+="   •   G  Send home with Canela"
 		if town.cart.built and town.cart.state == "parked" and at.distance_to(town.cart_pos()) < 4.2 and town.count("cart") < town.cart_room():
 			where = "Put it on the cart  (%d of %d)" % [town.count("cart"), town.cart_room()]
-		elif at.distance_to(VL.STOREHOUSE) < 4.5:
-			where = "Put it in the storehouse"
+		elif town.near_store(at):
+			where = "Storage full • Put down outside" if town.count("store")>=town.storage_limit() else "Put it in storage"
 		elif at.distance_to(VL.DOCK) < 7.0 and town.civic.get("shipping", false):
 			where = story.dock_action()
 		out.append({"key": "down", "text": where, "at": at, "reach": 1.0, "hold": 0.0, "do": story.put_down, "alt": _open_alt(world.carried)})
 		return out
+	main.expedition.interactions(add)
+	for fruit in town.civic.get("seed_packages",{}):
+		if town.civic.seed_packages[fruit]:
+			add.call("seed"+fruit,"Collect "+fruit+" seed at office desk",Vector2(-8.3,58.1),3.,0.,collect_seed.bind(fruit),-5.)
+			break
 	main.campaign.interactions(add)
 	add.call("elder", "Talk to Doña Remedios", VL.ELDER, 3.6, 0.0, story.talk_elder)
 	add.call("captain", "Talk to Captain Hale" if not town.civic.get("shipping", false) else "Trade with Captain Hale", world.CAPTAIN, 4.4, 0.0, story.open_dock)
@@ -175,12 +208,14 @@ func options(at: Vector2) -> Array:
 		if p.state == "bonked":
 			var cost: int = town.revive_bananas
 			if cost <= 0:
-				add.call("help_" + p.id, "Help %s up" % p.name, p.pos, 2.4, 1.2, func(): p.bonked = 0.01, -2.0)
+				add.call("help_" + p.id, "Help %s up" % p.name, p.pos, 2.4, 1.2, func():
+					p.bonked = 0.01
+					town.civic.revived = true, -2.0)
 			elif int(player.ammo.get("bananas", 0)) >= cost:
 				add.call("help_" + p.id, "Give %s %d bananas to wake them" % [p.name, cost], p.pos, 2.4, 1.2, revive.bind(p), -2.0)
 			else:
 				add.call("help_" + p.id, "%s is out cold  •  needs %d bananas" % [p.name, cost], p.pos, 2.4, 0.0, func(): main.hud.toast("Open a crate at the storehouse for %d bananas" % town.shots_per_crate()), -2.0)
-		elif p.state != "driving" and not town.alarm:
+		elif p.state != "driving" and (not town.alarm or town.traveling(p)):
 			add.call("talk_" + p.id, "Talk to %s%s" % [p.name, "" if p.hired else "  (looking for work)"], p.pos, 2.3, 0.0, story.talk_person.bind(String(p.id)), 0.6 if p.state in ["idle", "guarding"] or not p.hired else 1.6)
 	if absf(y - RL.HILL) < 2.5:
 		add.call("bench", "Use the workbench", VL.WORKBENCH, 3.3, 0.0, story.open_workbench, -2.5)
@@ -199,10 +234,13 @@ func options(at: Vector2) -> Array:
 	var waiting: Array = town.crates_at("ship")
 	if not waiting.is_empty():
 		var top: int = int(waiting[-1].id)
-		add.call("pier", "Take a crate back  (%d sail at noon)" % waiting.size(), world.SHIPPED, 2.6, 0.0, story.pick_up.bind(top), -1.2)
+		add.call("pier", "Take a crate back  (%d sail at 10 am)" % waiting.size(), world.SHIPPED, 2.6, 0.0, story.pick_up.bind(top), -1.2)
 		if not out.is_empty() and out[-1].key == "pier": out[-1]["alt"] = _open_alt(top)
 	if town.count("store") > 0 or town.plot_owned:
-		add.call("store", "The storehouse  (%d crates)" % town.count("store"), VL.STOREHOUSE, 3.4, 0.0, story.open_storehouse, 0.4)
+		var pickup=VL.STOREHOUSE
+		for site in town.storage_sites:
+			if at.distance_to(site)<at.distance_to(pickup): pickup=site
+		add.call("store", "Storage  (%d / %d)" % [town.count("store"),town.storage_limit()], pickup, 3.4, 0.0, story.open_storehouse, 0.4)
 		if town.count("store") > 0 and not out.is_empty() and out[-1].key == "store": out[-1]["alt"] = _open_alt(int(town.crates_at("store")[-1].id))
 	if town.plot_owned and VL.FIELD.grow(2.0).has_point(at):
 		_field(at, add)
@@ -235,3 +273,14 @@ func _field(at: Vector2, add: Callable) -> void:
 		elif q.care < float(town.data().growth.care_wanted):
 			add.call("plot_%d" % i, "Tend the plant  (it's sulking)" if q.care <= 0.0 else "Tend the plant", q.pos, 1.9, 1.4, town.tend.bind(i), 0.5)
 
+
+func collect_seed(fruit):
+	if not town.civic.seed_packages.get(fruit,false): return
+	if town.plants().size()+town.suckers>=town.capacity():
+		story.say("Expand the field before collecting this seed.")
+		return
+	town.civic.seed_packages[fruit]=false
+	town.civic.seed.push_front({"strain":fruit,"gold":false})
+	town.suckers+=1
+	town.update_grove()
+	story.say(fruit+" starter collected. Hold E at an empty mound or let a farmer plant it.")

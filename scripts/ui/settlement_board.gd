@@ -24,13 +24,14 @@ const FACES_SHOWN := 5
 const TILE := 82
 
 ## "+6 water": what one of these adds. For anything else, the start of its description.
+static var extra := 0   # one more from every building with the Leader skill (community.gd `extra`)
 static func gain(def: Dictionary) -> String:
 	var id := String(def.get("base_id", def.get("id", "")))
 	for key in SOURCES:
 		for row in SOURCES[key]:
 			if row[0] != id: continue
 			var n: int = int(row[1]) if key != "Defense" else int(def.get("defense", 0))
-			if n > 0: return "+%d %s" % [n, String(key).to_lower()]
+			if n > 0: return "+%d %s" % [n + (extra if id != "bed" else 0), String(key).to_lower()]
 	return String(def.get("benefit", "")).get_slice(". ", 0)
 
 var g: Node            # the campaign
@@ -167,8 +168,11 @@ func _need(key: String, row: Array) -> void:
 	if key == "Defense":
 		var guards: Array = g.town.with_job("guard")
 		if not guards.is_empty():
-			have.add_child(_tile(null, "Guards ×%d" % guards.size(), "+%d" % Stats.guard_points(g.town), "Each guard with a gun adds their level.\n%s" % ", ".join(guards.map(func(p): return "%s (%s)" % [p.name, "no gun" if g.town.gun_of(p) == "" else "level %d" % g.town.level(p, "guard")])), "Defense"))
+			have.add_child(_tile(null, "Guards ×%d" % guards.size(), "+%d" % Stats.guard_points(g.town), "Each guard with a gun adds 1, and 1 more at levels 3, 5, 7 and 9.\n%s" % ", ".join(guards.map(func(p): return "%s (%s)" % [p.name, "no gun" if g.town.gun_of(p) == "" else "level %d" % g.town.level(p, "guard")])), "Defense"))
+	if key=="Food" and g.town.perk("fish"): have.add_child(_tile(null,"Fish","+6","Fishing village","Food"))
 	if key == "Happiness":
+		have.add_child(_tile(null,"Productivity","+%d%%"%g.town.productivity(),"Every 10 spare happiness adds 5% to grove growth, mining, wood, lab and radio speed. Maximum 20%.","Happiness"))
+		if g.town.perk("festival"): have.add_child(_tile(null,"Festival","+5","Partner village","Happiness"))
 		if int(g.town.civic.get("bonus_until", 0)) >= g.town.day: have.add_child(_tile(null, "Bonus", "+4", "A bonus paid this week cheers everyone up: +4", "Happiness"))
 		if g.town.owed > 0: have.add_child(_tile(null, "Unpaid wages", "−4", "Owed wages cost 4 happiness until paid.", "Happiness"))
 	for s in SOURCES[key]:
@@ -177,6 +181,7 @@ func _need(key: String, row: Array) -> void:
 		if def.is_empty(): continue
 		var each: int = int(s[1]) if key != "Defense" else int(def.get("defense", 0))
 		if each <= 0: continue   # walls without defense points don't belong here
+		if id != "bed": each += extra
 		var built: int = _built(id)
 		var working: int = c.count(id) if id in c.POWERED else built
 		if built > 0:
@@ -218,7 +223,7 @@ func _build_tile(def: Dictionary, key: String, each: int) -> Control:
 	var rank: int = int(def.get("rank", 0))
 	var locked: bool = Catalog.Services.has(String(def.get("shape", ""))) and g.community.rank("Builder") < rank
 	var lines: PackedStringArray = [String(def.name), "+%d %s" % [each, key.to_lower()], "Costs " + Inventory.price_text(def)]
-	if String(def.get("benefit", "")) != "": lines.append(String(def.benefit))
+	if String(def.get("benefit", "")) != "": lines.append(String(def.benefit).replace("+%d " % (each - extra), "+%d " % each) if String(def.id) != "bed" else String(def.benefit))
 	if String(def.id) in g.community.POWERED: lines.append("Needs a generator within %d m" % int(g.community.WIRE_RANGE))
 	if locked: lines.append("Locked: Builder rank %d (L → Skills)" % rank)
 	else: lines.append("Click to place it")

@@ -194,7 +194,7 @@ func _run() -> void:
 		if d.card.is_open: d.card.close()
 	check(talked, "talks to Don Chencho")
 	await d.picture("grove_request")
-	check(await d.choose("I'll do it") and main.campaign.quests.heard("chencho"), "agrees to replant the grove")
+	check(await d.choose("You're hired") and main.campaign.quests.heard("chencho"), "agrees to replant the grove")
 	d.card.close()
 	check(not town.civic.shipping, "Captain Hale isn't buying yet")
 	clock.speed = 8.0 # A collector may have stolen a bunch, leaving a four-hour regrowth wait.

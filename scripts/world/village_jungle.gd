@@ -32,6 +32,7 @@ func plant(terrain) -> void:
 	_forest()
 	_hills()
 	_highlands()
+	_frontier()
 	_flush()
 	_grass()
 	print("VILLAGE_JUNGLE ", counts)
@@ -285,20 +286,53 @@ func _hang(p: Vector2, up: float, out: float) -> void:
 		if _lane(q) > 9.0:
 			_put("liana", q, r.randf_range(.8, 1.15), false, INF, -up * r.randf_range(.85, 1.1))
 
+func _frontier() -> void:
+	const North = preload("res://scripts/world/north_road.gd")
+	var before:=r.state
+	r.seed=1910
+	var region:Rect2=land.REGION.grow(-12.)
+	for i in 5100:
+		var p:=region.position+Vector2(r.randf(),r.randf())*region.size
+		if Rect2(-320,-604,660,884).has_point(p): continue
+		if North.paths(p)<6 or land.clearing_distance(p)<16 or land.ground_height(p.x,p.y)<1.: continue
+		if sin(p.x*.067)+cos(p.y*.071) > .15 or i%5==0:
+			_tree(["raintree","mango","ceiba","flametree","palm_2"][i%5],p,r.randf_range(.72,1.24),4.3,true)
+		else:
+			_put("clump",p,r.randf_range(.65,1.),true,INF,1.)
+	r.state=before
+
 func _highlands() -> void:
 	const North = preload("res://scripts/world/north_road.gd")
 	for i in 5500:
 		var p := Vector2(r.randf_range(-289,258),r.randf_range(-600,-219))
 		var d := absf(p.x-North.lane(p.y))
-		if d<8 or North.LOT.grow(6).has_point(p): continue
+		if d<8 or North.paths(p)<5.5 or North.LOT.grow(6).has_point(p): continue
+		if land.clearing_distance(p)<15 or North.reserved(p): continue
 		if d>55 and p.distance_to(North.CENTER)>65:
-			if i%3==0: _put("clump",p,r.randf_range(.6,1.4),true,INF,1.)
+			if i%5==0 or (i%3==0 and sin(p.x*.086)+cos(p.y*.093)>1.):
+				_tree(["raintree","mango","ceiba","flametree","palm_2"][r.randi_range(0,4)],p,r.randf_range(.74,1.18),4.3,true)
+			elif i%3==0 and North.paths(p)>10: _put("clump",p,r.randf_range(.5,.85),true,INF,1.)
 		elif _free(p,4.8):
 			_tree(["mango","ceiba","raintree","palm_1","flametree"][i%5],p,r.randf_range(.65,1.18),4.,true)
+	# Use a separate stream so existing trees and cover keep their positions.
+	var verge:=RandomNumberGenerator.new()
+	verge.seed=1840
+	var old_state:=r.state
+	for k in North.FORKS.size():
+		var kinds=[["heliconia","croton","fern"],["papyrus","fern","elephant"],["flowers","bougain","croton"]][k]
+		for i in 48:
+			var x:=verge.randf_range(-218.,218.)
+			var side:=1. if i%2 else -1.
+			for j in 5:
+				var p:=North.branch(x+verge.randf_range(-2.5,2.5),North.FORKS[k])
+				p.y+=side*verge.randf_range(3.6,7.)
+				if North.track(p)<5 or North.paths(p)<3.3 or North.LOT.grow(5).has_point(p): continue
+				_put(kinds[verge.randi_range(0,2)],p,verge.randf_range(.46,.87))
+	r.state=old_state
 	for i in 1200:
 		var z := r.randf_range(-435,-221)
 		var p := North.trail(z)+Vector2(r.randf_range(6.5,19.)*(-1 if i%2 else 1),0)
-		if not North.LOT.grow(4).has_point(p): _put(["fern","bush","heliconia","croton"][i%4],p,r.randf_range(.6,1.2))
+		if North.paths(p)>4.5 and not North.reserved(p) and not North.LOT.grow(4).has_point(p): _put(["fern","bush","heliconia","croton"][i%4],p,r.randf_range(.6,1.2))
 
 func _hills() -> void:
 	for i in 2600:

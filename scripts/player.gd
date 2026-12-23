@@ -801,8 +801,9 @@ func _physics_process(delta: float) -> void:
 			speed = CROUCH_SPEED
 		if move.y > 0.1:
 			speed *= BACKPEDAL_SCALE
-		if riding: speed = 15. if sprinting else 12.
+		if riding: speed = (15. if sprinting else 12.)*(1.1 if get_meta("fast_mount",false) else 1.)
 		speed *= _wade_factor()
+		if global_position.z < -219.: speed *= preload("res://scripts/world/north_road.gd").pace(Vector2(global_position.x,global_position.z))
 		var target := Vector2(dir.x, dir.z) * speed
 		if on_floor:
 			var rate := GROUND_ACCEL if target.length() > 0.01 else GROUND_DECEL
@@ -1257,8 +1258,8 @@ static func weapon_stats(id: String) -> Dictionary:
 	elif WeaponModels.kind_of(id) == "rifle":
 		reload = 2.4
 	return {"id": id, "name": row["name"], "ammo": String(row.get("ammo", "")),
-		"damage": DAMAGE_BY_RATING[r.call("damage")], "rate": RATE_BY_RATING[r.call("fire_rate")],
-		"range": REVOLVER_RANGE if id == "38_revolver" else RANGE_BY_RATING[r.call("range")], "magazine": size, "reload": reload}
+		"damage": DAMAGE_BY_RATING[r.call("damage")] * (.75 if id=="hunting_rifle" else 1.), "rate": RATE_BY_RATING[r.call("fire_rate")],
+		"range": REVOLVER_RANGE if id == "38_revolver" else RANGE_BY_RATING[r.call("range")] * (.75 if id=="hunting_rifle" else 1.), "magazine": size, "reload": reload}
 
 ## Picks up a gun (loaded). With `draw`, puts it in your hands if they're empty.
 func give_weapon(id: String, draw := true) -> bool:

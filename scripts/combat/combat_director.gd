@@ -109,13 +109,13 @@ func _assign_road(alien: CharacterBody3D, index: int) -> void:
 
 ## A small party (the Day 1 scouts) marching from `start` through `route` to `goal`,
 ## counted as tonight's wave.
-func start_party(count: int, start: Vector3, route: Array, goal: Vector3) -> Array:
-	var in_cut := get_tree().has_group("ranch_terrain") and start.z>=Pass.NORTH and start.z<Pass.TURN
+func start_party(count: int, start: Vector3, route: Array, goal: Vector3, local_attack:=false) -> Array:
+	var in_cut := not local_attack and get_tree().has_group("ranch_terrain") and start.z>=Pass.NORTH and start.z<Pass.TURN
 	if in_cut: start.x=Pass.x_at(start.z)
 	var made := spawn_squad("assault", count, start, goal, 1.4 if in_cut else 10.0)
 	for i in made.size():
 		var alien: CharacterBody3D = made[i]
-		_assign_road(alien,i)
+		if not local_attack: _assign_road(alien,i)
 		alien.column = true
 		alien.route = route.duplicate()
 	_detach_budget = mini(DETACH_MAX, ceili(made.size() / 4.0))

@@ -34,10 +34,18 @@ func _nearby_job() -> Dictionary:
 func _job_target(hit: Dictionary) -> void:
 	var at: Vector3 = job.at
 	var point: Vector3 = at if job.repair else hit.position
+	var work = hit.collider.get_meta("work") if job.has("remove") and hit.collider is Node and hit.collider.has_meta("work") else null
+	if work != null:   # one you built earlier: R takes it down
+		target = {"slot": "job", "key": null, "work": work, "transform": Transform3D(Basis.IDENTITY, hit.position), "reason": "R  take it down and get the materials back"}
+		return
+	if job.has("remove"):   # defenses line up with each other
+		point.x = snappedf(point.x, 1.0)
+		point.z = snappedf(point.z, 1.0)
+		point.y = get_parent().world.terrain.ground_height(point.x, point.z)
 	var xform := Transform3D(Basis(Vector3.UP, rotation_steps * PI * 0.5), point)
 	var reason := ""
 	if Vector2(hit.position.x - at.x, hit.position.z - at.z).length() > float(job.ring):
-		reason = "Aim at the yellow marker" if job.repair else "Build inside the yellow ring"
+		reason = "Aim at the yellow marker" if job.repair else ("Too far from the village flag" if job.has("remove") else "Build inside the yellow ring")
 	elif not job.repair and hit.normal.y < 0.75:
 		reason = "Find flatter ground"
 	elif not job.repair and _job_blocked(xform):
@@ -77,6 +85,9 @@ func change_material() -> void:
 
 ## Up/down moves between rows of the menu (walls, homes, defense, food, water...).
 func change_row(step: int) -> void:
+	if not job.is_empty():
+		select(selected + step)
+		return
 	var rows: Array = []
 	for d in pieces:
 		if not rows.has(int(d.get("row", 0))): rows.append(int(d.get("row", 0)))
@@ -139,7 +150,7 @@ func set_enabled(on: bool) -> void:
 		if job.is_empty(): job = _nearby_job()
 		if job.is_empty(): suggest_cottage()
 		else:
-			pieces = [job.def]
+			pieces = job.get("defs", [job.get("def", {})])
 			rotation_steps = 0
 			select(0)
 	elif not job.is_empty():
@@ -256,7 +267,7 @@ func _update_aim() -> void:
 	_compute_target(hit, piece, direction)
 	if not target.is_empty():
 		ghost.global_transform = target.transform
-		ghost.visible = true
+		ghost.visible = not target.has("work")
 		var ok: bool = target.reason == ""
 		ghost_material.albedo_color = Color(0.35, 1.0, 0.5, 0.45) if ok else Color(1.0, 0.3, 0.25, 0.45)
 	else:
@@ -358,6 +369,11 @@ func _compute_target(hit: Dictionary, piece, ray: Vector3) -> void:
 		var shops=preload("res://scripts/town/shops.gd")
 		var why=shops.lock_reason(def.shape,cm.progress().level,cm.rank("Builder"))
 		if why!="": reason=why
+		elif def.shape in Catalog.STORAGE and cm.built(def.shape)>0: reason="Already built"
+		elif def.shape=="depot" and cm.count("extension")==0: reason="Build the annex first"
+		elif def.shape in ["extension","vents","icehouse"] and cm.count("warehouse")==0: reason="Build a warehouse first"
+		elif def.shape=="icehouse" and cm.count("vents")==0: reason="Build ventilation first"
+		elif def.shape=="ice_hold" and cm.t.trade.owned.has("ice"): reason="Fleet already equipped"
 		elif def.shape in shops.LIST and cm.built(def.shape)>0: reason="Already open in this village"
 		elif cm.rank("Builder")<rank_needed: reason="Unlock Builder level %d in L → Skills"%rank_needed
 		elif Road.north(xform.origin): reason="Capital improvement only"
@@ -499,12 +515,16 @@ func place() -> void:
 		hud.toast("Turret repaired")
 		return
 	if not job.is_empty():
+		if job.has("limit") and job.limit.call(def) != "":
+			hud.toast(job.limit.call(def))
+			return
 		if not Inventory.spend(def.cost): return
-		job.done.call(target.transform)
+		if job.has("defs"): job.done.call(target.transform, String(def.id))
+		else: job.done.call(target.transform)
 		job.left = int(job.left) - 1
 		target = {}
 		constructed.emit()
-		hud.toast("%s finished" % def.name if int(job.left) <= 0 else "%s built   •   %d to go" % [def.name, job.left])
+		hud.toast("%s built" % def.name if job.has("defs") else ("%s finished" % def.name if int(job.left) <= 0 else "%s built   •   %d to go" % [def.name, job.left]))
 		if int(job.left) <= 0: set_enabled(false)
 		return
 	if _town() and not _town().wage_ok(int(def.get("price",0)), "build "+String(def.name)): return
@@ -583,6 +603,10 @@ func destroy_piece(piece, _info: Dictionary = {}) -> void:
 		hud.toast(message)
 
 func scrap() -> void:
+	if not job.is_empty():
+		if target.has("work"): job.remove.call(target.work)
+		target = {}
+		return
 	if is_instance_valid(hovered) and not hovered.player_built: return
 	if hovered == null or not is_instance_valid(hovered):
 		hud.toast("Aim at something to scrap it")

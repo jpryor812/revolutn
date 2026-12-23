@@ -1,7 +1,7 @@
 {
   "_readme": "Contracts, freshness, sailings and upgrades. Rules in scripts/town/trade.gd. Hours are game hours (1 game hour = 1 real minute).",
-  "shelf_hours": 96,
-  "sail_hour": 12,
+  "shelf_hours": 72,
+  "sail_hour": 10,
   "fleet": {
     "schooner": {"price":75, "hold":18, "time":1.0, "prestige":1},
     "coaster": {"price":150, "hold":25, "time":0.8, "prestige":2}
@@ -152,9 +152,9 @@
   "starter": {
     "port": "havana",
     "buyer": "Gulf & Caribbean Fruit Co.",
-    "crates": 6,
+    "crates": 4,
     "price": 6,
-    "days": 3,
+    "days": 2,
     "note": "Our grocers are tired of apologising for apples."
   },
   "upgrades": [

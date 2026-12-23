@@ -61,9 +61,10 @@
    "slot": "edge",
    "shape": "half_wall",
    "cost": {
-    "wood": 2,
+    "wood": 3,
     "scrap_metal": 1
    },
+   "defense": 1,
    "health": 200,
    "wall": false,
    "supports": false,
@@ -78,6 +79,7 @@
    "cost": {
     "stone": 6
    },
+   "defense": 1,
    "health": 450,
    "wall": false,
    "stacks": true,

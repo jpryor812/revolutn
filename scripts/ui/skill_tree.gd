@@ -1,17 +1,18 @@
 extends Control
-## The Skills screen, drawn like the Lab: five branches under your portrait medal, three ranks each.
+## The Skills screen, drawn like the Lab: six branches under your portrait medal, three ranks each.
 ## A rank opens once the one above it is learned. Click an open rank to spend a skill point on it;
 ## hover any rank for what it does.
 const Paper = preload("res://scripts/ui/paper.gd")
 
-const BRANCHES := ["Builder", "Negotiation", "Recruiting", "Strength", "Gunsmith"]
+const BRANCHES := ["Builder", "Negotiation", "Recruiting", "Strength", "Gunsmith", "Leader"]
 const RANKS := {
 	"Builder": ["Manual turrets, banana stand (Lv 2), rum (Lv 4)", "Purifiers, slaughterhouses, soccer fields, canoes (Lv 6)", "Auto turrets, repeater sales (Lv 8)"],
 	"Negotiation": ["+$1 a crate on new contracts", "+$2 a crate on new contracts", "+$3 a crate on new contracts"],
 	"Recruiting": ["+3 points with every specialist", "+6 points with every specialist", "+9 points with every specialist"],
 	"Strength": ["Take 8% less damage", "Take 16% less damage", "Take 24% less damage"],
-	"Gunsmith": ["Banana bursts hit 15% harder", "Banana bursts hit 30% harder", "Banana bursts hit 45% harder"]}
-const INK := {"Builder": Color("8a5a1c"), "Negotiation": Color("2f6b45"), "Recruiting": Color("2a5d8c"), "Strength": Color("a33a2a"), "Gunsmith": Color("6a4a8c")}
+	"Gunsmith": ["Banana bursts hit 15% harder", "Banana bursts hit 30% harder", "Banana bursts hit 45% harder"],
+	"Leader": ["Soldiers take downed citizens after 60 seconds, not 30", "Every building you put up gives +1 (a chicken coop feeds 5, not 4)", "Everyone works one level higher, for the same pay"]}
+const INK := {"Builder": Color("8a5a1c"), "Negotiation": Color("2f6b45"), "Recruiting": Color("2a5d8c"), "Strength": Color("a33a2a"), "Gunsmith": Color("6a4a8c"), "Leader": Color("a0660a")}
 
 var community: Node
 var on_pick: Callable          ## (skill) spend a point on its next rank
@@ -21,12 +22,12 @@ const R := 25.0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	custom_minimum_size = Vector2(520, 400)
+	custom_minimum_size = Vector2(600, 400)
 
 func _at(branch: int, rank: int) -> Vector2:
 	var top := 118.0
 	var step := (size.y - top - 46.0) / 2.0
-	return Vector2(size.x * (0.1 + 0.2 * float(branch)), top + step * float(rank))
+	return Vector2(size.x * (float(branch) + 0.5) / float(BRANCHES.size()), top + step * float(rank))
 
 func _root() -> Vector2:
 	return Vector2(size.x * 0.5, 30.0)
@@ -78,6 +79,10 @@ func _icon(key: String, c: Vector2, col: Color) -> void:
 		"Gunsmith":    # a banana
 			draw_arc(c + Vector2(0, -4), 10.0, deg_to_rad(25), deg_to_rad(155), 12, col, 4.0, true)
 			draw_line(c + Vector2(-6, 6), c + Vector2(8, 6), col, 2.0, true)
+
+		"Leader":      # flag
+			draw_line(c + Vector2(-6, -10), c + Vector2(-6, 10), col, 2.5, true)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-5, -10), c + Vector2(9, -5), c + Vector2(-5, 0)]), col)
 
 func _draw() -> void:
 	var font: Font = Paper.plate()

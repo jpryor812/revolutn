@@ -3,6 +3,13 @@ extends Control
 ## looking, and the N on the rim shows north. Terrain is painted once in the background
 ## from the real ground heights; rivers, rail, buildings and what you've built go on top.
 
+const North = preload("res://scripts/world/north_road.gd")
+var _ground := Control.new()
+var _survey := ShaderMaterial.new()
+var _window := Rect2i()
+var _revision := -1
+var _pulse := 0.
+var _origin := Vector2.ZERO
 const RL := preload("res://scripts/world/ranch_layout.gd")
 const RADIUS := 98.0
 const REACH := 95.0            # metres from the middle to the rim
@@ -47,6 +54,11 @@ func _ready() -> void:
 	_face.show_behind_parent = true
 	_face.draw.connect(func(): _face.draw_circle(Vector2.ONE * RADIUS, RADIUS, LAND))
 	add_child(_face)
+	_ground.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ground.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_ground.draw.connect(_draw_ground)
+	_face.add_child(_ground)
+	_survey.shader = preload("res://scripts/ui/survey.gdshader")
 	_land = Control.new()
 	_land.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_land.draw.connect(_draw_land)
@@ -146,7 +158,9 @@ func _paint_area(area: Rect2, step: float, height: Callable, ranch: bool) -> Ima
 			if ranch:
 				var x := area.position.x + (i + 0.5) * step
 				var z := area.position.y + (j + 0.5) * step
-				if _terrain._track_distance(Vector2(x, z)) < 3.0:
+				var at := Vector2(x,z)
+				var road := z < -174. and minf(North.paths(at),North.track(at)) < 2.8
+				if road or (absf(x)<180 and z > -220 and _terrain._track_distance(at)<3.):
 					color = PATH
 				elif ground[k] < -0.3:   # the sea and the creek share one level
 					color = WATER
@@ -169,6 +183,9 @@ func _process(_delta: float) -> void:
 		return
 	var f: Vector3 = -player.player_camera.global_basis.z
 	_heading = atan2(f.x, -f.z)
+	_pulse = maxf(0.,_pulse-_delta)
+	_update_survey()
+	_ground.queue_redraw()
 	_land.queue_redraw()
 	queue_redraw()
 
@@ -177,13 +194,43 @@ func view() -> Transform2D:
 	var here := Vector2(player.global_position.x, player.global_position.z)
 	return Transform2D(-_heading, Vector2.ONE * RADIUS) * Transform2D(0.0, Vector2.ONE * (RADIUS / REACH), 0.0, Vector2.ZERO) * Transform2D(0.0, -here)
 
+# Only upload the 256 m square around the player, even on a long expedition.
+func _update_survey() -> void:
+	var main := get_tree().current_scene
+	if not main or not main.get("management") or not _terrain: return
+	var chart = main.management.chart
+	var cell:Vector2i = chart.cell(player.global_position)
+	if _window.get_center()==cell and _revision==chart.revision: return
+	if _revision != chart.revision and _pulse <= 0. and chart.last==cell:
+		_pulse=1.
+		_origin=Vector2(player.global_position.x,player.global_position.z)
+	_revision=chart.revision
+	_window=Rect2i(cell-Vector2i(32,32),Vector2i(64,64))
+	for key in ["explored","trail"]:
+		var data:Image=(chart.chart if key=="explored" else chart.footsteps).get_region(_window)
+		var tex:ImageTexture=_survey.get_shader_parameter(key)
+		if tex: tex.update(data)
+		else: _survey.set_shader_parameter(key,ImageTexture.create_from_image(data))
+	var area:Rect2=_terrain.REGION
+	_survey.set_shader_parameter("region",Vector4(area.position.x,area.position.y,area.size.x,area.size.y))
+	_survey.set_shader_parameter("origin",Vector2(_window.position-Vector2i.ONE*(chart.SIZE/2))*chart.STEP)
+	_survey.set_shader_parameter("extent",float(_window.size.x)*chart.STEP)
+	_ground.material=_survey
+
+func _draw_ground() -> void:
+	if not is_instance_valid(player): return
+	_ground.draw_set_transform_matrix(view())
+	for p in _painted:
+		if not _terrain or p[1]==_terrain.REGION:
+			_ground.draw_texture_rect(p[0],p[1],false)
+
 func _draw_land() -> void:
 	if not is_instance_valid(player):
 		return
 	var v := view()
 	_land.draw_set_transform_matrix(v)
-	for p in _painted:
-		_land.draw_texture_rect(p[0], p[1], false)
+	if _pulse > 0.:
+		_land.draw_arc(_origin,lerpf(48.,3.,_pulse),0,TAU,48,Color(1.,.95,.65,.56*_pulse),1.4,true)
 	for line in _lines:
 		if line[0].size() > 1:
 			_land.draw_polyline(line[0], line[2], line[1])
@@ -240,6 +287,13 @@ func _draw() -> void:
 			var c := _spot(Vector3(ring.at.x, 0, ring.at.y), v, RADIUS - 3.0)
 			draw_circle(c, 9.0, Color(0, 0, 0, 0.75))
 			draw_circle(c, 7.0, Color("ffd21f"))
+	var scene=get_tree().current_scene
+	if scene and scene.get("expedition") and scene.expedition.t:
+		var dest=scene.expedition.c.get("waypoint",[])
+		if dest.size()==2:
+			var marker=_spot(Vector3(dest[0],0,dest[1]),v,RADIUS-7.)
+			draw_circle(marker,7,Color.BLACK)
+			draw_circle(marker,5,Color.CYAN)
 	if objective.is_finite():
 		var c := _spot(objective, v, RADIUS - 2.0)
 		for layer in [[8.5, Color(0, 0, 0, 0.75)], [6.0, GOLD]]:

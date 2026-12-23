@@ -26,7 +26,7 @@ func play() -> void:
 	t.civic.shipping=true
 	t.money=1000
 	league.launch()
-	check(league.active and league.markers.size()==5,"Three recruiting posts and two councils")
+	check(league.active and league.markers.size()==26,"Six recruiting posts and twenty councils")
 	for role in league.ROLES:
 		var count:int=league.s.heroes.filter(func(h):return h.role==role).size()
 		check(count in [1,2,3],role+" pool")
@@ -36,12 +36,12 @@ func play() -> void:
 	check(card.choose("Start talking"),"Meeting a specialist starts the race")
 	var h:Dictionary=league.s.heroes[0]
 	var cash:int
-	check(h.by==0 and league.score(h,0)==0,"Finder must offer something")
+	check(h.by==0 and league.score(h,0)==10 and league.score(h,1)==0,"Discovery counts before salary")
 	league.promise(h,"statue")
 	await shot("race")
 	card.close()
 	league.hire(league.s.heroes[1],0)
-	check(league.research_points()>=12 and league.due()==0,"A botanist works before the first payday")
+	check(league.research_points()==t.level(t.person(league.s.heroes[1].uid),"botanist") and league.due()==0,"A botanist works before the first payday")
 	for tab in ["Specialists","Map"]:
 		league.ui.show(tab)
 		check(card.is_open and card.spec.items.size()>0,tab)
@@ -62,7 +62,7 @@ func play() -> void:
 	await shot("vote")
 	card.close()
 	league.Lab.choose(league.s,"Plantain")
-	check(league.s.tender.is_empty(),"Hotel tenders are switched off")
+	check(league.s.race.deals.is_empty(),"No bids before Day 3")
 	main.save_settlement("Competition")
 	main.load_settlement()
 	h=league.s.heroes[0]
@@ -70,11 +70,14 @@ func play() -> void:
 	check(h.deals[0].size()==1 and v.reserve==22 and league.Lab.state(league.s).target=="Plantain","Save and restore auction, council and lab")
 	# Buy the village, then beat off the troops the General sends.
 	var paid_from:int=t.money
-	check(league.village_price()==50 and league.buy_village(v) and t.money==paid_from-50,"Pay $50 for the first village")
+	check(not league.buy_village(v),"Two requests required before defense")
+	for task in v.tasks: league.finish_task(v,task,true)
+	check(league.village_price()==50 and league.buy_village(v) and t.money==paid_from-100,"Two $50 requests for the first village")
 	v.defense_at=league.now()
 	league.last_tick=-1
 	league.tick()
 	check(league._fights.has(0) and not league.defending(0).is_empty(),"Troops come to punish the village")
+	check(league.defending(0).size()==8 and league.defending(0).all(func(a):return not a.follow_pass and a.goal.distance_to(c.scene.point(league.place(3)))<15.),"Eight attackers march toward the village, bypassing the capital pass")
 	for a in league.defending(0): a.take_damage(10000.)
 	await create_timer(.3).timeout
 	league.last_tick=-1
@@ -90,6 +93,7 @@ func play() -> void:
 		clock.day+=1
 		league.morning(clock.day)
 		league.tick()
+		if i==2: league.Lab.state(league.s).progress["Plantain"]=league.Lab.VARIETIES.Plantain.cost-1
 		if i==1: check(league.Lab.progress(league.s,"Plantain")==league.research_points(),"A morning of research")
 		if i==3: check(league.Lab.known(league.s,"Plantain") and league.Lab.state(league.s).target=="Cavendish","Bred Plantain, then aims at the next variety")
 		if i==3:
@@ -113,33 +117,54 @@ func play() -> void:
 	tree.progress["Blue Java"]=109
 	clock.day+=1
 	league.morning(clock.day)
-	check(league.Lab.known(league.s,"Blue Java") and league.s.patents[0].owner==0 and league.s.strain=="Blue Java","Breeding Blue Java wins the hotel market")
-	var rare:Array=t.trade.offers.filter(func(o):return o.get("strain","")=="Blue Java")
-	check(not rare.is_empty(),"Exclusive order generated")
-	var o:Dictionary=rare[0]
-	t.trade.accept(o.id,"ridge")
-	var q:Dictionary=t.plants()[0]
+	check(league.Lab.known(league.s,"Blue Java") and t.civic.seed_packages.get("Blue Java",false),"Breeding Blue Java unlocks its seed")
+	var race=league.race
+	check(not race.state.deals.any(func(b):return b.order.strain=="Blue Java"),"No same-day discovery contract")
+	race.trade_day(clock.day+1)
+	race.open_market(clock.day+1)
+	var rare:Array=race.state.deals.filter(func(b):return b.order.strain=="Blue Java")
+	check(not rare.is_empty(),"Next-day bidding opens")
+	var o:Dictionary=t.trade.variety_offer("Blue Java",6,14,false)
+	o.exclusive=true
+	t.money+=150
+	t.trade.buy_boat("coaster")
+	check(t.trade.accept(o.id,"ridge"),"Coaster opens the hotel route")
+	var empty=t.plots.filter(func(plot):return t.available(plot.i))[0]
+	main.interactions.collect_seed("Blue Java")
+	t.plant_at(empty.i)
+	var q:Dictionary=empty
+	q.due=0
 	q.growth=1.
 	t._restage(q)
 	var crate:Dictionary=t.crate(t.harvest(q.i))
-	check(crate.get("strain","")=="Blue Java" and t.premium(crate)==league.Lab.price("Blue Java"),"Research changes real harvest")
+	check(crate.get("strain","")=="Blue Java" and t.premium(crate)==0,"Research changes real harvest")
 	var regular:Dictionary=t._new_crate("ship",VL.DOCK)
 	var rotten:Dictionary=t._new_crate("ship",VL.DOCK)
 	rotten.strain="Blue Java"
 	rotten.rot=true
+	t.minute=480
 	t._sell(crate)
 	for i in 5:
 		var extra:Dictionary=t._new_crate("ship",VL.DOCK)
 		extra.strain="Blue Java"
 	t.trade._sail()
-	check(t.count("sea")==6 and regular.at=="ship" and rotten.at=="ship" and o.source=="port","Load only fresh matching fruit from the correct village")
+	check(t.count("sea")==6 and regular.at=="store" and rotten.at=="spoiled" and o.source=="port","Load only fresh matching fruit from the correct village")
 	t.trade._land(t.trade.voyages[0])
 	check(league.s.sales==84 and league.s.orders==1,"Real delivered contract income counts")
 	c.s.signed=true
 	player.global_position=VL.at(VL.ELDER)
-	check(league.barrier().contains("$300"),"Earnings gate blocks early victory")
+	check(league.barrier().contains("20 achievements"),"Achievements gate early victory")
 	league.s.sales=300
+	for j in 25: race.state.marks[0].append(j)
+	t.money=6000
+	for v2 in league.s.villages.slice(3,6): v2.owner=0
+	league.refresh()
 	league.liberate()
+	check(not league.won and t.money==1000,"The declaration spends the fund without ending play")
+	race.action("exports")
+	race.action("gate")
+	race.state.attempt.end=league.now()
+	race.tick()
 	check(league.won and c.front.plan(clock.day+1).is_empty() and c.front.plan(clock.day+1,true).is_empty(),"Victory ends collections")
 	card.close()
 	main.save_settlement("Victory")
@@ -159,17 +184,14 @@ func play() -> void:
 	league.promise(late,"statue")
 	var remaining:int=t.money
 	late.bids[2]=95
-	late.found=league.now()-4*league.DAY
+	clock.minute=league.ANSWER+1
+	late.found=league.now()-league.Rules.RACE_DAYS*league.DAY
+	league.last_tick=-1
 	league.tick()
 	check(late.owner>0 and remaining==t.money,"Losing company forfeits gift but pays no salary")
-	var p:Dictionary=league.s.patents[1]
-	p.owner=1
-	p.until=clock.day+2
-	t.day=clock.day
+	league.race.discovered("Purple Majesty",1,clock.day)
 	league.refresh()
-	check(t.premium({"strain":"Purple Majesty"})==0,"Rival patent blocks premium")
-	t.day+=2
-	check(t.premium({"strain":"Purple Majesty"})==league.Lab.price("Purple Majesty"),"Market reopens when patent expires")
+	check(t.premium({"strain":"Purple Majesty"})==0,"Premium paid on matching orders only")
 	var old:Dictionary=c.save_state()
 	old.erase("league")
 	c.restore(old)

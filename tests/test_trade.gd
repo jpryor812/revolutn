@@ -25,13 +25,20 @@ func _initialize() -> void:
 	check(t.earmark() and t.earmark(),"Reserve earned crates")
 	run_for(69)
 	check(t.civic.projects.has("grove") and t.reserve==0,"Farmer restores grove")
-	check(t.stock.count("wood")==before+0 and t.lumber_left(t.person("beto"))==1,"Wood countdown")
+	var cycle=t.load_minutes(t.person("beto"))
+	check(t.stock.count("wood")==before and t.lumber_left(t.person("beto"))==cycle-239,"Wood countdown")
+	t.civic.timber.beto=cycle-1
 	run_for(1)
 	check(t.stock.count("wood")==before+10,"10 wood per cycle")
-	run_for(220)
+	# The galley only buys loose stock once a first order has been signed.
+	var past=t.trade.starter(0,1)
+	past.state="done"
+	past.landed=4
+	t.trade.contracts.append(past)
+	run_for(310)
 	check(t.sold_today==2 and not t.cart.built,"Automatic on-foot shipping")
 	t.auto_cart=false
-	run_for(240)
+	run_for(330)
 	check(t.sold_today==2 and t.count("store")==2,"Turning delivery off holds sales")
 	t.stock.add("wood",30)
 	t.stock.add("scrap_metal",10)
@@ -43,10 +50,10 @@ func _initialize() -> void:
 	t.auto_cart=false
 	var saved := t.save_state()
 	t.load_state(saved)
-	check(not t.auto_cart and t.reserve==1 and t.lumber_left(t.person("beto"))==135,"Saved work progress and delivery preference")
+	check(not t.auto_cart and t.reserve==1 and t.lumber_left(t.person("beto"))==cycle-765,"Saved work progress and delivery preference")
 	t.trade.reset()
 	t.crates.clear()
-	t.minute=600
+	t.minute=480
 	var tr=t.trade
 	var port=tr.port("havana")
 	var first=tr._offer_from(port,"Buyer A",4,5,1.)
@@ -65,10 +72,15 @@ func _initialize() -> void:
 	second.due+=1440
 	check(tr.capacity_plan(second)[second.id].reason=="" and t.count("ship")==8,"Second sailing fits with more fruit")
 	tr.accept(second.id)
-	t.minute=720
+	t.minute=600
 	tr.tick()
-	check(t.count("ship")==4 and tr.loading==second.id and tr.still_needed(first)==0,"Loading protects next buyer")
+	check(t.count("store")==4 and t.count("ship")==0 and tr.loading==second.id and tr.still_needed(first)==0,"After departure unused stock returns to storage")
+	check(not tr.loading_window() and tr.loadable(t.crates_at("store")).is_empty(),"No pier storage after departure")
 	t.day+=1
+	t.minute=60
+	for fruit in t.crates_at("store"): tr.receive(fruit)
+	check(t.count("ship")==4,"Morning loading for the second buyer")
+	t.minute=600
 	tr.tick()
 	check(t.count("ship")==0 and first.paid==tr.total(first),"First buyer pays and second order sails")
 	t.day+=1

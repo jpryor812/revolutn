@@ -28,7 +28,7 @@ var panel = preload("res://scripts/overhead/business_panel.gd").new()
 
 func toggle_panel():
 	if panel.visible: panel.hide()
-	else: panel.open(main.campaign.section if main.campaign.section in panel.TABS else "Ledger")
+	else: panel.open(main.campaign.section if main.campaign.section in panel.TABS else "Production")
 
 var building := false
 var note := ""
@@ -124,12 +124,13 @@ func _finish() -> void:
 	get_tree().paused = false
 
 func set_speed(value: float) -> void:
+	if value!=main.day.SIM_SPEED and main.day.simulating(): main.day.stop_waiting()
 	if value > 1 and world.raid.active:
 		message("Normal speed during the raid")
 		value = 1
 	speed = value
 	Engine.time_scale = value if value>0 else 1.
-	if value>0: resume_speed=value
+	if value>0 and value!=main.day.SIM_SPEED: resume_speed=value
 	get_tree().paused = speed == 0 or main.story.card.is_open
 
 func focus_at(at: Vector3) -> void:
@@ -206,6 +207,7 @@ func _input(event: InputEvent) -> void:
 				if building: set_build(false)
 				elif panel.visible: panel.hide()
 				else: leave()
+			KEY_T: main.day.toggle_sim()
 			KEY_0: set_speed(.5)
 			KEY_SPACE: set_speed(resume_speed if speed==0 else 0)
 			KEY_1: set_speed(1)
@@ -213,6 +215,7 @@ func _input(event: InputEvent) -> void:
 			KEY_3: set_speed(4)
 			KEY_B: set_build(not building)
 			KEY_R: build.rotation_steps = (build.rotation_steps+1)%4
+			KEY_U: main.campaign.open_tab("Skills")
 			KEY_L: toggle_panel()
 			KEY_K: main._open_heroes()
 			KEY_M:
@@ -273,15 +276,15 @@ func select_at(at: Vector2) -> void:
 			for p in town.present():
 				if p.home.distance_to(Vector2(piece.position.x,piece.position.z)-VL.RL.CENTER)<4.2: occupants.append(p.name)
 			detail="Vacant   •   Two open beds" if occupants.is_empty() else "%d / 2 occupied   •   "%occupants.size()+", ".join(occupants)
-		if piece.def.base_id=="guard_tower": detail="Defense +10   •   Assign a guard under Hiring"
-		if piece.def.base_id=="water_pump": detail="Water +6"
+		if piece.def.base_id=="guard_tower": detail="Defense +%d   •   Assign a guard under Hiring"%(3+main.campaign.community.extra())
+		if piece.def.base_id=="water_pump": detail="Water +%d"%(6+main.campaign.community.extra())
 		if piece.def.base_id=="radio_post":
 			panel.open("Radio")
 			return
 		property_sheet(piece.display_name(),detail)
 		return
 	if local.distance_to(VL.CHAPEL)<6.:
-		property_sheet("Village chapel","Happiness +5   •   Included in the village total")
+		property_sheet("Village chapel","Happiness +8   •   Included in the village total")
 		return
 	if piece:
 		property_sheet(piece.display_name(),"Village property")

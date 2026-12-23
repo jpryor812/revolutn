@@ -159,6 +159,15 @@ func rollover() -> void:
 		raid.started_at -= 1440
 		raid._turned -= 1440
 
+# Account for this frame's harvest and trade receipts before the payday signal spends them.
+func advance_books() -> void:
+	if town.day!=clock.day or clock.minute<=_last_minute: return
+	var passed=clock.minute-_last_minute
+	_last_minute=clock.minute
+	town.civic.awake+=passed
+	town.tick(0.,passed)
+	town.minute=clock.minute
+
 func _physics_process(dt: float) -> void:
 	live = main.exploring or overhead
 	if not live:
@@ -261,6 +270,10 @@ func _draw_plants() -> void:
 			var s := int(q.stage) if q.get("due",0) > 0 else maxi(2,int(q.stage))
 			var within := clampf((float(q.growth) - starts[s]) / (starts[s + 1] - starts[s]), 0.0, 1.0)
 			var factor := (lerpf(0.82, 1.1, within) if q.get("due",0)>0 else 1.0) * (1.0 + 0.07 * sin(q.i * 5.1))
+			var variety=preload("res://scripts/town/lab_tree.gd").VARIETIES.keys().find(q.get("strain",""))
+			if variety>0:
+				factor*=.8+.05*variety
+				turn=turn.scaled(Vector3(1.18 if variety%2 else .86,1.,1.18 if variety%2 else .86))
 			q["canopy"] = _heights[s] * factor
 			spots[s].append(Transform3D(turn.scaled(Vector3.ONE * factor), at))
 		elif town.plot_owned and town.available(q.i):
@@ -290,11 +303,17 @@ func _draw_crates() -> void:
 					c["y_at"] = c.pos
 				spots.append(Transform3D(Basis(Vector3.UP, float(c.id)), Vector3(VL.at(c.pos).x, c.y, VL.at(c.pos).z)))
 			"store":
-				spots.append(_stack(store, n.store, 3, 2))
+				if n.store<12: spots.append(_stack(store, n.store, 3, 2))
 				n.store += 1
 			"cart":
 				spots.append(_stack(bed, n.cart, 3, 2))
 				n.cart += 1
+			"pack":
+				var index=int(held.get("pack",0))
+				held.pack=index+1
+				var mount=main.company.scene.pony if main.company.riding else main.survivor
+				var offset=Vector3(-.64 if index==0 else .64,.86,-.3) if main.company.riding else Vector3(0,.79+.41*index,.43)
+				spots.append(Transform3D(mount.global_basis.orthonormalized(),mount.global_position+mount.global_basis.orthonormalized()*offset))
 			"hands":
 				var i: int = held.get(c.by, 0)
 				held[c.by] = i + 1

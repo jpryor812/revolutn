@@ -132,7 +132,7 @@ func run() -> void:
 	for i in 20: await physics_frame
 	check(body._gun == "", "they hold nothing")
 	var Stats := load("res://scripts/core/settlement_stats.gd")
-	check(Stats.guard_points(t) == t.level(t.person("beto"), "guard"), "and add nothing to defense")
+	check(Stats.guard_points(t) == t.guard_defense(t.person("beto")), "and add nothing to defense")
 	t.dismiss("beto")
 	check(t.spares("38_revolver") == 3 and t.person("beto").gun == "", "leaving the company leaves the gun")
 	t.give_gun("chencho", "hunting_rifle")

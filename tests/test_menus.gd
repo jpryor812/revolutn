@@ -180,7 +180,7 @@ func _run() -> void:
 	bm.destroy_piece(tower)
 	main.town_world.town.hire("lupe", "guard")
 	by = _by_name(main.SettlementStats.compute(grid, main.day, main.town_world.town))
-	check(by.Defense.value == main.town_world.town.level(main.town_world.town.person("lupe"), "guard") and by.Crew.value == 1, "a guard adds their level (%d)" % by.Defense.value)
+	check(by.Defense.value == main.town_world.town.guard_defense(main.town_world.town.person("lupe")) and by.Crew.value == 1, "a guard adds 1, and more at higher levels (%d)" % by.Defense.value)
 	check(hud.resource_bar.visible and hud.resource_bar.get_child_count() >= 5, "and big resource counts")
 	var P = load("res://scripts/ui/palette.gd")
 	var seen := {}

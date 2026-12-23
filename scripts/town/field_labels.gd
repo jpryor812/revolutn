@@ -31,14 +31,17 @@ func marker(at: Vector3, words: String, color := Color.WHITE, kind := "") -> voi
 		canvas.draw_rect(Rect2(p-Vector2(30,13),Vector2(60,26)),Color("0a352c"))
 		canvas.draw_rect(Rect2(p-Vector2(30,13),Vector2(60,26)),color,false,2.0)
 		canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(-8,12),p+Vector2(0,21),p+Vector2(8,12)]),color)
-	var cell := Rect2(p-Vector2(26,10),Vector2(52,20))
+	var width:=maxf(52,font.get_string_size(words,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x)
+	var cell := Rect2(p-Vector2(width*.5,10),Vector2(width,20))
 	if taken.any(func(q): return q.intersects(cell)): return
 	taken.append(cell)
 	if kind == "ripe":
 		var check := PackedVector2Array([p+Vector2(-8,0),p+Vector2(-2,6),p+Vector2(10,-7)])
 		canvas.draw_polyline(check,Color("0a352c"),7,true)
 		canvas.draw_polyline(check,Color("83ff67"),4,true)
-		return
+		if not " " in words: return
+		words=words.left(words.rfind(" "))
+		p.y-=21
 	var start := p + Vector2(-font.get_string_size(words,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x*.5,5)
 	canvas.draw_string_outline(font,start,words,HORIZONTAL_ALIGNMENT_LEFT,-1,15,5,Color("102925"))
 	canvas.draw_string(font,start,words,HORIZONTAL_ALIGNMENT_LEFT,-1,15,color)
@@ -76,12 +79,15 @@ func paint() -> void:
 		at.y = float(q.get("y",at.y)) + float(q.get("canopy",1.0)) + .32
 		var left := ceili(town.minutes_left(q))
 		var label := "%d:%02d" % [left/60,left%60]
+		if main.survivor.global_position.distance_to(at)<12:
+			label=(q.get("strain","") if q.get("strain","")!="" else "Gros Michel")+"  "+label
 		marker(at,label,Color.WHITE,"ripe" if q.stage == 3 else "")
 	for p in town.present():
+		if not game.world.bodies.has(p.id): continue
 		var at: Vector3 = game.world.bodies[p.id].global_position + Vector3.UP*2.5
-		if p.job == "logger" and p.hired:
+		if p.job in ["logger","miner"] and p.hired:
 			var minutes := ceili(town.lumber_left(p))
-			marker(at,"Wood %d:%02d" % [minutes/60,minutes%60])
+			marker(at,("Wood " if p.job=="logger" else "Ore ")+"%d:%02d" % [minutes/60,minutes%60])
 		elif not p.task.is_empty() and not p.moving and p.state in ["planting","tending","harvesting","lifting","loading","stowing"]:
 			marker(at,"%ds" % ceili(p.task.left))
 		elif game.request_for(p.id) != "" and not main.management.active:

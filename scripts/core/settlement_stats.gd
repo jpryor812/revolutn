@@ -6,18 +6,26 @@ extends RefCounted
 ## the Guard Tower), less as they're damaged, and from people on guard. This much is wanted
 ## for each soldier expected at noon.
 const POINTS_PER_SOLDIER := 1
-## A guard adds their guard level: a new level 2 guard is +2. Nobody holds a road empty-handed.
+## A guard adds 1, and one more for every two levels (town.gd `guard_defense`). Nobody holds a road empty-handed.
 static func guard_points(town: RefCounted) -> int:
 	var total := 0
 	for p in town.with_job("guard"):
-		if town.gun_of(p) != "": total += int(town.level(p, "guard"))
+		if town.gun_of(p) != "": total += int(town.guard_defense(p))
 	return total
 
 static func defense(grid: Node, town: RefCounted = null, north:=false) -> int:
 	var total := 0.0
+	var extra := 1 if town and town.lead() >= 2 else 0   # the Leader skill: every building gives one more
 	for piece in grid.all_pieces():
 		if piece.player_built and preload("res://scripts/world/north_road.gd").north(piece.global_position)==north and piece.get_meta("powered", true):
-			total += float(piece.def.get("defense", 0)) * clampf(piece.health / maxf(piece.max_health, 1.0), 0.0, 1.0)
+			var gives := int(piece.def.get("defense", 0))
+			if town and piece.def.get("base_id","")=="guard_tower":
+				if town.home_guards().any(func(p):return int(p.post)==hash(str(piece.key))): gives+=2
+			if town and piece.def.get("base_id","")=="hand_peel":
+				var key="%d,%d"%[roundi(piece.global_position.x*2.),roundi(piece.global_position.z*2.)]
+				if town.home_guards().any(func(p):return p.get("turret","")==key): gives+=2
+			if gives > 0: gives += extra
+			total += float(gives) * clampf(piece.health / maxf(piece.max_health, 1.0), 0.0, 1.0)
 	if town:
 		total += guard_points(town)
 	return ceili(total)

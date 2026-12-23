@@ -20,10 +20,10 @@ For a short recruiting tryout, double-click **Preview Recruiting.command**. This
 
 ## Current campaign
 
-1. Press E to accept Remedios’s offer. Make the revolver and hire Lupe and Beto as guards. After the opening skirmish, garrisons attack at 11 pm every third day. Watch for a separate weekly river attack.
+1. Press E to accept Remedios’s offer. Make the revolver and hire Lupe and Beto as guards. After the opening skirmish, eight return at 11 pm on Day 2. The garrisons start with 24 troops on Day 4 and 40 on Day 7, then attack every third day. Watch for a separate weekly river attack.
 2. Meet Chencho. In L → Hiring make him a picker and Tomás a hauler. They replant two crates. Buy the missing cottage materials at the dock, build near the green plot and welcome Nico and Nena as salespeople.
 3. Open L → Shipping. Sign the first order, check the departure and arrival days and leave enough cash for wages. One game hour takes a minute at normal speed. Z at a bed or the plaza opens the sleep picker.
-4. Use M to find your way, clear camps and help village councils. Every village uses two requests and a defense. Each partner sends residents and crates, adds a flexible slot and takes a 5% share of completed orders.
+4. Use M to find your way, clear camps and help village councils. Every village uses two requests and a defense. Press B near its flag to put up barricades, stone walls, guard towers and two turrets the villagers work themselves, before or after you commit. Each partner offers volunteers, a flexible slot and a unique benefit. Welcoming volunteers starts a 3% share of completed orders.
 
 ## Campaign checks
 
@@ -58,9 +58,9 @@ The controls, timings, expansion and raid rules below describe the earlier versi
 | P | Inventory and current objective |
 | B | Construction |
 | Z | Rest at the plaza or within 3 m of a bed |
-| T | Wait for the next event or cancel waiting |
+| T | Sim to next event at 16× or return to normal speed |
 | Esc | Close a card or open the pause menu |
-| F | Hide or restore the interface |
+| F | Hold to run at 4× while exploring |
 
 ## First morning
 
@@ -81,9 +81,9 @@ Press **L** for the live overhead journal. Choose **Open Shipping**. Compare the
 
 Shipping lists signed orders first. Green offers fit alongside them, red offers show the shortfall or restriction. The forecast models one buyer per boat at each noon sailing, freshness, available workers and one trip per hour at each farmer’s carry limit. It assumes prompt harvesting and uninterrupted work. The captain loads only what's needed and moves to the next signed order. Incoming cash is an estimate until delivery. Daily profit is sales less all booked costs including purchases, excluding loot.
 
-Choose **Sign and load** on the Havana order. Signing turns on Dock delivery and clears manual reserves. Boats leave at noon. Time continues while you watch from above. Check **L → Shipping** for the number of fresh crates missing, the last sailing and the arrival time. A late order pays only a quarter. Six good crates earn $36 on arrival. Compare that payment with daily wages in **J**.
+The first Havana order is four crates on the next 10 am ship. Six more for the ship after it wait on the board. Choose **Sign and load** on the Havana order. Signing turns on Dock delivery and clears manual reserves. Boats leave at 10 am. Time continues while you watch from above. Check **L → Shipping** for the number of fresh crates missing, the last sailing and the arrival time. A late order pays only a quarter. Six good crates earn $36 on arrival. Compare that payment with daily wages in **J**.
 
-Reinvest by planting a fifth tree or expanding your field. A harvested crate costs you a possible sale. Hale’s $8 planting stock cannot be resold. The field starts at eight plots including the two original trees. Expand to 16 for $30 and then 48 for $100.
+Reinvest by planting a fifth tree or expanding your field. A harvested crate costs you a possible sale. A banana crate from Hale costs $15 and goes straight into your hands. The field starts at eight plots including the two original trees. Each purchase adds four plots for $25, $50, $75 and so on. The two starting lanes grow longer before the next lane opens.
 
 Exploration is optional during the lesson. A new village can bring workers and farmland. Buy Canela from Remedios for a quicker journey. Specialist bidding opens through discovery and is optional.
 
@@ -91,11 +91,11 @@ Exploration is optional during the lesson. A new village can bring workers and f
 
 At normal speed, one hour takes 30 seconds and a full day takes 12 minutes. **L → Shipping** sets harvest priority. **Replant** queues stored crates for farmers until the field fills. **Dock** resumes sales. Both settings enable delivery and reset manual reserves. Crates already committed to planting stay queued.
 
-Sell watches ($2) and necklaces ($3) to Hale after opening the dock. Soldiers can also drop cash, bananas and at most one each of wood, metal and stone.
+Sell watches ($2) and necklaces ($3) to Hale after opening the dock. He sells materials in fours (wood or cloth $4, metal $8, stone $12) and buys them back at half price. Soldiers can also drop cash, bananas and at most one each of wood, metal and stone.
 
 - **Replant two trees.** White timers show hours and minutes until harvest. A green check means ripe. Hold **E** at a ripe tree to cut and carry one crate of ten bananas. Hold **E** again at an empty field mound. After the raid, accept Don Chencho’s request. The dock opens once you have planted both trees and assigned Don Chencho and Tomás as farmers. Saplings take 24 game hours to produce their first bunch. Mature trees regrow a bunch in six hours, including after theft. Every farmer level takes 10 minutes off, down to two hours.
 - **Hire in J.** Gold cells suggest assignments. Green cells show current jobs. Point at a job to preview the cost or click a name to see details and release someone. Farmers harvest, tend and plant. Pick up a highlighted crate with **E** or let a farmer carry it. Farmers hold the first two crates in storage for the grove. Use **Tab → Field** to plant from storage. You can also pick a crate up at the storehouse and plant by hand. The first two planting crates come from the harvest.
-- **Sell surplus fruit.** Let Nico and Nena sell once they move in: each raises the price of new contracts by 8%, plus 4% per level. Keep Chencho and Tomás farming and Lupe and Beto guarding. Farmers walk crates to the dock until you build a cart for a salesperson to drive, for 12 wood, four metal and $15. Change automatic delivery and reserves in **J → Sales & profit**. To try Sun Gold, hold back two crates and cross them with a level 3 farmer. It pays $4 more per crate.
+- **Sell surplus fruit.** Let Nico and Nena sell once they move in: each raises the price of new contracts by 2% per level, added together. Keep Chencho and Tomás farming and Lupe and Beto guarding. Farmers walk crates to the dock until you build a cart for a salesperson to drive, for 12 wood, four metal and $15. Change automatic delivery and reserves in **J → Sales & profit**. To try Sun Gold, hold back two crates and cross them with a level 3 farmer. It pays $4 more per crate.
 - **Manage wages and sleep.** Pay the first day on hire, then $1 per job level at 6 pm. Idle staff cost $1 a day. Check **J → Payroll** for the cost of keeping the crew. The clock rolls past midnight with no planning screen. The dock trades around the clock. After 16 hours awake you lose sprinting. Use **Z** beside a bed or in the plaza to sleep for up to eight hours. Workers keep going and the warning bugle wakes you.
 - **Improve happiness.** Use **L → Settlement → Public works & dividends** for public works, statues or a $1 dividend per citizen. A dividend lasts through the next day. Restoring the grove and welcoming the family improve village happiness.
 
@@ -138,12 +138,10 @@ Open Chapter 2 in the journal to start competing with Imperial Fruit, El Dorado 
 
 - **Recruit.** Ride north to gold flags and press **E**. Each post can reveal one visitor a day, and rivals scout too. Every company then has four days to pitch and make promises. The most points signs them, and they move to town.
 - **Win them over.** Three pitches and two promises a day for each specialist. A pitch scores how much they care times your grade. Salary is worth two points a dollar. Promises cost half now and half when they sign. `scripts/town/recruiting.gd` holds every number.
-- **Villages.** Find Santa Esperanza and Las Brisas on the mountain road. Only companies that have visited a council can participate in its five-day vote. Offer a salary for three local jobs. Build on site or reserve funds for a project. A deposit earns two thirds support and is returned if you lose. Physical improvements stay regardless. A cooperative sends $18 plus $4 per improvement daily before wages.
-- **Exports.** A new hotel tender opens every 24 hours. A lower price and higher reputation improve your bid. Winning gives you two days to sign in **O**. Load the order and deliver fresh fruit to earn the revenue. The galley and regular telegrams continue.
-- **Lab.** Fund a $10 trial each day. At midnight gain 20 points plus 12 per botanist and 8 per scientist. At 100 the first company controls the premium and hotel orders for five days. New capital harvests take the selected variety. Old crates keep their identity.
-- **Freedom.** Charter San Plátano, earn $300 in completed export orders and set aside $200 beyond wages. Resolve any strike, occupation or arrears. Meet Remedios in the plaza and fund the national strike to overthrow Bombardón. This is the only victory. Trade, recruiting and exploration continue afterward without government raids.
-
-Run the integrated campaign check with `Godot --headless --fixed-fps 30 -s res://tests/test_competition.gd`.
+- **Villages.** Discover the 20 councils on foot or by donkey, choose partners for their local benefit, satisfy their requests and defend their flags. Open **M → View** or **L → Missions**. Choose **Track** to show one yellow search area. Press **E** when the completion notice appears to reopen that council.
+- **Exports.** From Day 3, check **L → Shipping** at noon. Competitive orders close at 6 pm. The lowest eligible price wins and signs automatically. Reputation breaks ties.
+- **Lab.** Assign botanists, choose a research target and collect the seed from the office. Grow rare fruit for specific buyers.
+- **Freedom.** Earn 20 achievements with three in each category, keep three active partnerships and save $5,000 beyond wages. Open **L → Revolution** to declare or respond to a rival. See the [interaction guide](docs/INTERACTION_GUIDE.md) for all 25 achievements and the 72-hour campaign.
 
 ## Building
 
@@ -156,13 +154,13 @@ Press **B** on foot or overhead. **← →** change pieces, **↑ ↓** or the w
 
 ## Settlement and growth
 
-**L → Settlement** compares capacity and demand for the capital. Early on, four homes, the kitchen garden, the well and two guards cover four residents. A cottage houses two more. In Chapter 2 a shortage starts one shared 48-hour countdown. Fix every shortage before it ends or one resident leaves. A continuing shortage starts another countdown. A kitchen crate feeds three people for the rest of the day. The kitchen takes stored fruit before planting and sales.
+**L → Settlement** compares capacity and demand for the capital. Early on, four homes, the kitchen garden, the well and two guards cover four residents. A cottage houses two more. Once the grove is replanted, a shortage starts one shared 48-hour countdown, shown top right. Orders found on soldiers put the next attack there too. A chicken coop costs $30 and 4 wood, a dairy cow $40 and 6 wood. Fix every shortage before it ends or one resident leaves. A continuing shortage starts another countdown. A kitchen crate feeds three people for the rest of the day. The kitchen takes stored fruit before planting and sales.
 
 Pick a building under Settlement, hover over known land and click a green preview. Click the chapel or a home outside build mode to inspect it. Paved paths are decorative. Farms and utilities add capacity when placed. Manual peel turrets need you nearby holding **T**. Turrets share ten shots per stored crate.
 
-Build a radio tower and use **Hiring** to assign a recruiter. Each level supplies one broadcast point per day up to three across all staffed towers. A recruiter specialist adds one point to a staffed operation. Raids pause broadcasting. Three points bring an applicant to **Recruiting**. Choose the capital or a signed, unoccupied San Plátano. The placement is permanent. The first roster has twelve applicants.
+Build a radio tower and use **Hiring** to assign a recruiter. A settler applies every 72 hours, four hours sooner for every level of every recruiter on the air (12 hours at the soonest). A recruiter specialist takes off eight more. Raids pause broadcasting. Applicants show up in **Recruiting**. Choose the capital or a signed, unoccupied San Plátano. The placement is permanent. The first roster has twelve applicants.
 
-Open **Skills** to spend one point per level. Level 2 costs 20 XP, then level 3 costs another 30 XP. Each enemy knockout grants 1 XP, a crate sold locally or delivered on time earns 0.5 XP, placing a new build earns 3 XP, and discovering San Plátano earns 10 XP. Grove and welcome bonuses also count. Each skill has three ranks. Negotiation applies to newly generated offers.
+Open **Skills** to spend one point per level. Level 2 costs 20 XP, then level 3 costs another 30 XP. Each enemy knockout grants 1 XP, a crate sold locally or delivered on time earns 0.5 XP, placing a new build earns 3 XP, and discovering a village earns 4 XP if you arrive first or 2 XP if a rival arrived first. Grove and welcome bonuses also count. Each skill has three ranks. **Leader** gives you a minute before soldiers carry off a downed citizen, then +1 from every building, then a level for everyone at no extra pay. Negotiation applies to newly generated offers.
 
 ## From above
 

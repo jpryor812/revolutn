@@ -48,38 +48,41 @@ func staffing_totals(jobs:Array) -> Array:
 		for person in people:
 			cost+=t.wage(person)
 			match job:
-				"farmer": amount+=t.tree_capacity(person)
 				"shipper": amount+=t.sales_cut(person)
 				"logger": amount+=int(t.data().work.lumber_yield)
 				"miner": amount+=int(t.data().work.mine_stone)+int(t.data().work.mine_metal)
-				"guard": aim+=t.guard_accuracy(person)
+				"guard":
+					aim+=t.guard_accuracy(person)
+					amount+=t.guard_defense(person)
 		wages.append("$%d"%cost)
 		var output:=""
 		var tip:=""
 		match job:
 			"farmer":
-				output="%d trees"%amount
-				tip="Combined tree capacity. Actual harvest depends on planted and mature trees."
+				output="Every "+Town.span(t.grow_minutes()).replace("min","m").replace(" hours"," h")
+				tip="How often each grown tree bears a crate: six hours, less 10 minutes for every level of every farmer. Two hours at the fastest."
 			"shipper":
-				output="+%d%% pay"%mini(50,amount)
-				tip="How much more new contracts pay with this team. 50% at most."
-			"miner":
-				output="%d ore"%amount
-				tip="Stone and metal from one load each."
-			"logger":
-				output="%d wood"%amount
-				tip="Wood from one load each."
+				output="+%d%% pay"%t.sales_bonus()
+				tip="How much more new contracts pay with this team."
+			"miner","logger":
+				var rate:=0.
+				for p in people:
+					if p.state!="bonked": rate+=1./t.load_minutes(p)
+				var load_name="4 metal + 2 stone" if job=="miner" else "%d wood"%t.data().work.lumber_yield
+				output=load_name+"\n"+("Every "+Town.span(1./rate) if rate>0 else "Paused" if people else "No crew")
+				tip="Average time between team loads. Tasks shows each worker’s next delivery."
 			"guard":
-				output="%d%% avg"%roundi(100.*aim/people.size()) if people.size()>0 else "—"
-				tip="Average aim within 25 m. These guards add %d defense."%people.reduce(func(n,p):return n+int(t.level(p,"guard")),0)
+				output="+%d defense"%amount
+				tip="Average aim %d%% within 25 m. A guard needs a gun to count."%roundi(100.*aim/maxi(1,people.size()))
 			"botanist":
 				var pts:=0
 				for b in people: pts+=t.level(b,"botanist")
-				output="%d research"%pts
+				output="%d points"%pts
 				tip="Research points each morning for the banana lab (L → Lab)."
 			"recruiter":
-				output="%d pts"%story.main.campaign.community.rate()
-				tip="Effective daily radio points, including specialist bonuses. Maximum 3. Broadcasts pause during raids."
+				var gap:int=story.main.campaign.community.gap()
+				output="Every %d h"%gap if gap>0 else "—"
+				tip="How often a new settler comes. Broadcasts pause during raids."
 		if job in Town.Shops.LIST: output="%d %s"%[Town.Shops.visitors(t,job)*people.size(),"people" if job=="stand" else "visits"]
 		outputs.append(output)
 		tips.append(tip)
@@ -126,7 +129,7 @@ func next_step() -> Array:
 		if not c.is_empty():
 			var n:int=trade.still_needed(c)
 			if n==0: return ["%s   •   Order in transit"%c.city,"Enough fruit is on the way. Check arrival in O. Choose Resume galley in Sales & profit to sell new deliveries for cash."]
-			return ["%s   •   %d more needed"%[c.city,n],"Galley sales pause during loading. Last useful sailing %s. See Sales & profit for cargo and payout."%P.when(trade.last_sailing(c))]
+			return ["%s   •   %d more needed"%[c.city,n],"Only surplus crates go to the galley. Last useful sailing %s. See Sales & profit for cargo and payout."%P.when(trade.last_sailing(c))]
 	if trade.spot_today>=quota(): return ["Galley full   •   Use the pier stock","Extra crates wait at the pier. Open Sales & profit to compare contracts before the fruit spoils."]
 	if balance()<=0: return ["Galley sales alone leave %s after daily wages"%P.dollars(balance()),"Use Sales & profit to compare export orders. Hire another worker only when ripe fruit or loose crates keep piling up."]
 	return ["Ready to sell   •   %d galley sales left today"%(quota()-trade.spot_today),"Farmers deliver surplus automatically. Sell for quick cash or check Sales & profit for higher prices and later payouts."]
@@ -151,6 +154,9 @@ func inspect(id:String) -> void:
 func release(id:String) -> void:
 	var p:Dictionary=t.person(id)
 	if p.state=="driving": return
+	if t.shift_left(p)>0:
+		notice=t.lock_reason(p)
+		return
 	t.dismiss(id)
 	selected=""
 	notice=p.name+" released. Pay already earned stays on the books."
@@ -194,12 +200,13 @@ func savings(available:int) -> String:
 	return "Use profit to reach more buyers with shipping upgrades in O, or share it through dividends in L."
 
 func job_block(p:Dictionary,job:String) -> String:
+	if t.shift_left(p)>0: return t.lock_reason(p)
 	if job in Town.Shops.LIST and p.job!=job and not t.with_job(job).is_empty(): return "Shop staffed"
 	if p.state=="driving": return "Wait for the cart"
 	if t.kept_to(p) not in ["",Town.craft_of(job)]: return "Promised only %s work"%Town.JOB_NAMES[p.only].to_lower()
 	if job=="botanist" and p.job!=job and not story.lab_open(): return "The lab opens in Chapter 2"
 	if job=="recruiter" and p.job!=job and not t.radio_free(): return "Build another radio tower" if t.civic.get("radios",0)>0 else "Build a radio tower first"
-	var fee:int=0 if p.get("special",false) else ceili(Town.wage_at(t.level(p,job)))
+	var fee:int=0 if p.get("special",false) else ceili(Town.wage_at(t.own_level(p,job)))
 	if not p.hired and fee>t.money: return "Need $%d to hire"%fee
 	return ""
 
@@ -221,7 +228,7 @@ func roster(box:VBoxContainer) -> void:
 	var table:=column(4)
 	table.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	chart.add_child(table)
-	var roles:={"miner":"Per load","botanist":"Per morning","recruiter":"Per day","farmer":"Tree limit","shipper":"Contract pay","guard":"Within 25 m","logger":"Per load"}
+	var roles:={"miner":"Per load","botanist":"Per morning","recruiter":"Settlers sooner","farmer":"Every tree","shipper":"Contract pay","guard":"Within 25 m","logger":"Per load"}
 	var header:=line(table,6)
 	label(header,"RESIDENT   /   CURRENT JOB",14,P.PENCIL,true)
 	header.get_child(0).custom_minimum_size.x=190
@@ -242,10 +249,10 @@ func roster(box:VBoxContainer) -> void:
 		name.tooltip_text="View work, guard posts and dismissal"
 		for job in jobs:
 			var level:int=t.level(p,job)
-			var fee:int=0 if p.get("special",false) else ceili(Town.wage_at(level))
+			var fee:int=0 if p.get("special",false) else ceili(Town.wage_at(t.own_level(p,job)))
 			var chosen:bool=p.hired and p.job==job
 			var mark:="✓ " if chosen else ("★ " if p.talent==job else "")
-			var words:="%s%s\nLv %d   %s"%[mark,t.job_output(p,job),level,"salaried" if p.get("special",false) else Town.wage_text(Town.wage_at(level))+"/day"]
+			var words:="%s%s\nLv %d   %s"%[mark,t.job_output(p,job),level,"salaried" if p.get("special",false) else Town.wage_text(Town.wage_at(t.own_level(p,job)))+"/day"]
 			var b:=button(row,words,assign.bind(p.id,job),chosen,width)
 			b.add_theme_font_size_override("font_size",13)
 			b.set_meta("words","%s: %s"%[p.name,Town.JOB_NAMES[job]])
@@ -358,10 +365,10 @@ func sales(box:VBoxContainer) -> void:
 	label(spot,"With no contract loading, the galley pays on delivery. After %d crates the rest wait for export. Daily maximum $%d for regular fruit. After village wages, %s before other costs."%[quota(),rate*quota(),P.dollars(balance())],16,P.INK,false,true)
 	var export_box:=panel(box,LIGHT,12)
 	var head:=line(export_box)
-	label(head,"3    Export contracts   /   Ships leave at noon",18,GREEN,true)
+	label(head,"3    Export contracts   /   Ships leave at 10 am",18,GREEN,true)
 	if trade.loading: button(head,"Resume galley",trade.set_loading.bind(0),false,150)
 	button(head,"Cable Office   O",story.main.cables.open.bind("board" if trade.loading else "cables"),true,175).disabled=not selling()
-	label(export_box,"Choose a source and sign in O. Check which order is loading. Galley sales pause. Get the full order there fresh and on time for full pay. Miss it and delivered fruit earns only a quarter.",16,P.INK,false,true)
+	label(export_box,"Choose a source and sign in O. Check which order is loading. The galley can buy surplus crates. Get the full order there fresh and on time for full pay. Miss it and delivered fruit earns only a quarter.",16,P.INK,false,true)
 	var orders:Array=trade.open_contracts().duplicate()
 	var offers:Array=trade.offers.duplicate()
 	offers.sort_custom(func(a,b):
@@ -400,7 +407,7 @@ func payroll(box:VBoxContainer) -> void:
 	metric(strip,"Total cash change",P.dollars(books.net))
 	var pay:=panel(box,LIGHT,14)
 	label(pay,"How wages work",19,GREEN,true)
-	label(pay,"Hiring pays the first day immediately. From tomorrow, wages come out at 11:59 pm: $1 a day, plus 50¢ for each level. Idling still costs $1. Select a name to release a worker. If you can’t pay in full, one random worker leaves for good.",16,P.INK,false,true)
+	label(pay,"Hiring pays the first day immediately. From tomorrow, wages come out at 10 am: $1 a day, plus 50¢ for each level. Idling still costs $1. Select a name to release a worker. If you can’t pay in full, one random worker leaves for good.",16,P.INK,false,true)
 	var cap:int=quota()*trade.spot_price()
 	var cost:=daily()
 	label(pay,"Can today's crew pay for itself?",19,GREEN,true)
@@ -408,7 +415,7 @@ func payroll(box:VBoxContainer) -> void:
 	label(pay,estimate+" Galley sales top out at $%d per day. Keep cash for wages until exports land. Cash change also includes supplies, projects and loot."%cap,16,P.INK,false,true)
 	var guide:=panel(box,P.FORM,14)
 	label(guide,"Where the next dollar helps",19,GREEN,true)
-	label(guide,"Farmers cover %d of %d trees. Add a farmer if ripe fruit waits on trees or crates sit on the ground. Guards protect stock. Check for idle staff after Nico and Nena join. Four work actions raise skill until level 5."%[t.plants_minded(),t.plants().size()],16,P.INK,false,true)
+	label(guide,"Trees bear every %s. Add a farmer if ripe fruit waits on trees or crates sit on the ground. Guards protect stock. Check for idle staff after Nico and Nena join. Levels don’t change with work: bring in better people with the radio, partner villages and specialists."%Town.span(t.grow_minutes()),16,P.INK,false,true)
 	label(guide,"Save $12 for Canela to travel faster, $30 for a larger field when space runs out, or buy shipping upgrades in O to reach distant buyers. Spend spare cash on dividends in L to boost happiness.",16,P.INK,false,true)
 	if story.main.company.s.signed: label(guide,"Capital crew rates shown. San Plátano separately owes $%d from the same cash box. K opens its payroll."%story.main.company.payroll_due(),15,RED,false,true)
 

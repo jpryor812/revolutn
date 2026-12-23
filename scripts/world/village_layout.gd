@@ -76,3 +76,33 @@ static func at(local: Vector2, ground := Callable()) -> Vector3:
 
 static func rect_world(r: Rect2) -> Rect2:
 	return Rect2(RL.to_world(r.position), r.size)
+
+# Fill two central lanes lengthwise. Each later lane opens four mounds at a time.
+static func depth(slots:int,col:int) -> int:
+	if col in [2,3]: return mini(8,slots/2)
+	return clampi(slots-16-8*[1,4,0,5].find(col),0,8)
+
+static func lane_start(rows:int) -> float:
+	return FIELD.end.y-FIELD.size.y*rows/8.
+
+static func cultivated(slots:int) -> Rect2:
+	var rect:=Rect2(12.,lane_start(depth(slots,2)),8.,FIELD.end.y-lane_start(depth(slots,2)))
+	for col in [1,4,0,5]:
+		if depth(slots,col)>0: rect=rect.merge(Rect2(4.+4.*col,3.,4.,17.))
+	return rect
+
+static func boundary(slots:int,pad:=0.) -> Array[Vector2]:
+	var rect:=cultivated(slots).grow(pad)
+	var a:=rect.position
+	var b:=rect.end
+	var edge:Array[Vector2]=[]
+	if slots>16 and slots%8==4:
+		var step:=3.-pad
+		if slots in [20,36]:
+			edge.assign([Vector2(a.x,step),Vector2(a.x+4,step),Vector2(a.x+4,a.y),Vector2(b.x,a.y)])
+		else:
+			edge.assign([a,Vector2(b.x-4,a.y),Vector2(b.x-4,step),Vector2(b.x,step)])
+	else:
+		edge.assign([a,Vector2(b.x,a.y)])
+	edge.append_array([b,Vector2(a.x,b.y),edge[0]])
+	return edge

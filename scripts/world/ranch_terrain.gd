@@ -8,7 +8,7 @@ const Pass := preload("res://scripts/world/ranch_pass.gd")
 const RL := preload("res://scripts/world/ranch_layout.gd")
 const VL := preload("res://scripts/world/village_layout.gd")
 const North = preload("res://scripts/world/north_road.gd")
-const REGION := Rect2(-320.0, -604.0, 660.0, 884.0)
+const REGION := Rect2(-576.0, -860.0, 1200.0, 1200.0)
 const CHUNK := 64.0
 const MAP_PATH := "res://data/map_layout.json"
 const NATURE := "res://assets/models/nature/"
@@ -38,6 +38,25 @@ var creek_lines: Array = []
 var creek_segments: Array = []
 var creek_grid: Dictionary = {}
 var creek_width := 3.0
+# Hand-placed, level tent sites. Randomize occupancy, never the terrain beneath a save.
+var glades:Array[Vector2]=[]
+var _pads:Dictionary={}
+func _clearings():
+	for z in [-250.,-342.,-434.,-484.,-551.,-632.,-766.]:
+		for x in [-385.,-262.,-164.,-74.,34.,137.,261.,376.]:
+			var p:=Vector2(x,z)
+			if North.track(p)<26 or North.paths(p)<19 or North.LOT.grow(24).has_point(p): continue
+			if near_water(x,z,14.): continue
+			var elevation:=ground_height(x,z)
+			glades.append(p)
+			for i in range(floori((x-23)/32),floori((x+23)/32)+1):
+				for j in range(floori((z-23)/32),floori((z+23)/32)+1):
+					_pads[Vector2i(i,j)]=Vector3(x,z,elevation)
+
+func clearing_distance(p:Vector2) -> float:
+	var pad:Vector3=_pads.get(Vector2i((p/32.).floor()),Vector3.INF)
+	return p.distance_to(Vector2(pad.x,pad.y))
+
 var ground_material: ShaderMaterial
 var stone_material: ShaderMaterial
 var foliage_material: ShaderMaterial
@@ -59,6 +78,7 @@ func build() -> void:
 	var t0 := Time.get_ticks_msec()
 	_load_geography()
 	_materials()
+	_clearings()
 	_build_ground()
 	preload("res://scripts/world/village_water.gd").new().build(self)
 	_build_stones()
@@ -219,7 +239,14 @@ func ground_height(x: float, z: float) -> float:
 	if road > 0.0:
 		var y := z - RL.CENTER.y
 		h = lerpf(h, RL.road_height(y), road * (1.0 - smoothstep(118.0, 122.5, y)))
-	return North.height(x,z,h) if z < -215. else h
+	if z>= -215.: return h
+	h=North.height(x,z,h)
+	var key:=Vector2i(floori(x/32.),floori(z/32.))
+	if _pads.has(key):
+		var pad:Vector3=_pads[key]
+		var d:=Vector2(x-pad.x,z-pad.y).length()
+		h=lerpf(pad.z,h,smoothstep(10.,23.,d))
+	return h
 
 ## True near water: sea, creek or the ring, within `margin` of the water's edge.
 func near_river(x: float,z: float,margin: float) -> bool:
@@ -320,7 +347,7 @@ func _build_ground() -> void:
 			var origin := REGION.position + Vector2(cx * CHUNK, cz * CHUNK)
 			var centre := origin + Vector2.ONE * CHUNK * .5
 			var fine := absf(centre.x) < 100. and centre.y < 150.
-			if centre.y < -220.: fine = absf(centre.x-North.lane(centre.y)) < 108.
+			if centre.y < -220.: fine = centre.y > -604. and absf(centre.x-North.lane(centre.y)) < 108.
 			_build_ground_chunk(origin, 64 if fine else 16)
 
 func _build_ground_chunk(origin: Vector2, resolution: int) -> void:
@@ -350,7 +377,15 @@ func _build_ground_chunk(origin: Vector2, resolution: int) -> void:
 			normals.append(Vector3(h[cz * side + cx - 1] - h[cz * side + cx + 1], 2.0 * spacing, h[(cz - 1) * side + cx] - h[(cz + 1) * side + cx]).normalized())
 			var at := Vector2(origin.x + (cx - 1) * spacing, origin.y + (cz - 1) * spacing)
 			colors.append(_ground_kind(at, y))
-			track_uv.append(Vector2(Pass.offset(at), at.y))
+			# Signed distances interpolate across the centre of each wheel track.
+			var along:=Pass.offset(at)
+			var across:=30.
+			if at.y < -174.:
+				if at.y < -218.: along=at.x-North.lane(at.y)
+				if absf(at.x)>160.: along=absf(at.x)-North.flank(at.y,1.).x
+				var row:=at.y-North.branch(at.x,0.).y
+				across=row-(-300. if row> -342.5 else (-385. if row> -450.5 else -516.))
+			track_uv.append(Vector2(along,across))
 	for iz in range(side - 1):
 		for ix in range(side - 1):
 			var id := iz * side + ix
@@ -404,6 +439,7 @@ func _ground_kind(p: Vector2, h: float) -> Color:
 		sand = maxf(sand, lerpf(0.55, .12, smoothstep(14.0, 40.0, s)) * (1.0 - smoothstep(0.1, .7, h - surface)))
 	var track := _track_distance(p) if edge < RL.RAMP + 90.0 else 99.0
 	if p.y < -218.: track = North.track(p)
+	if p.y < -174.: track=minf(track,North.paths(p)*1.25)
 	var bare := 1.0 - smoothstep(1.3, 3.6, track)
 	# Grass creeps in along the open road; the jungle floor starts raggedly beside it.
 	var litter := smoothstep(2.0, 12.0, edge) * smoothstep(2.6, 6.5, track + 1.6 * sin(p.x * .7 + p.y * .4) + 1.1 * sin(p.y * .9 - p.x * .3))
@@ -451,6 +487,10 @@ func _build_stones() -> void:
 			continue
 		for k in range(r.randi_range(1, 3)):
 			place.call(p + Vector2(r.randfn(0, 1.4), r.randfn(0, 1.4)) * float(k), r.randf_range(.7, 2.0) / (1.0 + k * .7), true)
+	for i in 220:
+		var p:=Vector2(r.randf_range(-268,268),r.randf_range(-555,-235))
+		if clearing_distance(p)<14. or North.reserved(p) or North.paths(p)<5 or North.track(p)<12 or North.LOT.grow(12).has_point(p) or near_water(p.x,p.y,3.): continue
+		place.call(p,r.randf_range(1.1,2.5),true)
 	# Rocky shore at the headlands and a few stones at the creek mouths.
 	for i in range(260):
 		var x := r.randf_range(70.0, 225.0) * (1.0 if i % 2 else -1.0)

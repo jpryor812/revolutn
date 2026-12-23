@@ -176,7 +176,7 @@ func shoot(piece: Node3D, point: Vector3, by: Node3D, damage: float) -> Dictiona
 	Fx.burst(piece, "muzzle_revolver", muzzle, dir)
 	Sfx.play(piece, "shot", muzzle, -3.0, 0.12, 300.0)
 	get_tree().call_group("combat_director", "gunshot", by, by.global_position)
-	if enemy: who.take_damage(damage, hit.position, mark, {"source": by, "kind": "bullet"})
+	if enemy: who.take_damage(damage, hit.position, mark, {"defender": by!=player, "source": by, "kind": "bullet"})
 	hit["enemy"] = enemy
 	return hit
 
@@ -185,7 +185,7 @@ func shoot(piece: Node3D, point: Vector3, by: Node3D, damage: float) -> Dictiona
 ## In a raid each loaded turret gets the nearest guard who isn't up a tower.
 func _post_guards() -> void:
 	var town: RefCounted = g.town
-	var guards: Array = town.with_job("guard")
+	var guards: Array = town.home_guards()
 	var fighting: bool = town.alarm and not g.world.raid.opening
 	town.stations = {}
 	for piece in all(): town.stations[key(piece)] = stand(piece, facing(piece))
@@ -238,5 +238,4 @@ func guard_works(body: Node3D, target: Node3D, dt: float) -> bool:
 	var n: int = int(piece.get_meta("burst", 0)) + 1
 	piece.set_meta("burst", n % BURST)
 	piece.set_meta("cool", 1.0 / _rate + (BREATH if n >= BURST else 0.0))
-	if n >= BURST: g.town.practice(p)
 	return true

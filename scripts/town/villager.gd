@@ -184,6 +184,15 @@ func _physics_process(dt: float) -> void:
 	if person.state == "bonked":
 		_fall(-visual.global_basis.z if visual else Vector3.BACK)
 		return
+	if town.traveling(person):
+		var player_at:Vector3=world.main.survivor.global_position
+		var goal:=Vector2(player_at.x,player_at.z)-VL.RL.CENTER
+		var distance:float=goal.distance_to(person.pos)
+		person.moving=distance>3.1 and (distance>11. or not is_instance_valid(_target))
+		if person.moving:
+			person.facing=person.pos.direction_to(goal)
+			person.pos=goal+Vector2(2,1) if distance>48 else person.pos.move_toward(goal,dt*(17. if distance>7 else 6.))
+		person.state="guarding"
 	_place(false)
 	if person.job == "guard" and person.hired and not person.has("away"):
 		_guard(dt)
@@ -407,7 +416,7 @@ func _guard(dt: float) -> void:
 		_target = _find()
 	if _target == null or not is_instance_valid(_target) or not _target.is_alive():
 		_target = null
-	var alarm: bool = town.alarm
+	var alarm: bool = town.alarm and not town.traveling(person)
 	if person.has("turret"):
 		_drop_spot()
 		if world.main.campaign.turrets.guard_works(self, _target, dt):
@@ -441,7 +450,6 @@ func _guard(dt: float) -> void:
 		crouching = true
 		return
 	throw_at(_target)
-	town.practice(person)
 	_cool = float(town.data().raid.guard_gap) * _fit().wait * town.guard_interval_factor(person) * _rng.randf_range(0.8, 1.25)
 	_burst += 1
 	if _burst >= 3:
@@ -530,4 +538,4 @@ func throw_at(who: Node3D) -> void:
 	Bananas.shot(self, muzzle, end, func(): if not hit.is_empty(): Bananas.splat(world, end, mark, person_hit))
 	if person_hit:
 		hits += 1
-		hit.collider.take_damage(float(town.data().raid.guard_damage) * _fit().harm, hit.position, hit.normal, {"source": self, "kind": "bullet", "head": false})
+		hit.collider.take_damage(float(town.data().raid.guard_damage) * _fit().harm, hit.position, hit.normal, {"defender": true, "source": self, "kind": "bullet", "head": false})

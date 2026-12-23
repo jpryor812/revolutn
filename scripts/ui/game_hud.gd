@@ -71,6 +71,21 @@ var _toast_time := 0.0
 ## Top left: the cash box, what's in the storehouse, and the one thing to do next.
 var purse_panel: PanelContainer
 var purse: Label
+var gain: Label                  # "+$24" beside it, for a moment
+var _gained := 0
+var _source := ""
+var _recorded := false
+
+func income(amount:int, reason:String) -> void:
+	var title:=reason.get_slice(" • ",0)
+	if Time.get_ticks_msec()>=_gain_until or _source!=title: _gained=0
+	_source=title
+	_gained+=amount
+	_recorded=true
+	_gain_until=Time.get_ticks_msec()+2600
+	toast("+$%d   •   %s"%[amount,reason])
+
+var _gain_until := 0
 var stock_label: Label
 var task_label: Label
 var hold_label: Label
@@ -350,7 +365,7 @@ func set_build_mode(on: bool, pieces: Array, selected: int) -> void:
 		set_selected(selected)
 		hint_label.text = "← → piece   ·   ↑ ↓ / Wheel row   ·   M material   ·   Click build   ·   Q/E rotate   ·   R dismantle   ·   H shelter   ·   B done"
 	else:
-		hint_label.text = "Tab manage   ·   E use   ·   K specialists   ·   M map   ·   Y home   ·   G donkey   ·   L journal   ·   H eat   ·   Z sleep   ·   B build   ·   P inventory   ·   T wait   ·   Esc menu"
+		hint_label.text = "Tab manage   ·   E use   ·   K specialists   ·   M map   ·   Y home   ·   G donkey   ·   L journal   ·   H eat   ·   Z sleep   ·   B build   ·   P inventory   ·   T simulate   ·   Esc menu"
 
 func set_selected(index: int) -> void:
 	for i in slots.size():
@@ -400,6 +415,9 @@ func _build_purse(root: Control) -> void:
 	box.add_child(top)
 	purse = _label(30, GOLD)
 	top.add_child(purse)
+	gain = _label(16, Color("7dff8c"))
+	gain.hide()
+	top.add_child(gain)
 	stock_label = _label(15, Color("fff3cf"))
 	stock_label.size_flags_vertical = Control.SIZE_SHRINK_END
 	top.add_child(stock_label)
@@ -460,11 +478,33 @@ func set_purse(money: int, stock: String) -> void:
 	if _cash >= 0:
 		if _flash:
 			_flash.kill()
-		purse.modulate = Color(1.7, 2.2, 1.2) if up else Color(2.2, 1.0, 0.8)
 		_flash = create_tween()
-		_flash.tween_property(purse, "modulate", Color.WHITE, 0.7)
+		if up:
+			if not _recorded:
+				_source=""
+				_gained=money-_cash
+			_gain_until = Time.get_ticks_msec() + 2600
+			gain.text = gain_text()
+			gain.modulate = Color.WHITE
+			gain.show()
+			for i in 3:
+				_flash.tween_property(purse, "modulate", Color(0.55, 1.9, 0.6), 0.12)
+				_flash.tween_property(purse, "modulate", Color.WHITE, 0.28)
+			_flash.tween_interval(0.8)
+			_flash.tween_property(gain, "modulate:a", 0.0, 0.6)
+			_flash.tween_callback(gain.hide)
+		else:
+			gain.hide()
+			_gain_until = 0
+			purse.modulate = Color(2.2, 1.0, 0.8)
+			_flash.tween_property(purse, "modulate", Color.WHITE, 0.7)
+	_recorded=false
 	_cash = money
 	purse.text = "$%d" % money
+
+## What just came in, while it's still news ("" otherwise): the overhead map shows it too.
+func gain_text() -> String:
+	return ("+$%d "%_gained+_source.left(18)).strip_edges() if Time.get_ticks_msec() < _gain_until else ""
 
 ## The next thing to do; `held`: why the clock is waiting, if it is.
 func set_task(text: String, held: String) -> void:

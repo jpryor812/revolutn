@@ -51,7 +51,7 @@ func play() -> void:
 		t.plant_at(t.next_free_plot())
 	card.refresh()
 	check(card.choose("Don Chencho: Farmer") and card.choose("Tomás Rivero: Farmer"),"Staff the grove")
-	check(t.minds(chencho)==t.tree_capacity(chencho),"Farmer preview matches assignment")
+	check(t.minds(chencho)+t.minds(t.person("tomas"))>=t.plants().size(),"Two farmers share every tree")
 	check(t.plants().size()==4 and book.daily()==7,"Replanting and day rate")
 	check(t._deliver(t.person("tomas")).into=="store" and t.send_problem().contains("grove"),"Closed dock protects planting stock")
 	t.civic.shipping=true

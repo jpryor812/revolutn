@@ -93,7 +93,7 @@ static func rival_grade(i: int, k: int, days: float) -> int:
 const PROMISES := [
 	{"id": "job", "name": "Only their favorite job", "cost": 0, "points": 10, "note": "They'll work as a %s and nothing else."},
 	{"id": "band", "name": "A brass band at the dock", "cost": 10, "points": 14, "note": "Eleven players, two tunes."},
-	{"id": "share", "name": "2% of every contract", "cost": 0, "points": 30, "note": "No price up front. Taken from each contract for as long as they work for you."},
+	{"id": "share", "name": "2% of every contract", "cost": 0, "points": 25, "note": "No price up front. Taken from each contract for as long as they work for you."},
 	{"id": "statue", "name": "A statue of them", "cost": 25, "points": 35, "note": "Slightly taller than they are."},
 	{"id": "house", "name": "A house of their own", "cost": 50, "points": 50, "note": "With a porch, and somebody else's mango tree."},
 	{"id": "boat", "name": "A boat with their name on it", "cost": 90, "points": 65, "note": "A small one, for fishing. It carries no cargo."}]
@@ -130,12 +130,17 @@ static func stars(rate: int) -> int:
 static func least(rate: int) -> int:
 	return maxi(2, ceili(rate * 0.5))
 
-## Their own job at one level above their stars, a second one they're fair at, and the rest at 1.
+## An expert's level in their own job, by stars.
+const EXPERT := [4, 5, 7, 8, 10]
+static func expert(rate: int) -> int:
+	return EXPERT[stars(rate) - 1]
+
+## Their own job by their stars, a second one they're fair at, and the rest at 1.
 static func levels(role: String, rate: int) -> Dictionary:
 	var out := {}
 	for job in JOBS: out[job] = 1
 	var own: String = WANTS[role]
 	var others := JOBS.filter(func(job): return job != own)
 	out[others.pick_random()] = randi_range(2, maxi(2, stars(rate)))
-	out[own] = mini(6, stars(rate) + 1)
+	out[own] = expert(rate)
 	return out

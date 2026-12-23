@@ -55,7 +55,7 @@ func _ready() -> void:
 
 ## stats: from scripts/core/settlement_stats.gd. def: the piece picked in the build menu.
 func show_stats(stats: Array, def: Dictionary) -> void:
-	var adds := {"Defense": int(def.get("defense", 0))}
+	var adds := {"Defense": int(def.get("defense", 0)) + (preload("res://scripts/ui/settlement_board.gd").extra if int(def.get("defense", 0)) > 0 else 0)}
 	var now := str(stats, adds)
 	if now == _shown:
 		return

@@ -33,7 +33,7 @@ func play() -> void:
 	for tab in ["Settlement","Hiring","Shipping","Skills","Ledger"]:
 		check(click_panel(main.management.panel,tab) and g.section==tab,"Open "+tab)
 		await process_frame
-		check(panel.visible and not paused and panel.position.x==0 and absf(panel.size.x/root.get_visible_rect().size.x-.40)<.01,tab+" uses a left sidebar")
+		check(panel.visible and not paused and panel.position.x<20 and absf(panel.size.x/root.get_visible_rect().size.x-.65)<.02,tab+" is a window over the map")
 	var before=clock.minute
 	for i in 15: await physics_frame
 	check(clock.minute>before,"Clock advances with journal visible")
@@ -44,6 +44,8 @@ func play() -> void:
 	main.management.set_speed(.5)
 	click_panel(panel,"Shipping")
 	g.sign_lesson()
+	check(main.story.card.is_open and main.story.card.spec.title=="Contract signed" and paused,"Review the signed order before resuming")
+	main.story.card.close()
 	panel.refresh()
 	check(not paused and Engine.time_scale==.5 and not t.trade.open_contracts().is_empty(),"Live order at half speed")
 	click_panel(main.management.panel,"Settlement")
@@ -68,7 +70,7 @@ func play() -> void:
 	check(a.count("radio_post")==1 and a.count("peeler")==1 and a.count("auto_peel")==1 and a.count("purifier")==1,"Machines in reach of the generator get power")
 	check(main.build_grid.find_child("PowerWires",true,false)!=null and main.build_grid.find_child("PowerWires",true,false).get_child_count()>=40,"A wire runs to each powered machine")
 	t.hire("beto","recruiter")
-	check(a.rate()==2,"Level two recruiter")
+	check(a.gap()==64 and is_equal_approx(a.rate(),72./64.),"Level two recruiter: a settler every 64 hours")
 	t.civic.broadcast=4319.
 	t.civic.survey_at=a.now()-1.
 	a._physics_process(1.)
@@ -101,9 +103,9 @@ func play() -> void:
 	main.story.open_crate(int(lying.id))
 	check(t.crate(int(lying.id)).at == "fired" and int(main.survivor.ammo.get("bananas", 0)) == shots + 30, "O opens a crate on the ground for 30 bananas")
 	# Batch 1: Hale buys materials, wages rise 50 cents a level, sleep heals, specialists pay XP.
-	root.get_node("Inventory").add("wood", 3)
+	root.get_node("Inventory").add("wood", 3 - root.get_node("Inventory").count("wood"))
 	var cash_before: int = t.money
-	check(main.story.sell_material("wood") and t.money == cash_before + 1, "Hale buys one wood for $1")
+	check(main.story.sell_material("wood") and not main.story.sell_material("wood") and t.money == cash_before + 1, "Hale buys two wood for $1")
 	check(t.wage_at(1) == 1.0 and t.wage_at(2) == 1.5 and t.wage_at(3) == 2.0 and t.wage_text(1.5) == "$1.50", "A level adds 50 cents to the day's wage")
 	p.health.health = 20.0
 	p.global_position = world._on_ground(preload("res://scripts/world/village_layout.gd").PLAZA)

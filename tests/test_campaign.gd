@@ -91,7 +91,7 @@ func run() -> void:
 	check(game.current()=="chencho" and not game.quests.heard("chencho"),"The grove comes first")
 	card.close()
 	main.story.talk_person("chencho")
-	check(card.choose("I'll do it") and game.quests.heard("chencho"),"Chencho's request")
+	check(card.choose("You're hired") and game.quests.heard("chencho"),"Chencho's request")
 	card.close()
 	game.open_book()
 	check(card.choose("Settlement"),"Settlement tab")
@@ -143,7 +143,7 @@ func run() -> void:
 	check(town.present().size()==6 and town.person("nena").job=="shipper","Family moves into custom room and ships")
 	check(not town.earmark(true),"Cross locked without skill")
 	town.hire("chencho","farmer")
-	for i in 8: town.practice(town.person("chencho"))
+	town.civic.xp["chenchofarmer"]=16
 	check(town.earmark(true) and town.count("store")==0,"Skilled grower uses two crates")
 	town.plant_at(town.next_free_plot())
 	var gold: Dictionary = town.plants().filter(func(q): return q.get("gold",false))[0]

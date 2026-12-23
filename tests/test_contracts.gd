@@ -25,7 +25,7 @@ func _init():
 	t.next_day()
 	t.minute = 720.
 	tr.tick()
-	check(starter.state == "done" and t.money == m0 + 20, "landed and paid $20")
+	check(starter.state == "done" and t.money == m0 + 24, "landed and paid $24")
 	# Rot: a crate left 4 days
 	var old = t._new_crate("store", Vector2.ZERO)
 	old.born = tr.now() - 97 * 60.0

@@ -1,11 +1,11 @@
 extends RefCounted
-## Garrisons march on day 5, then every third day (8, 11, 14…): 25 troops, then 20% more each time.
+## Day 4, 7, 10 ... add sixteen per wave until the reserve limit.
 static func garrison_day(day:int) -> bool:
-	return day>=5 and (day-5)%3==0
+	return day>=4 and (day-4)%3==0
 
 static func total(rules:Dictionary,day:int,_mode:String,_occupied:=0) -> int:
 	if not garrison_day(day): return 0
-	return mini(int(rules.reserve_limit),roundi(25*pow(1.2,(day-5)/3)))
+	return mini(int(rules.reserve_limit),24+16*((day-4)/3))
 
 static func split(count: int, targets: Array, night:=false, seed_day:=0) -> Dictionary:
 	var out: Dictionary={}
