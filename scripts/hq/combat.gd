@@ -78,6 +78,25 @@ func restore():
 	cache_size=-1
 	rng.seed=int(g.s.seed)+int(raid.raids)*977
 
+# Use the normal home patrol, including its casualties, XP and rescheduling.
+# This flag belongs to the save so a player can save while planning.
+func first_warning():
+	raid.tutorial=true
+	raid.warned=true
+	raid.due=g.now()+1.
+	g.pause_event("Captain Hale   /   The first collection",
+		"“Six soldiers are coming down the north road. The General still thinks this harvest belongs to him. Lupe and Beto are heading up there now.”\n\nYou have one game hour to prepare. Join the guards now or pause to review your crew. Your revolver and the guards share "+str(g.s.ammo)+" bananas.",
+		[["Join the guards now",join_patrol],["Review defenses   •   Pause time",plan_patrol]])
+
+func plan_patrol():
+	g.set_third(false)
+	g.center=Vector2(0,-12)
+	prepare_defenses()
+
+func join_patrol():
+	if raid.get("tutorial",false) and not running:
+		g.start_home(raid.kind,int(raid["size"]))
+
 func warning_hours():
 	if g.sites("radio"):return 24 if g.power("scout")>=5 else 12
 	if g.sites("scout") and g.power("scout")>0:return 6
@@ -145,11 +164,15 @@ func ransom(id):
 			g.note(p.name+" returned after a prisoner exchange.")
 
 func panel(ui,key):
+	if raid.get("tutorial",false) and not running:
+		ui.heading("First defense   /   Hold the north road")
+		ui.text("Guards fire automatically. Keep a few bananas for yourself. Press Space to run the countdown or join the fight now.")
+		ui.action("Join the guards now",join_patrol)
 	ui.heading("Government watch")
-	if g.paused:ui.text("Time is paused. Press Space to resume the countdown and construction.")
+	if g.paused and not raid.get("tutorial",false):ui.text("Time is paused. Press Space to resume the countdown and construction.")
 	ui.row("Incoming",summary())
 	ui.text(intel())
-	ui.row("Warning time","%d minutes"%int(warning_hours()*60))
+	ui.row("Normal warning time","%d minutes"%int(warning_hours()*60))
 	ui.text("A tower gives 2 hours, a staffed scout office 6 hours and a radio 12 hours. With a radio and 5 scout levels you get a full day.")
 	ui.row("Last action",raid.last)
 	ui.heading("Defense roster")
@@ -436,6 +459,12 @@ func context_hint():
 	var downed=aid_target()
 	if downed:return "E   Revive %s   •   %d seconds left"%[downed.person.name,ceili(CAPTURE_TIME-downed.down)]
 	if g.s.ammo==0:return "No ammunition   •   Defense → Open a crate or buy from Hale"
+	if raid.get("tutorial",false) and not site:
+		if hp<=65:return "H   Eat a banana for 10 HP    •    C   Crouch to reduce incoming hits"
+		for a in friends:
+			if a.person.status=="down":return "Run to %s with Shift   •   Press E nearby to revive before capture"%a.person.name
+		if elapsed<8.:return "Hold the north road   •   Aim with the mouse and hold left click to fire"
+		if elapsed<16.:return "Two body hits or one headshot   •   Your guards fire automatically"
 	var gun=near_post()
 	if gun:return "E   Operate "+Catalog.ITEMS[gun.kind].title
 	return "Hold left click   Fire     •     C   Crouch     •     H   Heal     •     E   Revive"

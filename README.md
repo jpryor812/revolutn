@@ -26,6 +26,8 @@ Use Godot 4.7.2. Choose **Land at the dock** to arrive in third person. Press **
 
 Later, radio applicants arrive by boat too. Pick **Meet at the dock** or find them later in **Crew**. Talk to them before accepting or declining. Soldier knockouts give XP only. A successful convoy interception can still bring in the cargo.
 
+**First defense.** After both hires, Captain Hale warns you of six soldiers on the north road. Join the guards immediately or review defenses with the clock paused. Press Space to run the one-hour countdown. Aim with the mouse and hold left click to fire. Your guards use the same banana supply. Press H to heal or E beside a downed citizen to revive them. The debrief leads into Shipping. Starting in management skips this lesson and keeps the normal patrol schedule.
+
 **First week.** Open Shipping and test a contract. A signature creates demand. Full loads or the final batch leave automatically, and buyers pay on arrival. Production shows what will remain after dispatch. Fleet lists the cart cycle and the time until each ship delivers. The Ledger shows the next payment and midnight payroll and upkeep.
 
 Use **Build → Company** to place a scouting office. Builders work in order. **Operations → Works** shows time left, repair options and clearing orders. In **Hiring**, click a resident to change jobs or see what they contribute. A 72-hour shortage can cost you a worker.

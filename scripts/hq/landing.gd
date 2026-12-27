@@ -266,5 +266,5 @@ func resolve(w,job):
 		g.s.frame_estate=true
 		g.combat.player.armed=true
 		g.combat.player.rig.set_gun("38_revolver")
-		g.pause_event("Captain Hale   /   First sailing","“Now you’ve got a crew. Your farmers pick the fruit and the cart takes it to the dock. You still need a buyer. Sign an order in Shipping and the customer pays when the ship arrives.”\n\nTab switches to the builder view. B opens construction. L opens your books. Press E here to buy supplies.",[["Open Shipping",g.show_page.bind("Shipping")],["Stay on the pier",Callable()]])
+		g.combat.first_warning()
 	elif g.s.passengers:set_stage("incoming")

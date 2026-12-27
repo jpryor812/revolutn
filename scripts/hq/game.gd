@@ -534,12 +534,12 @@ func start_home(kind,strength):
 	if mission or battle:return
 	# Starting from the books, muster at the threatened approach. A founder
 	# already on foot can choose a gun position before the warning expires.
-	if not third:
+	if not third or s.defense.get("tutorial",false):
 		var post={"naval":Vector2(0,47),"thieves":Vector2(-29,23),"saboteurs":Vector2(-29,23)}.get(kind,Vector2(0,-10))
 		combat.rebuild()
 		combat.player.position=combat.free_spot(post)
 	yaw=PI if kind=="naval" else (PI*.5 if kind in ["thieves","saboteurs"] else 0.)
-	pitch=-.08
+	pitch=-.018 if s.defense.get("tutorial",false) else -.08
 	fight(kind,strength)
 
 func finish_battle(won):
@@ -550,7 +550,16 @@ func finish_battle(won):
 			s.wins+=1
 			earn(20)
 		set_third(false)
-		pause_event("After the raid",s.defense.last+"\nCheck Works for damage and Defense for missing citizens and ammunition.",[["Inspect the estate",show_page.bind("Works")],["Defense",show_page.bind("Defense")],["Continue",Callable()]])
+		if s.defense.get("tutorial",false):
+			s.defense.erase("tutorial")
+			s.erase("frame_estate")
+			center=Vector2(-12,40)
+			speed=1.
+			var report="“Our first harvest is still ours. Now let’s find a buyer.”" if won else "“We took a beating. Check Works for repairs and Defense for anyone missing.”"
+			pause_event("Captain Hale   /   First sailing",s.defense.last+"\n\n"+report+"\n\nSign an order in Shipping. Farmers pick the fruit, the cart takes it to the dock and the buyer pays on delivery.\n\nTab switches views. B opens construction. L opens your books.",
+				[["Open Shipping",show_page.bind("Shipping")],["Inspect damage",show_page.bind("Works")],["Check the crew",show_page.bind("Defense")],["Return to the estate",Callable()]])
+		else:
+			pause_event("After the raid",s.defense.last+"\nCheck Works for damage and Defense for missing citizens and ammunition.",[["Inspect the estate",show_page.bind("Works")],["Defense",show_page.bind("Defense")],["Continue",Callable()]])
 	elif visit_kind=="palace":
 		leave_site()
 		race.conclude(won)
@@ -605,6 +614,7 @@ func load_game(path=""):
 	town.stats()
 	set_third(false)
 	landing.restore()
+	if s.defense.get("tutorial",false):combat.plan_patrol()
 	note("Welcome back to Puerto Platanera.")
 	return true
 

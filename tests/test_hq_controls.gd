@@ -74,6 +74,12 @@ func run():
 	await key(KEY_SPACE)
 	g.step(.25)
 	verify(g.battle and not g.frozen() and g.third,"Raid enters combat mode")
+	await defend_patrol()
+	verify(not g.battle and g.s.wins==1 and g.s.kills>=6,"Repel the opening raid with live shooting and guards")
+	print("SUMMARY ",failures," errors")
+	quit(failures)
+
+func defend_patrol():
 	# Play out a real skirmish with a simple aim assist for the test founder.
 	var c=g.combat
 	for tick in 3600:
@@ -93,6 +99,3 @@ func run():
 			if tick%3==0:c.fire()
 		c.frame(1./30.)
 		if tick%20==0:await process_frame
-	verify(not g.battle and g.s.wins==1 and g.s.kills>=6,"Repel the opening raid with live shooting and guards")
-	print("SUMMARY ",failures," errors")
-	quit(failures)
