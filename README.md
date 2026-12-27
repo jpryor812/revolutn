@@ -1,16 +1,60 @@
 # Banana Company
 
-Start with $100 and two banana trees in the Republic of Platanera, 1910. The village stays open around the clock.
+## Puerto Platanera settlement campaign
 
-See the [current player interaction guide](docs/INTERACTION_GUIDE.md) for controls, quests, trade, partnerships and combat.
+Start with 12 residents, 40 trees, one cart, a schooner and $8,000 on an 800 × 800 m estate. The headquarters scene opens by default. Your scouts find villages. You can travel to a council or fight a convoy without crossing an open world.
 
-## Play on Mac
+### Play on Mac
 
 ```sh
 cd ~/Downloads/settlement-defender-game/banana-company && zsh "Play Banana Company.command"
 ```
 
-Double-click **Play Banana Company.command** in Finder. The launcher uses the Godot 4.7.2 app in Downloads or Applications. You can also open this folder’s **project.godot** in Godot and run the main scene with F5.
+Use Godot 4.7.2. Click **Start on the estate** or resume a headquarters save. F5 saves between engagements and F9 loads the manual save. On Mac use fn if needed. The campaign writes its own manual and automatic saves. The original open-world campaign uses separate files.
+
+| Control | Action |
+|---|---|
+| WASD, wheel, middle drag | Pan and zoom overhead |
+| Tab | Walk the estate or return overhead |
+| L, B, M | Journal, construction, village chart |
+| Space | Pause or resume, including after preparing defenses |
+| Left click, drag, R, right click | Place, lay a line, rotate, finish |
+| Esc | Cancel placement, close a panel, leave a peaceful visit or pause |
+| E | Inspect a nearby building, talk to a chair, revive a citizen or use a field gun |
+| Shift, C, H | Sprint, crouch, use a banana for 10 health |
+| Hold left mouse in battle | Fire |
+
+**First week.** Open Shipping and test a contract. A signature creates demand. Full loads or the final batch leave automatically, and buyers pay on arrival. Production shows what will remain after dispatch. Fleet lists the cart cycle and the time until each ship delivers. The Ledger shows the next payment and midnight payroll and upkeep.
+
+Use **Build → Company** to place a scouting office. Builders work in order. **Operations → Works** shows time left, repair options and clearing orders. In **Hiring**, click a resident to change jobs or see what they contribute. A 72-hour shortage can cost you a worker.
+
+Open **Villages** after a scout makes contact. Check the required materials before visiting. Walk up to the chair and press E. Victory earns a partnership for 3% of gross contract sales. Buy or redirect transport under **Fleet** to collect goods. The partner handles subsequent raids using the aid you provide.
+
+Watch **Republic** for the five milestone groups and rival progress. The palace requires 20 milestones, at least 3 per group and $500,000. The final battle mobilizes all available residents.
+
+See [campaign progress and test scope](docs/HQ_PROGRESS.md). Run `zsh tools/check_hq.zsh` to run the settlement tests in a disposable copy.
+
+---
+
+## Archived open-world campaign
+
+The sections below cover the older scene only. To play it explicitly use the following command.
+
+```sh
+cd ~/Downloads/settlement-defender-game/banana-company && zsh "Play Banana Company.command" res://scenes/main.tscn
+```
+
+Start with $100 and two banana trees in the Republic of Platanera, 1910. The village stays open around the clock.
+
+See the [current player interaction guide](docs/INTERACTION_GUIDE.md) for controls, quests, trade, partnerships and combat.
+
+## Original setup
+
+```sh
+cd ~/Downloads/settlement-defender-game/banana-company && zsh "Play Banana Company.command" res://scenes/main.tscn
+```
+
+The launcher uses the Godot 4.7.2 app in Downloads or Applications. In the editor, open scenes/main.tscn and run that scene with F6.
 
 Enter your founder and company names, pick a difficulty and choose **Step Ashore** or press Enter for a fresh start. **Resume Saved Game** appears after your first manual save. Esc opens the pause menu on foot. The manual save uses a single slot under `user://saves/banana_company.json` in the Banana Company user data directory. Use F5 to save and F9 to load during play. On Macs with media keys, use fn with the function keys.
 
@@ -18,7 +62,7 @@ Choose **Graphics** on the title screen or press **Esc** on foot. Balanced targe
 
 For a short recruiting tryout, double-click **Preview Recruiting.command**. This starts a separate staged scenario with $180 and a final-round decision in 20 game minutes (20 seconds of unpaused play). Make a few pitches and promises, close the menu and check **K** when the decision comes through. Preview saves are temporary and separate from the campaign.
 
-## Current campaign
+## Open-world campaign
 
 1. Press E to accept Remedios’s offer. Make the revolver and hire Lupe and Beto as guards. After the opening skirmish, eight return at 11 pm on Day 2. The garrisons start with 24 troops on Day 4 and 40 on Day 7, then attack every third day. Watch for a separate weekly river attack.
 2. Meet Chencho, plant two trees and assign two farmers. Head down the beach to Bahía Bonita. Defend its dock, choose two volunteers and build their cottage.

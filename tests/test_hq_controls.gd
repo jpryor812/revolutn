@@ -1,0 +1,98 @@
+extends SceneTree
+## Dispatch through the viewport, including GUI focus and unhandled gameplay keys.
+var g
+var failures=0
+func _initialize():run.call_deferred()
+func verify(value,label):
+	print("PASS " if value else "FAIL ",label)
+	if not value:failures+=1
+func key(code):
+	for down in [true,false]:
+		var event=InputEventKey.new()
+		event.keycode=code
+		event.pressed=down
+		root.push_input(event,true)
+	await process_frame
+func button(parent,prefix):
+	for widget in parent.find_children("*","Button",true,false):
+		if widget.is_visible_in_tree() and widget.text.begins_with(prefix):return widget
+	return null
+func click(widget):
+	if not widget:
+		verify(false,"button missing")
+		return
+	var move=InputEventMouseMotion.new()
+	move.position=widget.get_global_rect().get_center()
+	root.push_input(move,true)
+	for down in [true,false]:
+		var event=InputEventMouseButton.new()
+		event.position=move.position
+		event.button_index=MOUSE_BUTTON_LEFT
+		event.pressed=down
+		root.push_input(event,true)
+	for i in 3:await process_frame
+func run():
+	preload("res://scripts/fx/sfx.gd").muted=true
+	seed(140)
+	g=load("res://scenes/hq.tscn").instantiate()
+	g.auto_path="user://test-home-auto.save"
+	g.save_path="user://test-home-manual.save"
+	root.add_child(g)
+	current_scene=g
+	for i in 5:await process_frame
+	await click(button(g.ui.pop,"Start on"))
+	verify(g.page=="Ledger" and not g.frozen(),"Begin from welcome screen")
+	await click(button(g.ui.body,"Shipping"))
+	verify(g.page=="Shipping","Open shipping from ledger")
+	await click(button(g.ui.body,"Sign"))
+	verify(g.s.econ.signed.size()==1,"Sign the first order through UI")
+	await key(KEY_L)
+	verify(not g.page,"L closes any journal page")
+	await key(KEY_M)
+	verify(g.page=="Villages","M opens scout chart")
+	await key(KEY_ESCAPE)
+	verify(not g.page,"Escape closes scout chart")
+	await key(KEY_TAB)
+	verify(g.third,"Tab walks the estate")
+	await key(KEY_B)
+	verify(g.page=="Build" and g.frozen(),"Builder from third person")
+	await click(button(g.ui.body,"Place "))
+	verify(g.build.selected!="" and not g.page and not g.frozen(),"Placement returns control to the player")
+	await key(KEY_ESCAPE)
+	verify(not g.build.selected and not g.paused,"Escape cancels placement")
+	await key(KEY_TAB)
+	verify(not g.third,"Return overhead")
+	await key(KEY_SPACE)
+	verify(g.paused,"Pause time")
+	await key(KEY_SPACE)
+	g.s.defense.due=g.now()+.5
+	g.step(.25)
+	verify(g.ui.pop.visible and g.frozen(),"Raid warning interrupts management")
+	for i in 3:await process_frame
+	await click(button(g.ui.pop,"Prepare"))
+	verify(g.page=="Defense" and g.paused,"Plan defenses on a stopped clock")
+	await key(KEY_SPACE)
+	g.step(.25)
+	verify(g.battle and not g.frozen() and g.third,"Raid enters combat mode")
+	# Play out a real skirmish with a simple aim assist for the test founder.
+	var c=g.combat
+	for tick in 3600:
+		if not g.battle:break
+		var target=null
+		var distance=50.
+		for foe in c.foes:
+			var d=foe.position.distance_to(c.player.position)
+			if foe.hp>0 and d<distance:
+				target=foe
+				distance=d
+		if target and not c.player_down and c.player.cooldown<=0:
+			var dir=(target.position+Vector3.UP*1.1-g.camera.position).normalized()
+			g.yaw=atan2(-dir.x,-dir.z)
+			g.pitch=asin(dir.y)
+			g.update_camera()
+			if tick%3==0:c.fire()
+		c.frame(1./30.)
+		if tick%20==0:await process_frame
+	verify(not g.battle and g.s.wins==1 and g.s.kills>=6,"Repel the opening raid with live shooting and guards")
+	print("SUMMARY ",failures," errors")
+	quit(failures)
