@@ -56,7 +56,8 @@ func setup(owner_game:Node) -> void:
 		var guest:=Guest.new()
 		family.add_child(guest)
 		var p:Dictionary=game.town.person(["nico","nena"][i])
-		var at:Vector3=game.world._on_ground(BENCH+along*(i*.9-.45))
+		var at:Vector3=game.world._on_ground(BENCH+along*(i*.78-.39)+Vector2(sin(bench_yaw),cos(bench_yaw))*.065)
+		at.y=game.world._on_ground(BENCH).y+.015
 		guest.setup(p.name,p.art,p.tint,at,bench_yaw,game.player)
 		guest.seated=true
 		guest.rig.play_gesture("sit",true)
@@ -81,7 +82,9 @@ func _process(dt:float) -> void:
 	var request:String=game.current()
 	game.main.world.village.field_size(t.capacity())
 	sign.visible=c.accepted and not game.main.story.has("raid_1")
-	family.visible=game.main.story.has("raid_1") and not game.quests.done("alcazar")
+	family.visible=c.get("bay","home")=="home" and game.main.story.has("raid_1") and not game.quests.done("alcazar")
+	if family.visible and c.has("bay"):
+		for i in 2:family.get_child(i*2).label.text=game.town.person(["nico","nena"][i]).name
 	lot.visible=request=="alcazar" and game.quests.heard("alcazar") and not game.quests._house_ready()
 	var left:=ceili(c.get("repair_until",0.)-t.day*1440.-t.minute)
 	work.text="Chapel repairs   %dh %02dm"%[left/60,left%60] if left>0 else ""

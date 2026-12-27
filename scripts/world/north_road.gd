@@ -28,7 +28,7 @@ static func height(x: float,z: float,h: float) -> float:
 	# Grade the new tracks so the wagon never has to climb the raw ridge face.
 	var p:=Vector2(x,z)
 	var track_height:=lerpf(road,14.+3.*sin(x*.024)+2.*cos(z*.031),smoothstep(8.,100.,dx))
-	var graded:=lerpf(h,track_height,(1.-smoothstep(6.,46.,paths(p)))*smoothstep(-216.,-255.,z)*smoothstep(-745.,-720.,z))
+	var graded:=lerpf(h,track_height,(1.-smoothstep(6.,46.,local_paths(p)))*smoothstep(-216.,-255.,z)*smoothstep(-745.,-720.,z))
 	return lerpf(lerpf(graded,road,weight),6.,1.-smoothstep(37.,62.,town))
 
 # East/west paths leave the north road at three junctions. Cart traffic,
@@ -45,7 +45,39 @@ const CROSSINGS := [-300.,-385.,-516.,OUTER_FORK]
 static func outer_flank(z:float, side:float) -> Vector2:
 	return flank(z,side)+Vector2(side*244.,0)
 
+# Signed offsets also drive shader ruts. Keep the river approaches level.
+const BRIDGES=[-300.,-516.,-875.,-1260.,-1530.]
+static func trunk(z:float,side:float)->float:
+	var bend=sin(z*.013)*21.+sin(.028*z)*8.
+	return side*(lerpf(1019.,lerpf(1031.,1020.+bend,smoothstep(25.,205.,-z)),smoothstep(-1580.,-1470.,z)))
+
+static func arterial(p:Vector2)->Vector2:
+	var ax=absf(p.x)
+	var along=99.
+	var across=99.
+	if p.y> -1625. and p.y<30. and ax>850.:
+		along=ax-trunk(p.y,1.)
+	if p.y< -680. and p.y> -1550. and ax<600.:
+		# Swing clear of both council ridges before traversing the saddle.
+		var ridge=42.*smoothstep(124.,35.,absf(p.y+1169.)) if p.x>0 else 21.*smoothstep(130.,56.,absf(p.y+1386.))
+		along=ax-(450.+32.*sin(.014*p.y)+14.*cos(.029*p.y)+ridge)
+		var middle=p.x+96.-(sin((p.y+520.)*.014)*41.+sin((p.y+520.)*.033)*10.)
+		if absf(middle)<absf(along):along=middle
+	if p.y< -510. and p.y>= -680. and ax<225.:along=p.x+96.-(sin((p.y+520.)*.014)*41.+sin((p.y+520.)*.033)*10.)
+	if ax<1060. and p.y< -250.:
+		var z=-300. if p.y> -405. else (-516. if p.y> -680. else (-875. if p.y> -1060. else (-1260. if p.y> -1400. else -1530.)))
+		if z< -680. or ax>440.:
+			var curve=(16.*sin(.016*p.x+z)+6.*sin(.033*p.x))*smoothstep(0.,80.,absf(p.x+618.)-137.)
+			if z> -680.:
+				curve=lerpf(branch(p.x,0.).y,curve,smoothstep(465.,510.,ax))
+			across=p.y-z-curve
+	return Vector2(along,across)
+
 static func paths(p:Vector2) -> float:
+	var lanes=arterial(p).abs()
+	return minf(minf(lanes.x,lanes.y),local_paths(p))
+
+static func local_paths(p:Vector2) -> float:
 	if p.y> -174. or p.y< -733.: return 999.
 	var x:=absf(p.x)
 	var d:=absf(x-flank(p.y,1.).x)
@@ -66,7 +98,7 @@ static func reserved(p:Vector2) -> bool:
 
 static func pace(p:Vector2) -> float:
 	if p.y > -219. or LOT.grow(8).has_point(p): return 1.
-	if absf(p.x-lane(p.y))<3.: return 1.15
+	if p.y> -532. and absf(p.x-lane(p.y))<3.: return 1.15
 	var distance:=paths(p)
 	if distance<3.: return 1.
 	var grove:=sin(p.x*.086)+cos(p.y*.093)

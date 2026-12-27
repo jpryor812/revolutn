@@ -58,13 +58,16 @@ static func choose(s: Dictionary, name: String) -> void:
 ## Research points each morning, with where they come from: [[label, points], ...].
 static func sources(t: RefCounted) -> Array:
 	var out: Array = []
+	if not t.facility("research_bench") and not t.civic.get("legacy_lab",false): return []
+	if not t.with_job("botanist").any(func(p):return p.state!="bonked"): return []
 	for p in t.with_job("botanist"):
+		if p.state=="bonked": continue
 		out.append(["%s  •  Botanist level %d" % [p.name, t.level(p, "botanist")], t.level(p, "botanist")])
-	if t.perk("lab"): out.append(["Village greenhouse",3])
+	if t.perk("lab"): out.append(["Village greenhouse",3*t.perk("lab")])
 	var base=0
 	for row in out: base+=row[1]
-	var bonus=floori(base*t.productivity()/100.+float(t.civic.get("lab_fraction",0)))
-	if bonus>0: out.append(["Happiness",bonus])
+	var bonus=floori(base*(t.productivity()+15*int(t.learned(26)))/100.+float(t.civic.get("lab_fraction",0)))
+	if bonus>0: out.append(["Happiness + breeding" if t.learned(26) else "Happiness",bonus])
 	return out
 
 static func per_day(t: RefCounted) -> int:

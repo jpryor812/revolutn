@@ -399,4 +399,4 @@ func books() -> Dictionary:
 	items.append({"text":"Open the Cable Office","note":"Contracts, the pier, the sea chart, improvements.","do":func():
 		office.main.story.card.close()
 		office.main.cables.open.call_deferred("board")})
-	return {"title":"Company books","corner":"$%d" % town.money,"who":"DAY %d   /   WAGES AND SAILINGS AT 10 AM" % town.day,"items":items,"close":"Done","paper":"ledger"}
+	return {"title":"Company books","corner":"$%d" % town.money,"who":"DAY %d   /   WAGES AND SAILINGS AT MIDNIGHT" % town.day,"items":items,"close":"Done","paper":"ledger"}

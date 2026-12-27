@@ -10,6 +10,7 @@ var bend: Array[Basis] = [Basis.IDENTITY, Basis.IDENTITY, Basis.IDENTITY, Basis.
 var stiff := 34.
 var room := 1.                       # how far the cloth keeps off the legs; a skirt already goes round them
 var _fresh := true
+var on_bench := false
 
 func _init(rig: Node3D, hem_y: float) -> void:
 	for j in 2:
@@ -21,6 +22,12 @@ func _init(rig: Node3D, hem_y: float) -> void:
 		for n in 2: at.append(Vector3.ZERO); before.append(Vector3.ZERO)
 
 func step(rig: Node3D, dt: float) -> void:
+	if on_bench:
+		# Drape the hem over the knees rather than through the seat.
+		for side in 2:
+			bend[side*2]=Basis(Vector3.RIGHT,-1.44)
+			bend[side*2+1]=Basis(Vector3.RIGHT,-.15)
+		return
 	var sk: Skeleton3D = rig.sk
 	var pose: Array[Transform3D] = rig.pose
 	var world := sk.global_transform

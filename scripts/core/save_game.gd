@@ -5,7 +5,7 @@ extends RefCounted
 ## objects were scrapped, and where the player stands. Bump VERSION when the format changes
 ## and migrate old data in read().
 
-const VERSION := 1
+const VERSION := 2
 const DEFAULT_PATH := "user://saves/banana_company.json"
 
 static func capture(grid, inventory: Dictionary, player_position: Vector3) -> Dictionary:
@@ -16,6 +16,9 @@ static func capture(grid, inventory: Dictionary, player_position: Vector3) -> Di
 			"slot": piece.slot,
 			"key": key_to_array(piece.key),
 			"rot": int(piece.rotation_steps),
+			"receipt":piece.get_meta("receipt",{}),
+			"offset":piece.get_meta("offset",[0,0]),
+			"hits_left":piece.health,
 		}
 		if piece.has_method("is_turret") and piece.is_turret():
 			row["rounds"] = piece.rounds
@@ -96,7 +99,13 @@ static func restore(data: Dictionary, grid, spawn: Callable) -> Array:
 		var made = spawn.call(String(entry.get("id", "")), slot, key, int(entry.get("rot", 0)))
 		if made == null:
 			warnings.append("Unknown piece id: %s" % entry.get("id", ""))
-		elif entry.has("rounds"):
+		else:
+			if entry.has("receipt"): made.set_meta("receipt",entry.receipt)
+			made.health=clampf(entry.get("hits_left",made.max_health),0,made.max_health)
+			var offset=entry.get("offset",[0,0])
+			made.set_meta("offset",offset)
+			made.position+=Vector3(offset[0],0,offset[1])
+		if made and entry.has("rounds"):
 			made.rounds = int(entry.rounds)
 			made.health = float(entry.get("hits_left", made.max_health))
 			made.show_turret()

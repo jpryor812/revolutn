@@ -11,7 +11,7 @@ func run():
 	m.story._accept()
 	for i in 3: await physics_frame
 	var ex=m.expedition
-	assert(ex.camps.size()==12 and ex.camps.filter(func(b):return b.kind=="Bandits").size()==9)
+	assert(ex.camps.size()==28 and ex.camps.filter(func(b):return b.kind=="Bandits").size()==20)
 	var trail=ex.trail
 	var t=ex.t
 	var g=m.company.competition
@@ -31,6 +31,7 @@ func run():
 		for hour in range(0,24,2):
 			clock.minute=hour*60
 			t.minute=clock.minute
+			if hour==10: r.morning(d)
 			g.tick()
 			if not r.state.attempt.is_empty() and not declared:
 				print("PASS Declaration on day ",d," by ",g.firm(r.state.attempt.who))

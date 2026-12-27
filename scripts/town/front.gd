@@ -94,6 +94,7 @@ func deployed(id: String) -> bool:
 
 func strength(day: int) -> int:
 	var reduction=3*co.home.perk("resist")
+	if co.home.learned(34) and General.garrison_day(day):reduction+=co.home.trade.sharing()
 	return maxi(0,General.total(rules,day,mode)-reduction)+(int(main.town_world.town.civic.get("anger",0)) if General.garrison_day(day) else 0)
 
 func total(plan: Dictionary) -> int:

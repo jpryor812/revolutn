@@ -17,6 +17,76 @@ var pieces: Array = []
 var selected := 0
 const COLUMNS := 5
 var material := 0
+const Designs=preload("res://scripts/build/designs.gd")
+var moving_piece
+var history=[]
+var confirm_plan=""
+var floor_override=-1
+var precision=false
+var roofs_hidden=false
+
+func reset_edit():
+	moving_piece=null
+	floor_override=-1
+	confirm_plan=""
+	if roofs_hidden: toggle_roofs()
+	clear_hover()
+
+func toggle_roofs():
+	roofs_hidden=not roofs_hidden
+	for p in grid.slabs.values():
+		if p.def.role=="roof":
+			p.visible=not roofs_hidden
+			p.collision_layer=0 if roofs_hidden else 1
+	hud.toast("Roof view off" if roofs_hidden else "Roofs visible")
+
+func copy_piece(move:bool):
+	if move and is_instance_valid(moving_piece):
+		moving_piece=null
+		hud.toast("Move cancelled")
+		return
+	if not is_instance_valid(hovered) or not hovered.player_built: return
+	material=maxi(0,Catalog.MATERIALS.find(hovered.def.material))
+	pieces=Catalog.menu(material)
+	var idx=pieces.find_custom(func(x):return x.id==hovered.def.id)
+	if idx<0:
+		material=0
+		pieces=Catalog.pieces()
+		idx=pieces.find_custom(func(x):return x.id==hovered.def.id)
+	if idx<0: return
+	rotation_steps=hovered.rotation_steps
+	select(idx)
+	if move: moving_piece=hovered
+	if enabled: hud.set_build_mode(true,pieces,selected)
+	hud.toast("Click to move for free • V cancels" if move else "Click to build another")
+
+func relocate():
+	var p=moving_piece
+	if not is_instance_valid(p) or p.is_queued_for_deletion() or p.def.id!=current_def().id:
+		moving_piece=null
+		return
+	var old=p.key
+	var turn=p.rotation_steps
+	grid.unregister(p)
+	p.key=target.key
+	p.level=p.key.z
+	p.rotation_steps=rotation_steps
+	grid.register(p)
+	if grid.unsupported_pieces():
+		grid.unregister(p)
+		p.key=old
+		p.level=old.z
+		p.rotation_steps=turn
+		grid.register(p)
+		hud.toast("This move would remove structural support")
+		return
+	p.global_transform=target.transform
+	p.set_meta("offset",target.get("offset",[0,0]))
+	grid.recompute_shelter()
+	moving_piece=null
+	target={}
+	hud.toast("Moved • no charge")
+
 
 ## A job for another village (competition.gd): one piece, placed freely inside the marked ring, or
 ## snapped onto the broken thing for a repair. {} for ordinary building at home.
@@ -111,6 +181,29 @@ func navigate(code: Key) -> bool:
 		KEY_UP: change_row(-1)
 		KEY_DOWN: change_row(1)
 		KEY_M: change_material()
+		KEY_V: copy_piece(true)
+		KEY_C: copy_piece(false)
+		KEY_G:
+			precision=not precision
+			hud.toast("Free furniture placement" if precision else "Snap to grid")
+		KEY_F6: hud.toast(Designs.record(self))
+		KEY_F7: hud.toast(Designs.stamp(self))
+		KEY_Z:
+			while history:
+				var batch=history.pop_back()
+				var valid=batch.filter(func(p):return is_instance_valid(p) and not p.is_queued_for_deletion())
+				if not valid: continue
+				for p in valid:
+					if not p.is_queued_for_deletion():
+						_set_hover(p)
+						scrap()
+				break
+		KEY_J: toggle_roofs()
+		KEY_HOME: floor_override=-1
+		KEY_PAGEUP,KEY_PAGEDOWN:
+			floor_override=maxi(-1,floor_override+(1 if code==KEY_PAGEUP else -1))
+			hud.toast("Auto floor" if floor_override<0 else "Floor %d"%floor_override)
+		KEY_DELETE: scrap()
 		_: return false
 	return true
 var rotation_steps := 0
@@ -161,16 +254,23 @@ func set_enabled(on: bool) -> void:
 	ghost.visible = false
 	target = {}
 	if not on:
-		_set_hover(null)
+		reset_edit()
 		grid.set_overlay_visible(false)
 	hud.set_build_mode(on, pieces, selected)
 
 func current_def() -> Dictionary:
-	return pieces[selected] if selected < pieces.size() else {}
+	if selected>=pieces.size():return {}
+	var def:Dictionary=pieces[selected]
+	var game=get_parent()
+	if game and game.get("campaign") and game.campaign.town and game.campaign.town.learned(10):
+		def=def.duplicate(true)
+		for k in def.cost:def.cost[k]=maxi(1,roundi(def.cost[k]*.85))
+	return def
 
 func select(index: int) -> void:
 	if pieces.is_empty():
 		return
+	moving_piece=null
 	selected = posmod(index, pieces.size())
 	target = {}
 	_rebuild_ghost()
@@ -280,7 +380,7 @@ func _update_aim() -> void:
 	var status: String = "" if target.is_empty() else (target.reason if target.reason != "" else "LMB  build %s  (%s)" % [def.name, Inventory.price_text(def)])
 	if target.get("slot", "") == "repair":
 		ghost.visible = false
-		if target.reason == "": status = "LMB  repair the turret  (%s)" % Inventory.format_cost(TURRET_REPAIR)
+		if target.reason == "": status = "LMB  repair structure  (%s)" % Inventory.format_cost(TURRET_REPAIR)
 	hud.set_hover(hover_text, status)
 
 func buildable_from(node) -> Node:
@@ -303,7 +403,7 @@ func _compute_target(hit: Dictionary, piece, ray: Vector3) -> void:
 	if not job.is_empty():
 		_job_target(hit)
 		return
-	if piece and piece.is_turret() and piece.health < piece.max_health:
+	if piece and piece.repairable() and piece.health < piece.max_health:
 		_repair_target(piece)
 		return
 	var def := current_def()
@@ -343,7 +443,13 @@ func _compute_target(hit: Dictionary, piece, ray: Vector3) -> void:
 		"furniture":
 			var c: Vector2i = grid.cell_of(point)
 			key = Vector3i(c.x, c.y, surface)
+	if floor_override>=0 and def.shape not in ["pump","cottage"]: key.z=floor_override
 	var xform := piece_transform(def,slot,key,rotation_steps)
+	var shift_xz=[0.,0.]
+	if precision and slot=="furniture" and def.shape not in ["pump","stairs","cottage"]:
+		shift_xz=[clampf(point.x-xform.origin.x,-.8,.8),clampf(point.z-xform.origin.z,-.8,.8)]
+		xform.origin+=Vector3(shift_xz[0],0,shift_xz[1])
+	var moving=is_instance_valid(moving_piece) and moving_piece.def.id==def.id
 	var reason := ""
 	if grid.is_occupied(slot, key):
 		reason = "Already two high" if grid.is_upper(slot, key) and def.stacks else "Space taken"
@@ -369,18 +475,21 @@ func _compute_target(hit: Dictionary, piece, ray: Vector3) -> void:
 		var shops=preload("res://scripts/town/shops.gd")
 		var why=shops.lock_reason(def.shape,cm.progress().level,cm.rank("Builder"))
 		if why!="": reason=why
-		elif def.shape in Catalog.STORAGE and cm.built(def.shape)>0: reason="Already built"
+		elif not moving and def.shape in Catalog.STORAGE and def.shape!="rack" and cm.built(def.shape)>0: reason="Already built"
+		elif def.shape=="rack" and cm.count("warehouse")==0: reason="Build a warehouse first"
+		elif def.shape=="industrial" and cm.count("icehouse")==0: reason="Power an icehouse first"
 		elif def.shape=="depot" and cm.count("extension")==0: reason="Build the annex first"
 		elif def.shape in ["extension","vents","icehouse"] and cm.count("warehouse")==0: reason="Build a warehouse first"
 		elif def.shape=="icehouse" and cm.count("vents")==0: reason="Build ventilation first"
 		elif def.shape=="ice_hold" and cm.t.trade.owned.has("ice"): reason="Fleet already equipped"
-		elif def.shape in shops.LIST and cm.built(def.shape)>0: reason="Already open in this village"
-		elif cm.rank("Builder")<rank_needed: reason="Unlock Builder level %d in L → Skills"%rank_needed
+		elif not moving and def.shape in shops.LIST and cm.built(def.shape)>0: reason="Already open in this village"
+		elif cm.rank("Builder")<rank_needed: reason="Unlock Industrialist level %d in L → Skills"%rank_needed
 		elif Road.north(xform.origin): reason="Capital improvement only"
 		elif key.z!=0: reason="Place on the ground"
 	if reason=="" and def.shape=="cottage":
 		if VL.FIELD.grow(3.).has_point(Vector2(xform.origin.x,xform.origin.z)-VL.RL.CENTER): reason="Keep the field clear"
 		for piece_here in grid.all_pieces():
+			if piece_here==moving_piece: continue
 			var offset:Vector3=piece_here.global_position-xform.origin
 			if maxf(absf(offset.x),absf(offset.z)) < (6. if piece_here.def.shape=="cottage" else 3.6):
 				reason="Cottage needs an open plot"
@@ -394,15 +503,15 @@ func _compute_target(hit: Dictionary, piece, ray: Vector3) -> void:
 		reason = "Blocked"
 	elif reason == "" and def.shape!="pump" and _ground_drops_away(slot, key, xform):
 		reason = "Ground drops away here"
-	elif reason == "" and not supplies(xform).can_afford(def.cost):
+	elif reason == "" and not moving and not supplies(xform).can_afford(def.cost):
 		reason = "Need %s" % Inventory.format_cost(supplies(xform).missing(def.cost))
-	elif reason == "" and int(def.get("price", 0)) > 0 and _town() and _town().money < int(def.price):
+	elif reason == "" and not moving and int(def.get("price", 0)) > 0 and _town() and _town().money < int(def.price):
 		reason = "Need $%d" % int(def.price)
-	elif reason == "" and not _parts_missing(def).is_empty():
+	elif reason == "" and not moving and not _parts_missing(def).is_empty():
 		reason = "Need %s (take apart watches and necklaces at the workbench)" % Inventory.parts_text(_parts_missing(def))
 	elif reason == "" and String(def.base_id) in Community.POWERED and get_parent().get("campaign"):
-		reason = get_parent().campaign.community.wire_problem(xform.origin)
-	target = {"slot": slot, "key": key, "transform": xform, "reason": reason}
+		reason = get_parent().campaign.community.wire_problem(xform.origin,def.base_id,moving_piece)
+	target = {"offset":shift_xz,"slot": slot, "key": key, "transform": xform, "reason": reason}
 
 const Road = preload("res://scripts/world/north_road.gd")
 func supplies(xform: Transform3D) -> Node:
@@ -512,7 +621,7 @@ func place() -> void:
 		target.piece.health = target.piece.max_health
 		target.piece.show_turret()
 		target = {}
-		hud.toast("Turret repaired")
+		hud.toast("Structure repaired")
 		return
 	if not job.is_empty():
 		if job.has("limit") and job.limit.call(def) != "":
@@ -527,6 +636,9 @@ func place() -> void:
 		hud.toast("%s built" % def.name if job.has("defs") else ("%s finished" % def.name if int(job.left) <= 0 else "%s built   •   %d to go" % [def.name, job.left]))
 		if int(job.left) <= 0: set_enabled(false)
 		return
+	if moving_piece!=null:
+		relocate()
+		return
 	if _town() and not _town().wage_ok(int(def.get("price",0)), "build "+String(def.name)): return
 	if not supplies(target.transform).spend(def.cost):
 		return
@@ -535,8 +647,12 @@ func place() -> void:
 	if _town():
 		var parts: Dictionary = def.get("parts", {})
 		for id in parts: _town().civic[id] = int(_town().civic.get(id, 0)) - int(parts[id])
-	spawn_piece(def, target.slot, target.key, rotation_steps if target.slot == "furniture" else 0)
-	constructed.emit()
+	var piece=spawn_piece(def, target.slot, target.key, rotation_steps if target.slot == "furniture" else 0)
+	piece.global_transform=target.transform
+	piece.set_meta("offset",target.get("offset",[0,0]))
+	piece.set_meta("receipt",Designs.receipt(def))
+	history.append([piece])
+	reward_build()
 	hud.toast("Built %s" % def.name)
 	if def.shape=="cottage" and enabled:
 		if player.global_position.distance_to(target.transform.origin)<4.:
@@ -544,6 +660,14 @@ func place() -> void:
 		set_enabled(false)
 
 ## Creates and registers a grid piece without checks or cost (used by loading and test setups).
+func reward_build():
+	var t=_town()
+	var total=grid.all_pieces().size()
+	if t:
+		if total<=t.civic.get("construction_peak",0): return
+		t.civic.construction_peak=total
+	constructed.emit()
+
 func spawn_piece(def: Dictionary, slot: String, key, rotation: int = 0) -> Node:
 	var piece := BuildableScript.new()
 	piece.name = "%s_%s" % [def.id, str(key).replace(" ", "")]
@@ -612,11 +736,25 @@ func scrap() -> void:
 		hud.toast("Aim at something to scrap it")
 		return
 	var first = hovered
+	if first.is_queued_for_deletion(): return
+	grid.unregister(first)
+	var affects=[first]+grid.unsupported_pieces()
+	grid.register(first)
+	for p in affects:
+		var why=Designs.protected(self,p)
+		if why!="":
+			hud.toast(why)
+			return
+	moving_piece=null
 	_set_hover(null)
 	var removed := _take_down(first)
 	var total := {}
 	for piece in removed:
-		var gain: Dictionary = piece.scrap_yield()
+		var receipt=piece.get_meta("receipt",{})
+		var gain:Dictionary=receipt.get("cost",piece.scrap_yield())
+		if _town() and receipt:
+			if receipt.cash: _town().book(int(receipt.cash),"civic","Refund • "+piece.def.name)
+			for id in receipt.parts: _town().civic[id]=int(_town().civic.get(id,0))+int(receipt.parts[id])
 		for id in gain:
 			total[id] = int(total.get(id, 0)) + int(gain[id])
 	supplies(first.global_transform).refund(total)

@@ -13,6 +13,7 @@ const PIER_START := 113.5
 const PIER_X := 1.0
 
 var land
+var starter_parts:Array=[]
 var lamps: Array[OmniLight3D] = []
 var lamp_glass := StandardMaterial3D.new()
 var _kit: Dictionary = {}
@@ -37,14 +38,18 @@ func build(terrain: Node3D) -> void:
 	_plaza()
 	_dock()
 	_gate_and_signs()
-	for size in range(8,49,4): _field(size)
+	for size in range(4,29,2): _field(size)
 	works = Works.new()
 	works.build(self)
-	field_size(8)
+	field_size(4)
 	life = Life.new()
 	life.build(self)
 	_night_lights()
 	_sunbeams()
+	# Snapshot membership before any campaign markers or construction are added.
+	# A visiting company shares mesh resources but owns its own transforms and solids.
+	for part in get_children():
+		if part.visible or part==glow_node:starter_parts.append(part)
 
 func _process(delta: float) -> void:
 	_time += delta
@@ -79,6 +84,7 @@ func _load_kit(file: String) -> void:
 	scene.free()
 
 static func mesh_of(file: String) -> Mesh:
+	if file in ["boat_liner","boat_freighter"]: return preload("res://scripts/world/industrial_ships.gd").model(file.trim_prefix("boat_"))
 	var scene: Node = load(ART + file + ".glb").instantiate()
 	var found: Array = scene.find_children("*", "MeshInstance3D", true, false)
 	var mesh: Mesh = found[0].mesh if not found.is_empty() else (scene as MeshInstance3D).mesh
@@ -355,11 +361,22 @@ func _dock() -> void:
 		var span:=Vector3(wing[1],.4,wing[2])
 		_solid(pier,center-Vector3.UP*.2,span)
 		var art=preload("res://scripts/town/town_art.gd")
-		var count=ceili(span.z/.55)
-		for j in count:
-			art._box(pier,Vector3(span.x,.38,span.z/count-.012),["916042","ab7652","996745"][j%3],center+Vector3(0,-.19,(j+.5)*span.z/count-span.z*.5))
-		for x in [-.45,.45]:
-			art._tube(pier,.19,.17,3.1,"624535",center+Vector3(x*span.x,-1.25,span.z*.44))
+		preload("res://scripts/world/pier_timber.gd").deck(pier,center-Vector3.UP*.19,Vector3(span.x,.38,span.z),ceili(span.z/.31))
+		var timbers=Node3D.new()
+		for side in [-1.,1.]:
+			for k in range(ceili(span.x/5.)+1):
+				var x=span.x*.45*(2.*k/ceili(span.x/5.)-1.)
+				var at=center+Vector3(x,0,side*span.z*.44)
+				var bollard=side>0 and (k==0 or k==ceili(span.x/5.))
+				art._tube(timbers,.19,.17,3.1,"624535",at-Vector3.UP*(1.25 if bollard else 1.78))
+				if bollard:art._tube(timbers,.20,.20,.09,"cf974c",at+Vector3.UP*.21)
+				art._tube(timbers,.24,.22,.77,"394542",at-Vector3.UP*1.04)
+			art._box(timbers,Vector3(span.x,.2,.19),"58382c",center+Vector3(0,-.4,side*(span.z*.5-.18)))
+		var beams=MeshInstance3D.new()
+		beams.mesh=preload("res://scripts/build/component_mesh.gd").bake(timbers.get_children())
+		timbers.free()
+		pier.add_child(beams)
+		beams.visibility_range_end=145.
 	var berth := RL.to_world(Vector2(-7,123))
 	var ship := _place("steamship", Vector3(berth.x, RL.SEA, berth.y), 0.,0.,.44)
 	ship.name = "Steamship"
@@ -543,7 +560,7 @@ func _gate_and_signs() -> void:
 var soil_sets: Array=[]
 func field_size(slots:int) -> void:
 	for i in soil_sets.size():
-		for node in soil_sets[i]: node.visible=slots==8+4*i
+		for node in soil_sets[i]: node.visible=slots==4+2*i
 	# The tilled ground painted on the terrain follows the same size.
 	var rect: Rect2 = VL.cultivated(slots).grow(.9)
 	var a: Vector2 = RL.to_world(rect.position)

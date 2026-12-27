@@ -139,7 +139,8 @@ func drop() -> void:
 func apply(rig: Node3D, dt: float) -> bool:
 	t += dt; beat += dt
 	var end: float = g.len
-	if hold and g.has("loop") and t > g.loop[1]: t = g.loop[0]+fmod(t-g.loop[0], g.loop[1]-g.loop[0])
+	if hold and g.has("loop"):
+		if t > g.loop[1]: t = g.loop[0]+fmod(t-g.loop[0], g.loop[1]-g.loop[0])
 	elif t > end-.28: leaving = true
 	w = move_toward(w, 0. if leaving else 1., dt*(3.6 if leaving else 4.0))
 	if leaving and w <= 0.: return false

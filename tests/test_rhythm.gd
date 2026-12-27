@@ -26,17 +26,20 @@ func run():
 	check(m.nights.lamps.get_child_count()>=10,"Village lights")
 	m.survivor.global_position=VL.at(VL.PLAZA)
 	m.town_world._last_minute=c.minute
-	check(m.story.sleep_options().items.size()==8,"Sleep choices")
+	check(m.story.sleep_options().items.size()==10,"Sleep choices")
 	m.day.events=false
 	for h in range(3,11):
 		var before=c.minute
 		m.story.sleep_now(h)
-		check(c.minute==fposmod(before+h*60.,1440.) and m.survivor.tired==(h<5),"Sleep "+str(h))
+		check(c.minute==fposmod(before+h*60.,1440.) and m.survivor.tired==(h<6),"Sleep "+str(h))
 	m.day.events=true
 	m.day.first_due=-2
+	m.day.second_done=true
+	t.civic.intel=2
 	m.day.river_seed=41919
+	while m.day.river_time(0)<4*1440 or m.day.river_time(0)%1440<30: m.day.river_seed+=1
 	m.expedition.reset()
-	check(m.expedition.camps.size()==12,"12 camps")
+	check(m.expedition.camps.size()==28,"28 camps")
 	var raid=m.town_world.raid
 	for d in range(1,15):
 		c.day=d
@@ -51,7 +54,7 @@ func run():
 			check(raid.river and raid.sent==6+2*week,"River rush")
 			raid.load_state({})
 			t.set_alarm(false)
-		if d%3: continue
+		if d<4 or (d-4)%3: continue
 		c.day=d
 		c.minute=1379
 		m.day._dispatch()
@@ -59,7 +62,7 @@ func run():
 		m.day.load_state(saved)
 		check(not raid.active and "1m" in m.day.countdown(),"Countdown")
 		c.advance(1)
-		check(raid.active and raid.sent==[25,30,36,43][d/3-1] and raid.reserves.port.size()>0,"Garrison "+str(d))
+		check(raid.active and raid.sent==[24,40,56,72][(d-4)/3] and raid.reserves.port.size()>0,"Garrison "+str(d))
 		raid.load_state({})
 		t.set_alarm(false)
 	check(m.day.last_rush==1,"Two weeks, two river warnings")

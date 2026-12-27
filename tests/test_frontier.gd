@@ -39,16 +39,16 @@ func run():
 	c.advance(1)
 	check(raid.river and raid.sent==6,"Midnight dispatch")
 	raid.load_state({})
-	d.last_garrison=8
+	d.last_garrison=7
 	d.last_rush=1
-	c.day=11
-	t.day=11
+	c.day=10
+	t.day=10
 	c.minute=1380.
 	d._dispatch()
-	check(raid.garrison and raid.standing()==36,"Third garrison")
+	check(raid.garrison and raid.standing()==56,"Third garrison")
 	for n in 3:
 		var living=raid.soldiers.filter(func(x):return x.who.is_alive())
-		check(living.size()==12,"Wave "+str(n+1))
+		check(living.size()==[19,19,18][n],"Wave "+str(n+1))
 		for s in living: s.who.take_damage(9999)
 		raid._think=0
 		raid._physics_process(.5)

@@ -1,0 +1,190 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Banana Company · Company journal</title>
+<style>
+*{box-sizing:border-box}
+body{font-variant-numeric:tabular-nums}
+header,nav,.row,.tabs,.tools{display:flex;align-items:center;gap:8px}
+.row{justify-content:space-between;flex-wrap:wrap}
+.tabs,.tools,.key{flex-wrap:wrap}
+button,select{cursor:pointer}button:disabled{opacity:.5;cursor:default}
+small{display:block}h1,h2,h3,p{margin:0}h1,h2{font-family:Georgia,serif}.grow,.metric{flex:1}
+i{display:inline-block;border-radius:50%}
+article{min-width:0}
+.map{display:block;width:100%;height:100%}
+.pin{cursor:pointer}.pin:hover circle{stroke:#ff8900;stroke-width:6}
+.float{position:absolute;left:16px;right:16px}.key{font-size:12px;display:flex;gap:12px}
+.stats{display:flex}.metric b{display:block}
+.panel,.note{overflow:auto}.panel>.row,.pad,.note{padding:14px 16px}
+.note.fine{background:#e4f0dd;border-color:#81ac85}.good{color:#187153!important}.bad{color:var(--red)!important}
+.bar{overflow:hidden;display:flex;min-width:68px}.bar div{height:100%}
+table{border-collapse:collapse;width:100%;white-space:nowrap}th,td{text-align:right}td:first-child,th:first-child{text-align:left}td:first-child{font-weight:600}td small{font-weight:400;font-size:12px}tr.total{font-weight:bold}
+.pad p{margin:7px 0}.pill{background:#e8eddf;padding:4px 8px;font-size:12px;font-weight:600}.swatch{display:inline-block;width:10px;height:10px;margin-right:5px}
+#toast{position:fixed;bottom:74px;left:3%;background:#103e34;color:white;box-shadow:0 3px 18px #1235;max-width:55%;padding:14px;display:none;z-index:4}
+dialog{color:inherit;width:440px;padding:24px}dialog::backdrop{background:#0b302786}dialog p{margin:14px 0}
+.tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding:8px}.tiles button{padding:3px}
+@media(max-width:560px){.tiles button{font-size:10px}.foot{padding:9px}}
+</style>
+<link rel="stylesheet" href="journal.css">
+<header id="top"></header>
+<main>
+<section id="sheet"><div class="mast"></div><nav></nav><article></article></section>
+<aside></aside>
+</main>
+<footer></footer><div id="toast" role=status></div><dialog></dialog>
+<script src="labels.js"></script>
+<script>
+const $=x=>document.querySelector(x),names=['Port Esperanza','Bahía Bonita','San Marcos'],colors=['#167258','#3571ad','#b74b39','#cc9117'],firms=['You','Imperial Fruit','Paradise','El Dorado'],pages=['Production','Plantations','Warehouse','Transport','Defense','Partners','Shipping','Markets','Ledger','Manifest'],icons=['M3 20V12H7V20ZM10 20V7H14V20ZM17 20V3H21V20Z','M12 22V10Q1 12 2 2Q12 1 12 10Q12 4 22 4Q21 15 12 13','M2 21V8L12 2L22 8V21ZM6 21V11H18V21M6 15H18','M3 5H16V16H3ZM16 9H20L22 16H16M5 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0M16 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0','M12 2L21 6V12Q20 19 12 22Q4 19 3 12V6Z','M2 13L8 6L15 13L22 6M2 6L8 13L15 6L22 13M8 17L12 21L16 17','M2 13L12 9L22 13L19 20H5ZM6 11V5H18V11M10 5V2H14V5','M12 2a10 10 0 1 0 .01 0M2 12H22M12 2Q2 12 12 22Q22 12 12 2','M5 2H20V22H5ZM2 6H7M2 12H7M2 18H7M10 8H17M10 13H17','M4 4H20V22H4ZM8 2H16V6H8ZM7 13L11 17L17 10']
+let s,tab,site,layer,tool,view,timer
+function reset(){folded=false;s={cash:1240,wood:42,metal:24,trees:[12,6,8],farm:[4,2,3],guard:[3,2,1],cart:[0,1,1],guns:[0,0,0],built:{0:'Rack',1:'Rack',3:'Fridge',5:'Packing',10:'Generator',12:'Lab'},loyal:43,rate:3,log:[],extra:[],rail:'',raid:'Threat',tasks:{}};tab=pages.includes(location.hash.slice(1))?location.hash.slice(1):'Production';site=2;layer=({Partners:'Loyalty',Defense:'Defense'})[tab]||'Freight';view=tab=='Markets'?'America':['Partners','Transport','Defense'].includes(tab)?'Island':'Port';tool='Belt';render()}
+const money=n=>(n<0?'−':'')+'$'+Math.abs(n).toLocaleString('en-US',{maximumFractionDigits:2}),sum=a=>a.reduce((x,y)=>x+y,0),b=(label,code,cls='',off=false)=>'<button class="'+cls+'" onclick="'+code+'" '+(off?'disabled':'')+'>'+label+'</button>',goBtn=(label,page,cls='')=>b(label,"go('"+page+"')",cls),row=(a,c='')=>'<div class=row>'+a+c+'</div>',panel=(title,body,action='')=>'<div class=panel>'+row('<h2>'+title+'</h2>',action)+body+'</div>',title=plate,stats=(...items)=>'<div class=stats>'+items.map(([a,n,k,cls])=>'<div class=metric><small>'+a+'</small><b class="'+(cls||'')+'">'+n+'</b><span>'+k+'</span></div>').join('')+'</div>',note=(a,c,d='',ok=false)=>'<div class="note '+(ok?'fine':'')+'">'+row('<div class=grow><h3>'+a+'</h3><p>'+c+'</p></div>',d)+'</div>',table=(heads,rows)=>'<table><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr class="'+(r.cls||'')+'">'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>',tag=(n,ok)=>'<strong class="'+(ok?'good':'bad')+'">'+n+'</strong>',total=r=>Object.assign(r,{cls:'total'}),bar=(x,y)=>'<div class=bar><div class="'+(x<y?'short':'')+'" style="width:'+Math.min(100,100*x/y)+'%"></div></div>',count=k=>Object.values(s.built).filter(x=>x==k).length
+function go(p,i=site){folded=false;tab=p;site=i;view=p=='Markets'?'America':['Partners','Transport','Defense'].includes(p)?'Island':'Port';layer=({Partners:'Loyalty',Defense:'Defense',Plantations:'Harvest'})[p]||'Freight';render();$('article').scrollTop=0;scrollTo(0,0)}
+function toast(t){$('#toast').textContent=t;$('#toast').style.display='block';clearTimeout(timer);timer=setTimeout(()=>$('#toast').style.display='none',3400)}
+function spend(label,cost,fn,w=0,m=0){if(cost>s.cash||w>s.wood||m>s.metal)return toast('Insufficient cash or materials');s.cash-=cost;s.wood-=w;s.metal-=m;s.log.unshift([label,cost]);fn();render();toast(label+(cost?' · '+money(-cost):''))}
+function ask(h,body,fn){let d=$('dialog');d.innerHTML='<h2>'+h+'</h2><p>'+body+'</p>'+row(b('Cancel','this.closest(\'dialog\').close()'),'<button class=primary>Confirm</button>');d.querySelector('.primary').onclick=()=>{d.close();fn()};d.showModal()}
+const orders=[['Havana',18,5],['Miami',48,6],['New Orleans',48,7]],offers=[['Miami',6,6],['New Orleans',18,7],['Memphis',12,12]],other=[12,6,14,8],limits=[30,60,80,45],cities=['Havana','Miami','New Orleans','Memphis']
+function village(j){
+ const [name,kind,terms,benefit,people]=[
+ ['Las Minas','Signature mission · 15 min','Rescue the miners and evacuate the factory.','Metal deliveries and 4 plots',['Lucía · Miner 3','Mateo · Guard 3','Iris · Farmer 3','Raúl · Miner 2']],
+ ['Alto Verde','Military action · 7 min','Capture the radio post before the next collection.','Early raid warnings and 12 plots',['Felipe · Guard 3','Juan · Farmer 3','Ángela · Guard 2','Reina · Farmer 2']],
+ ['Río Claro','Economic agreement · 4 min','Fund irrigation and guarantee farm jobs.','24 fertile plots',['Ana · Farmer 3','Pablo · Sales 3','Mia · Guard 2','Cruz · Farmer 2']]
+ ][j]
+ let dlg=$('dialog')
+ dlg.innerHTML='<small>'+kind+'</small><h2>'+name+'</h2><p>'+terms+'</p><p><b>'+benefit+'</b> · 3% of contract revenue</p><h3>Preview volunteer selection</h3><p>Choose two to join headquarters. The remaining applicants stay in the local hiring pool.</p>'+people.map((person,i)=>'<label style="display:block;padding:8px"><input type=checkbox value="'+i+'"> '+person+'</label>').join('')+'<p id=split></p>'+b('Close preview',"this.closest('dialog').close()")
+ function update(){
+ let list=[...dlg.querySelectorAll('input')],n=list.filter(x=>x.checked).length
+ list.forEach(x=>x.disabled=n==2&&!x.checked)
+ $('#split').innerHTML='<b>HQ · '+n+'/2</b> &nbsp; Local pool · '+(4-n)+'<br>'+list.filter(x=>!x.checked).map(x=>people[x.value].split(' ·')[0]).join(', ')
+ }
+ dlg.querySelectorAll('input').forEach(x=>x.onchange=update)
+ update()
+ dlg.showModal()
+}
+function model(){
+let power=10*count('Generator'),load=2*count('Belt')+3*count('Fridge')+4*count('Lab')+3*sum(s.guns.map(x=>x==2?1:0)),on=power>=load
+let harvest=s.trees.map(n=>6*n),haul=harvest.map((n,i)=>Math.min(n,24*s.farm[i],i?(i==1?36:24)*s.cart[i]:Infinity)),pack=156*count('Packing'),dock=120+(on?30*count('Belt'):0),fleet=135+(s.boat?15:0),steps=[sum(harvest),sum(haul),pack,dock,fleet],out=Math.min(...steps),book=orders.concat(s.extra.map(i=>offers[i])),sold=sum(book.map(o=>o[1])),gross=sum(book.map(o=>o[1]*o[2])),toll=s.rail=='Lease'&&s.extra.includes(2)?24:0,share=gross*(3+s.rate)/100,wages=sum(s.farm)*3+sum(s.guard)*4+2*sum(s.cart)+14,def=s.guard.map((n,i)=>[12,4,4][i]+4*n+[0,5,on?8:0,6][s.guns[i]]),profit=gross-share-wages-toll-12-(s.boat?2:0)
+return {power,load,on,harvest,haul,steps,out,book,sold,gross,toll,share,wages,def,profit,store:24+count('Rack')*8+count('Fridge')*12}}
+const siteTabs=()=>'<div class=tabs>'+names.map((n,i)=>b(n,'site='+i+';render()',site==i?'active':'')).join('')+'</div>'
+function plants(d){return table(['Plantation','Trees','Grown','To port','Waiting','Defense'],names.map((n,i)=>[b(n,"go('Plantations',"+i+")",'link'),s.trees[i]+'/'+[12,8,24][i],d.harvest[i],d.haul[i],tag(d.harvest[i]-d.haul[i],d.harvest[i]==d.haul[i]),tag(d.def[i]+'/'+[20,10,14][i],d.def[i]>=[20,10,14][i])]).concat([total(['All sites',sum(s.trees)+'/44',d.steps[0],d.steps[1],d.steps[0]-d.steps[1],'—'])]))}
+function production(d){
+let k=d.steps.indexOf(d.out),labels=['Farm crews','Collection & carts','Packing','Dock loading','Fleet'],dest=['Plantations','Transport','Warehouse','Warehouse','Shipping'],diff=d.out-d.sold
+let fixes=[['Another San Marcos cart',60,1,Math.min(d.harvest[2],s.farm[2]*24,24*(s.cart[2]+1))-d.haul[2]],['Powered loading belt',85,3,d.power>=d.load+2?30:0],['Another schooner',75,4,15]]
+return title('Production',goBtn('View manifest →','Manifest'))+stats(['Harvest / day',d.steps[0],sum(s.farm)+' farmers · '+sum(s.trees)+' trees'],['Can ship / day',d.out,'10 am departure'],['Booked',d.sold,'Crates due'],['Open capacity',diff,'Crates per day',diff<0?'bad':'good'])+
+note(labels[k]+' limits shipments to '+d.out+' crates/day',(d.steps[0]-d.out)+' above capacity · '+(d.steps[0]-d.sold)+' unsold with current bookings. '+(diff<0?-diff+' booked crates at risk.':'All signed orders fit.'),goBtn('Inspect '+labels[k].toLowerCase()+' →',dest[k],'primary'))+
+panel('Plantations',plants(d),'<small>Crates per day</small>')+
+panel('From grove to ship',table(['Stage','Share of harvest','Flow','Held here',''],labels.map((l,i)=>{let before=Math.min(...d.steps.slice(0,i),d.steps[0]),flow=Math.min(before,d.steps[i]);return Object.assign([l,bar(flow,d.steps[0]).replace('short',i>0&&flow<before?'short':'ok'),flow+' / '+d.steps[i],before>flow?tag('−'+(before-flow),false):'—',goBtn('Manage',dest[i],'link')],{cls:i==k?'warn':''})})), '<small>Flow / capacity</small>')+
+panel('Compare investments',table(['Change','Cost','Added capacity / day',''],fixes.filter((f,i)=>i==0?s.cart[2]<3:i==1?!count('Belt'):!s.boat).map(([n,c,i,inc])=>[n,money(c),'+'+(Math.min(...d.steps.map((v,j)=>j==i?v+inc:v))-d.out),i==0?b('Review →',"go('Transport',2)",'link'):goBtn('Review →',dest[i],'link')])),'<small>One change at a time</small>')+'<p>Daily rates assume mature trees, no opening stock and enough buyers. Waiting fruit needs storage. See Shipping for inventory and expiry.</p>'}
+
+function starter(trees=2,plots=4,cost=0){
+ const dlg=$('dialog'), full=plots==trees, done=trees==12
+ const label=done?'View partner farms':full?'Expand to '+(plots+4)+' plots · $'+(plots==4?25:50):trees==2?'Plant two harvested crates':'Plant four harvested crates'
+ dlg.innerHTML='<small>Opening tutorial · separate preview</small><h2>Home grove</h2>'+
+ stats(['Trees',trees+'/'+plots,'12 maximum'],['Daily yield',trees*6,'At maturity'])+
+ '<div style="font-size:22px">'+('🌴 '.repeat(trees))+('◯ '.repeat(plots-trees))+'</div>'+
+ '<p>'+(done?'No more fertile plots at headquarters. Partner with a village to plant another field.':full?'Buy four more plots. Empty plots produce nothing until you plant.':'Use one whole harvested crate for each new tree. The first two trees supply your first two crates.')+'</p>'+
+ '<p>Land purchased · '+money(cost)+'</p>'+row(b('Close',"this.closest('dialog').close()"),'<button class=primary>'+label+'</button>')
+ dlg.querySelector('.primary').onclick=()=>{
+ if(done){dlg.close();go('Plantations',1)}
+ else if(full)starter(trees,plots+4,cost+(plots==4?25:50))
+ else starter(plots,plots,cost)
+ }
+ if(!dlg.open)dlg.showModal()
+}
+function plantation(d){let i=site,n=names[i],cap=[12,8,24][i],free=[12,7,9][i]-s.farm[i]-s.guard[i],trees=s.trees[i],q=d.harvest[i],h=d.haul[i]
+return title('Plantations',row(b('Try Day 1 grove','starter()'),goBtn('All production','Production')))+siteTabs()+stats(['Trees',trees+'/'+cap,'Mature / plots'],['Harvest',q,'Crates per day'],['To port',h,'Crates per day'],['Available',free,i?'Local applicants':'Home applicants'])+
+note(n+' · '+(q>h?'Collection short by '+(q-h)+'/day':'Harvest fully collected'),i?'Local workers stay here. The village manages their housing and food.':'Home farmland ends at 12 trees. Lease fields with your partners.',goBtn('Route →','Transport'),q==h)+
+panel('Hiring',table(['Job','Assigned','Contribution','Daily pay',''],[['Farmers',s.farm[i],24*s.farm[i]+' crates/day hauling',money(3*s.farm[i]),b('Hire +1',"spend('Farmer hired',0,()=>s.farm[site]++)",'',!free)],['Guards',s.guard[i],4*s.guard[i]+' defense',money(4*s.guard[i]),b('Hire +1',"spend('Guard hired',0,()=>s.guard[site]++)",'',!free)]]),'<small>Paid daily at 10 am</small>')+
+panel('Field plan','<div class=pad><div style="display:grid;grid-template-columns:repeat(8,1fr);gap:5px">'+Array.from({length:cap},(_,j)=>'<div style="text-align:center;border-radius:5px;background:'+(j<trees?'#dfedcd':'#efe6d3')+';padding:10px 0">'+(j<trees?'🌴':'＋')+'</div>').join('')+'</div><p>One mature tree adds six crates/day. The preview projects mature output immediately.</p>'+row(b(trees>=cap?'Land full':'Plant · $15',"spend('Planting crate',15,()=>s.trees[site]++)",'primary',trees>=cap),(i?b('Build defenses',"go('Defense')"):goBtn('Build','Warehouse'))+(i?'':goBtn('Defense','Defense')))+'</div>')+panel('All plantations',plants(d))}
+const equipment={Belt:[85,4,3,'+30 dock capacity/day · 2 power'],Rack:[20,4,0,'+8 dry slots'],Fridge:[75,2,4,'+12 cold slots · 3 power'],Generator:[90,3,6,'+10 power'],Lab:[65,4,3,'One botanist bench · 4 power'],Packing:[60,5,3,'+156 crates/day'],Wall:[8,3,0,'Painted wooden panel'],Cottage:[45,8,3,'Prefab · two beds']}
+function build(j){if(s.built[j]){
+ let name=s.built[j],item=equipment[name]
+ if(j in {0:1,1:1,3:1,5:1,10:1,12:1})return toast(name+' · '+item[3])
+ return ask('Undo placement?',name+' · '+item[3]+'. Return materials and '+money(item[0])+' to your budget.',()=>spend('Return '+name,-item[0],()=>delete s.built[j],-item[1],-item[2]))
+}let [p,w,m]=equipment[tool];spend(tool+' placed',p,()=>s.built[j]=tool,w,m)}
+const art={
+ Belt:'M2 17H30V23H2ZM5 20H8M14 20H17M23 20H26M9 14V5H21V14ZM14 6V10',
+ Rack:'M3 3V28M29 3V28M4 14H28M4 26H28M6 12V5H15V12M18 12V5H26V12M8 24V17H23V24',
+ Fridge:'M7 2H25V29H7ZM8 12H24M11 6V9M11 16V22',
+ Packing:'M2 27V16H30V27M3 21H29M9 15V4H23V15M16 4V9M10 21V27',
+ Generator:'M2 10H30V26H2ZM7 7V5H14V7M19 13L15 18H20L16 23M6 14V22M10 14V22',
+ Lab:'M10 3H22M13 3V13L5 26Q4 29 9 29H23Q28 29 27 26L19 13V3M11 18H21M9 23H22',
+ Cottage:'M2 14L16 3L30 14M5 13V28H27V13M13 28V18H19V28',
+ Wall:'M2 6H30V26H2ZM2 13H30M2 20H30M13 6V13M19 13V20M13 20V26'}
+function piece(name){return name?'<svg width="30" height="30" viewBox="0 0 32 32" style="display:block;margin:0 auto 3px" stroke="#21594c" stroke-width="2" stroke-linejoin="round" fill="none"><path d="'+art[name]+'"/></svg>'+name:'＋'}
+function warehouse(d){let [p,w,m,description]=equipment[tool]
+return title('Warehouse & build',goBtn('Recheck flow','Production'))+stats(['Dock / day',d.steps[3],'Loading capacity'],['Storage',d.store,'Dry + refrigerated'],['Power',d.load+'/'+d.power,'Used / available',d.on?'good':'bad'],['Materials',s.wood+' / '+s.metal,'Wood / metal'])+
+(!d.on?note('Power shortage','Powered belts, fridges, labs and autonomous defenses are offline.',b('Select generator',"tool='Generator';render()")):'')+
+panel('Place equipment','<div class=pad><div class=tabs>'+Object.keys(equipment).map(k=>b(k,"tool='"+k+"';render()",tool==k?'active':'')).join('')+'</div>'+row('<b>'+tool+' · '+money(p)+' · '+w+' wood · '+m+' metal</b>','<span>'+description+'</span>')+'<p>Click an empty tile to place instantly. Select a new placement to undo it.</p><div class=tiles>'+Array.from({length:15},(_,i)=>b(piece(s.built[i]),'build('+i+')',s.built[i]?'built':'')).join('')+'</div><p>Farm entrance → Packing floor → Dock. This layout tests costs and capacity. Belt routing and room geometry come later.</p></div>','<small>Headquarters</small>')+
+panel('Lab & storage',table(['Facility','Capacity','Status'],[['Botany',count('Lab')+' benches',d.on?'Cavendish · 1 botanist':'Offline'],['Dry racks + shed',d.store-count('Fridge')*12,'48 h export window'],['Refrigeration',count('Fridge')*12,d.on?'Slower aging':'Offline']]))}
+function transport(d){let i=site||2
+return title('Transport',goBtn('Production','Production'))+stats(['Harvested',d.steps[0],'Crates/day'],['Collected',d.steps[1],'Crates/day'],['At farms',d.steps[0]-d.steps[1],'Waiting/day'],['Cart wages',money(2*sum(s.cart)),'Per day'])+
+panel('Inbound routes',table(['Origin','Round trip','Carts','Capacity','To port',''],[1,2].map(j=>[names[j],j==1?'8 h':'12 h',s.cart[j],(j==1?36:24)*s.cart[j],d.haul[j],b('Manage','site='+j+';render()',i==j?'active':'')])))+
+panel(names[i]+' → Port Esperanza','<div class=pad>'+row('<b>12 crates per cart · Depart when full</b>',b('Add cart · $60',"spend('Cart for "+names[i]+"',60,()=>s.cart["+i+"]++)",'primary',s.cart[i]>=3))+'<p>One driver per cart · $2/day. Farmers bring crates to the loading platform. Each cart can move '+(i==1?36:24)+' crates/day.</p></div>',b('Hire farmers',"go('Plantations',"+i+")",'link'))+
+note('Road alert · '+s.raid,s.raid=='Threat'?'San Marcos pass · 12 crates at risk · 1 h 45 min to respond. Choose a response to preview its cost.':'Response recorded. Combat and cargo outcomes are outside this preview.',s.raid=='Threat'?row(b('Ride out',"s.raid='Riding out';render()"),b('Dispatch · $15',"spend('Relief escort',15,()=>s.raid='Escorted')"),b('Trust escort',"s.raid='Escort fighting';render()"),b('Accept loss',"s.raid='Abandoned';render()")):'',s.raid!='Threat')+
+panel('Island rail','<div class=pad><b>Private freight line · HQ to San Marcos</b><p>Projected service · 120 crates per train. Company tracks require permission for third-party use.</p>'+b(s.track?'Survey financed':'Finance survey · $120',"spend('Rail survey',120,()=>s.track=true)",'',s.track)+'</div>')}
+function defense(d){let i=site
+return title('Plantation defense')+siteTabs()+stats(['Defense',d.def[i]+'/'+[20,10,14][i],'Current / target',d.def[i]>=[20,10,14][i]?'good':'bad'],['Guards',s.guard[i],'4 defense each'],['Power',d.load+'/'+d.power,'Network load'])+
+note('Garrison warning · San Marcos','Day 15 · 4 pm. Patrols spotted on the eastern approach. '+(d.def[2]<14?'The plantation is exposed.':'Defense target met.'),b('Inspect San Marcos','site=2;render()'),d.def[2]>=14)+panel('Fortifications',table(['Defense','Operator','Effect','Build'],[['Manual Gatling','Guard','+5 · 1 fruit'],['Automatic Gatling','3 power','+8 · 1 fruit'],['Banana mortar','Guard','+6 · 5 fruit']].map(([n,a,v],j)=>[n,a,v,b(s.guns[i]==j+1?'Installed':money([65,95,110][j]),"spend('"+n+"',"+[65,95,110][j]+",()=>s.guns[site]="+(j+1)+")",'',s.guns[i]>0)])),'<small>One free emplacement per site</small>')+'<p>Manual weapons need an operator. Mortar blasts can knock out three clustered soldiers. One emplacement per site in this study.</p><div class=tabs>'+goBtn('Hire local guards','Plantations')+goBtn('Power supply','Warehouse')+goBtn('Review loyalty','Partners')+'</div>'+panel('Coverage',plants(d))}
+function partners(d){let score=s.loyal+5*s.rate
+return title('Village partnerships',goBtn('Loyalty costs →','Ledger'))+stats(['Partners',2,'Established'],['Dividends',(3+s.rate)+'%','Of gross contracts'],['Daily cost',money(d.share),'Current bookings'])+
+panel('Alliances',table(['Village','Loyalty','Share','Status',''],[['Bahía Bonita',88,'3%','Protected',b('Farm',"go('Plantations',1)")],['San Marcos',s.loyal,s.rate+'%',tag(score>=75?'Favored':'At risk',score>=75),b('Farm',"go('Plantations',2)")]]))+
+note('San Marcos votes in 3 days','Imperial Fruit offers 8%. A loss hands over the land and planted trees. Company carts and guards come home.','',score>=75)+
+panel('Council forecast',table(['Company','Local support','Dividend','Total'],[['You',s.loyal,s.rate+'% × 5',tag(score,score>=75)],['Imperial Fruit',35,'8% × 5',75]]),'<small>Ties favor incumbent</small>')+
+'<div class=tabs>'+b('Repair irrigation · $90 · +20',"spend('Irrigation',90,()=>{s.loyal+=20;s.tasks.water=true})",'primary',s.tasks.water)+b('Match 8% · +25',"ask('Raise the dividend?', 'Extra '+money(d.gross*.05)+' per booked day. This replaces the existing 3% for San Marcos.',()=>{s.rate=8;render()})",'',s.rate==8)+goBtn('Review expenses','Ledger')+'</div>'+
+panel('Expansion opportunities',table(['Community','Path','Terms','Benefit'],[[b('Las Minas','village(0)','link'),'Story','Rescue trapped miners','Metal supply'],[b('Alto Verde','village(1)','link'),'Military','Capture radio post','Early warnings'],[b('Río Claro','village(2)','link'),'Economic','Fund irrigation','24 fertile plots']]),'<small>Select a village for terms</small>')}
+
+function taken(d,i){return sum(d.book.filter(o=>o[0]==cities[i]).map(o=>o[1]))}
+function reason(d,i){let [city,q]=offers[i],j=cities.indexOf(city);return i==2&&!s.rail?'Rail required':q+taken(d,j)+other[j]>limits[j]?'City full':q>d.out-d.sold?'Short '+(q-d.out+d.sold):'Fits'}
+function shipping(d){return title('Shipping',goBtn('Markets →','Markets'))+stats(['10 am load',d.sold,'Day 15 · crates'],['Throughput',d.out,'Daily ceiling'],['Open',d.out-d.sold,'After bookings'],['Contract sales',money(d.gross),'Gross at delivery'])+
+panel('Next dispatch',table(['Buyer','Route','Crates','Price','Gross'],d.book.map(([n,q,p])=>[n,n=='Memphis'?'New Orleans + rail':'Direct',q,money(p),money(q*p)])),b(s.boat?'Fleet expanded':'Schooner +15 · $75',"spend('Schooner',75,()=>s.boat=true)",'',s.boat))+
+panel('Open orders',table(['Buyer','Crates','Price','Fit',''],offers.map(([c,q,p],i)=>{let why=reason(d,i);return [c,q,money(p),s.extra.includes(i)?'Booked':tag(why,why=='Fits'),s.extra.includes(i)?b('Undo','s.extra=s.extra.filter(x=>x!='+i+');render()'):b('Sign','s.extra.push('+i+');render()','primary',why!='Fits')]})),'<small>One dispatch · same arrival market</small>')+
+panel('Warehouse forecast',table(['Crates','Day 15','Day 16','Day 17','Day 18'],forecast(d)),'<small>10 am · Earliest expiry first</small>')+'<p>Day 15 bookings only. Future days assume no additional sales. Sample batches have two dry days or four cold days. Overflow remains outside usable storage.</p>'}
+function forecast(d){let a=[],r=['Opening','Arriving','Expired','Loaded','Overflow','Stored'].map(x=>[x]);for(let day=0;day<4;day++){let open=a.length;a=a.filter(x=>x.due>day);let expired=open-a.length,load=day?0:d.sold,remain=a.length+d.steps[1]-load,overflow=Math.max(0,remain-d.store);a.splice(0,load);while(a.length<Math.min(remain,d.store)){let cold=d.on&&a.filter(x=>x.cold).length<12*count('Fridge');a.push({due:day+(cold?4:2),cold})}a.sort((x,y)=>x.due-y.due);[open,d.steps[1],expired,load,overflow,a.length].forEach((x,i)=>r[i].push(x))}return r}
+function markets(d){return title('Markets & rail',goBtn('Orders →','Shipping'))+note('Havana · All 30 crates spoken for','Your 18 crates and 12 from competitors fill the entire delivery day. Demand resets the following day.')+
+panel('Shared demand',table(['Buyer','You','Rivals','Reserved / limit','Left'],cities.map((n,i)=>{let y=taken(d,i),r=other[i],lim=limits[i];return [n,y,r,'<div class=bar title="'+(y+r)+' of '+lim+'"><div style="width:'+100*y/lim+'%"></div><div style="background:#4882ab;width:'+100*r/lim+'%"></div></div>'+(y+r)+' / '+lim,tag(lim-y-r,lim>y+r)]})),'<small>Day 17 · All four companies</small>')+
+panel('New Orleans → Memphis','<div class=pad><h3>Via Jackson · 45 crates/day</h3><p>Imperial Fruit owns the existing line. Reach Memphis with a track-use agreement or finance a parallel route. Preview shows completed construction.</p>'+table(['Terms','Up front','Toll / crate','Access'],[['Lease','$0','$2','Immediately'],['Build','$750','$0','3 days']])+'<div class=tabs>'+b('Lease tracks',"s.rail='Lease';render();toast('Memphis unlocked · $2 per crate')",'primary',s.rail!='')+b('Finance line · $750',"ask('Finance Memphis?', 'Preview the completed line for $750. No sales are guaranteed.',()=>spend('Memphis line',750,()=>s.rail='Owned'))",'',s.rail!='')+goBtn('Compare contracts','Shipping')+'</div><p>Memphis offer · 12 crates × $12 = $144. After rail tolls '+(s.rail=='Owned'?'$144':'$120')+' before dividends.</p></div>','<span class=pill>'+(s.rail||'No access')+'</span>')}
+function ledger(d){return title('Ledger')+stats(['Cash now',money(s.cash),'After investments'],['Gross',money(d.gross),'Booked sales'],['Projected net',money(d.profit),'On fulfillment'])+
+panel('Daily operating plan',table(['Category','Basis','Amount'],[['Contract revenue',d.sold+' crates',money(d.gross)],['Partner dividends','3% + '+s.rate+'%',money(-d.share)],['Payroll','Farmers, guards, drivers & staff',money(-d.wages)],['Fleet','Maintenance',money(-12-(s.boat?2:0))],['Track fees',s.rail||'No inland cargo',money(-d.toll)],total(['Operating profit','Excludes purchases',money(d.profit)])]),goBtn('Dividends','Partners'))+
+panel('Cash activity',table(['Entry','Amount'],[['Opening cash','$1,240'],...s.log.filter(x=>x[1]).reverse().map(([n,c])=>[n,money(-c)]),total(['Cash on hand',money(s.cash)])]))+'<p>What-if forecast only. Signing a sale does not put money in the bank. Game payouts remain at 10 am.</p>'}
+function map(d){
+let us=view=='America',svg='',add=t=>svg+=t,path=(pts,color,w,dash='')=>add('<path d="'+pts+'" stroke="'+color+'" stroke-width="'+w+'" stroke-dasharray="'+dash+'" stroke-linecap="round" fill="none"/>')
+let pin=(x,y,n,t,c,fn)=>add(`<g class="pin" onclick="${fn}" transform="translate(${x} ${y})"><circle r="10" fill="${c}" stroke="#fff9da" stroke-width="3"/><rect x="-68" y="15" width="136" height="43" rx="1" fill="#fff1cf" stroke="${c}"/><text text-anchor="middle" y="33" font-size="14" fill="#143a33">${n}</text><text text-anchor="middle" y="49" font-size="12" fill="${c}">${t}</text></g>`)
+let coast=us?'M-120 -200H680V470L450 485Q360 455 340 570L280 490L214 507L193 530L120 487L0 570H-120Z':'M-200 -200H700V490Q425 452 411 489T349 499Q304 480 255 544T164 534Q120 486 74 524T-200 580Z'
+add(`<defs><clipPath id="land"><path d="${coast}"/></clipPath><pattern id="waves" width="42" height="24" patternUnits="userSpaceOnUse"><path d="M0 6q6 -4 12 0t12 0" stroke="#e6ffef" stroke-opacity=".35" fill="none"/></pattern><pattern id="field" width="11" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(32)"><rect width="11" height="12" fill="#e5cc78"/><rect width="5" height="12" fill="#b1ba68"/></pattern></defs><rect x="-200" y="-300" width="900" height="1300" fill="url(#waves)"/><path d="${coast}" fill="#ead6a8" stroke="#e7f6da" stroke-width="17"/><g clip-path="url(#land)">`)
+if(!us){
+let a=['M-150 220L50 241L125 265L215 240L282 275L390 231L560 301V800H-150Z','M195 -200H700V370L390 231L282 275L215 240L185 147Z','M-150 -200H195L185 147L120 175L73 136L-150 193Z','M-150 193L73 136L120 175L185 147L215 240L125 265L50 241L-150 220Z']
+a.forEach((p,i)=>add(`<path d="${p}" fill="${colors[i]}" fill-opacity=".3" stroke="${colors[i]}" stroke-width="2"/>`))
+for(let i=1;i<290;i++){let x=(i*137%531)-30,y=(i*i*47%616);add(`<path d="M${x} ${y}l5 -10l5 10z" fill="#276034" opacity=".2"/>`)}
+for(let [x,y] of [[78,110],[310,132],[385,175],[59,335]])add(`<path d="M${x-32} ${y}l28 -39l13 18l10 -11l22 32z" fill="#8f9474"/><path d="M${x-32} ${y}l28 -39l-3 20l14 19" fill="#c3bd94"/>`)
+for(let [x,y] of [[203,334],[306,318],[78,441],[240,466]])add(`<rect x="${x}" y="${y}" width="60" height="40" rx="3" transform="rotate(-16 ${x} ${y})" fill="url(#field)" stroke="#ece6b1"/>`)
+path('M255 -60Q352 104 237 177T180 323T139 571','#8cc7c8',11)
+for(let r of ['M104 423Q160 394 207 436T342 288','M207 436L209 510','M342 288L369 168L232 117','M104 423L95 223L232 117']){path(r,'#997754',8);path(r,'#f4d998',5)}
+if(s.track||layer=='Freight'){path('M218 468L317 397L362 283',colors[0],5,s.track?'14 4':'9 5')}
+path('M345 295L366 162L289 81',colors[1],5);path('M345 295L366 162L289 81','#fff7de',2,'4 6')
+add('<path d="M208 515v48" stroke="#886541" stroke-width="13"/>')
+}else{
+path('M-50 189L129 190L177 205L195 219L408 201L480 208M-20 397L162 393L164 464L267 467M331 245L337 475M114 0L147 98L121 192M190 277L325 270L538 261','#b69864',1.5,'6 4')
+path('M230 0Q160 68 214 140T192 260Q157 300 219 342T230 460T306 535','#8fafa1',11)
+path('M230 0Q160 68 214 140T192 260Q157 300 219 342T230 460T306 535','#c6ded0',4)
+const corridor='M250 470L255 355L191 239L218 130L347 53'
+add('<path d="'+corridor+'" fill="none" stroke="#5e5547" stroke-width="13" stroke-dasharray="2 5"/>')
+path(corridor,colors[1],7)
+path(corridor,'#f2ddaa',2)
+for(const [x,y,n] of [[50,146,'MISSOURI'],[282,232,'TENNESSEE'],[41,308,'ARKANSAS'],[38,449,'LOUISIANA'],[284,313,'MISSISSIPPI']])add('<text class="engraved" opacity=".72" x="'+x+'" y="'+y+'">'+n+'</text>')
+add('<text transform="translate(145 389) rotate(-77)" style="font:italic 15px Georgia;fill:#487277">Mississippi R.</text>')
+if(s.rail)path('M243 470L244 355L181 239',colors[0],5,s.rail=='Lease'?'6 5':'')
+path('M-12 196L198 240L412 90',colors[2],4,'8 4')
+}
+add('</g>')
+add(`<defs><pattern id="survey" width="46" height="46" patternUnits="userSpaceOnUse"><path d="M0 46V0H46" stroke="#7a784e" opacity=".25" stroke-width="1.2" fill="none"/></pattern></defs>
+<rect x="-350" y="-280" width="1250" height="1300" fill="url(#survey)"/>
+<g transform="translate(65 553)" fill="#21493b" stroke="#21493b">
+<circle r="26" fill="#fff3d1"/><circle r="22" fill="none" stroke-width="3" stroke-dasharray="1 2.45"/>
+${repeat(8,i=>'<path transform="rotate('+i*45+')" d="M-4 0L0 -'+(i%2?17:31)+'L4 0Z" fill="'+(i%2?'#bf482a':'#194c42')+'"/>')}<circle r="5" fill="#ffcb39"/><text y="-36" text-anchor="middle">N</text></g>
+<text x="25" y="39" class="charttitle">${us?'Gulf Lines':'Platanera'}</text><text x="25" y="59" class="engraved">${us?'FREIGHT CHART':'ISLAND SURVEY'}</text>`)
+if(us)add('<text x="294" y="577" class="coastlabel">Gulf of Mexico</text><g transform="translate(229 570)"><path fill="#163c38" d="M-29 0H30L22 9H-20Z"/><path fill="#fff8cd" d="M-15 0V-7H13V0"/><path d="M-23 0V-21M20 0V-18" stroke="#573725"/><path d="M-3 -7V-17H4V-7" fill="#bf391e"/></g>')
+if(!us){pin(110,108,'Las Minas','Story · Mine','#6b6450',"village(0)");pin(350,142,'Alto Verde','Radio outpost',colors[1],"village(1)");pin(100,216,'Río Claro','Economic pact','#91660b',"village(2)")
+;[[210,449],[85,385],[341,279]].forEach(([x,y],i)=>pin(x,y,names[i],layer=='Defense'?d.def[i]+' defense':layer=='Loyalty'?[ 'Headquarters','88 loyal',s.loyal+' loyalty'][i]:layer=='Harvest'?d.harvest[i]+' grown/day':d.haul[i]+' to port/day',colors[0],"go('Plantations',"+i+")"))
+add('<text x="244" y="596" text-anchor="middle" fill="#387e7b" letter-spacing="4" font-size="14">CARIBBEAN SEA</text>')
+}else{pin(219,110,'St. Louis','Future extension','#716851',"toast('Future corridor to Chicago')");pin(191,228,'Memphis',s.rail||(limits[3]-other[3]-taken(d,3))+' unclaimed',colors[1],"go('Shipping')");pin(255,341,'Jackson','Transfer depot',colors[1],"toast('New Orleans to Memphis via Jackson')");pin(250,461,'New Orleans','Ocean terminal',colors[0],"go('Shipping')");path('M220 610L244 532',colors[0],4,'4 6')}
+return '<svg class=map viewBox="0 0 460 720" preserveAspectRatio="xMidYMid meet">'+svg+'</svg><div class="float tools">'+(!us?'<select aria-label="Map layer" onchange="layer=this.value;render()">'+['Freight','Harvest','Defense','Loyalty'].map(n=>'<option '+(layer==n?'selected':'')+'>'+n+'</option>').join('')+'</select>':goBtn('Check bookings →','Shipping'))+'</div><div class="float foot"><div class=key>'+firms.map((n,i)=>'<span><span class=swatch style="background:'+colors[i]+'"></span>'+n+'</span>').join('')+'</div>'+row('<h3>'+(us?'Gulf distribution':names[site])+'</h3>',goBtn(us?'Track fees →':'Inspect →',us?'Ledger':'Plantations','link'))+'<p>'+(us?'Imperial Fruit owns the blue line. Green shows your access.':'Select a village for details. Colors show company influence.')+'</p></div>'}
+</script>
+<script src="office.js"></script></html>

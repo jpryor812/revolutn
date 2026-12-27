@@ -79,20 +79,23 @@ func show_hour(h: float) -> void:
 	sky.ground_horizon_color = c.call(2)
 	sky.ground_bottom_color = (c.call(2) as Color).lerp(c.call(1), .5)
 	sky.sky_curve = .16
-	sky.sky_energy_multiplier = .86 if day else .72
+	# Cross-fade exposure independently of the instantaneous sun/moon swap.
+	var daylight := smoothstep(DAWN-.45,DAWN+.45,h)*(1.-smoothstep(DUSK-.45,DUSK+.45,h))
+	sky.sky_energy_multiplier = lerpf(.72,.86,daylight)
 	sky.sun_angle_max = 14.0
 	sky.sun_curve = .1
 	env.ambient_light_sky_contribution = .35
 	env.ambient_light_color = c.call(5)
 	env.ambient_light_energy = f.call(6) * 1.25
 	env.fog_light_color = c.call(7)
-	env.fog_light_energy = 1.0 + .35 * float(day)
+	env.fog_light_energy = 1.0 + .35 * daylight
 	env.fog_density = f.call(8)
 	env.fog_sky_affect = .12
 	env.fog_aerial_perspective = .22
 	env.adjustment_saturation = f.call(11)
 	# Eyes adjust: a little more exposure when the sun is low.
-	env.tonemap_exposure = lerpf(1.04, .87, smoothstep(10.0, 44.0, -sun.rotation_degrees.x)) if day else .80
+	var high_sun := smoothstep(10.,44.,-sun.rotation_degrees.x) if day else 0.
+	env.tonemap_exposure = lerpf(.80,1.04,daylight) - .17*high_sun
 	env.adjustment_contrast = 1.04
 	clouds.set_shader_parameter("to_sun", sun.global_basis.z)
 	if water == null:

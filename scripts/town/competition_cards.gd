@@ -93,7 +93,7 @@ func sheet() -> Dictionary:
 			title="An agreement"
 			pact(items,s.villages[index])
 			return {"title":title,"who":s.villages[index].name,"plain":true,"width":620.,"items":items}
-	return {"title":title,"plain":true,"width":1180. if page in ["Specialists","Meet","Offer"] else 900.,"items":items,"close":"Back to town","flip":flip,"keys":keys}
+	return {"title":title,"map_toggle":page in ["Map","Council"],"plain":true,"width":1180. if page in ["Specialists","Meet","Offer"] else 900.,"items":items,"close":"Back to town","flip":flip,"keys":keys}
 
 func keys(event:InputEvent) -> bool:
 	if page not in ["Specialists","Offer"] or _rows.is_empty() or not event.is_pressed(): return false
@@ -177,7 +177,7 @@ func table(act:Callable,list:Array) -> Control:
 		who.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		r.add_child(who)
 		ui.label(who,h.name,17,P.INK,true)
-		ui.label(who,h.role+("   •   %s/day"%game.t.wage_text(game.salary(h)) if h.owner==0 else ("   •   %s"%left_text(h) if h.owner==-1 else "")),13,P.PENCIL)
+		ui.label(who,game.profession(h)+("   •   %s/day"%game.t.wage_text(game.salary(h)) if h.owner==0 else ("   •   %s"%left_text(h) if h.owner==-1 else "")),13,P.PENCIL)
 		for pair in [[mini(game.pitches_left(h),Rules.TOPICS.size()-h.pitches[0].size()),Rules.PITCHES,COLS[3]],[mini(game.promises_left(h),Rules.PROMISES.size()-h.deals[0].size()),Rules.PROMISES_A_DAY,COLS[4]]]:
 			var racing:bool=game.open(h)
 			_cell(ui,r,"%d/%d"%[pair[0],pair[1]] if racing else "—",pair[2],18 if racing else 14,P.LABEL_GREEN if racing and pair[0]>0 else P.PENCIL,racing and pair[0]>0,true)
@@ -250,6 +250,14 @@ func world(items:Array) -> void:
 	items.append({"custom":map_view})
 	game.co.main.campaign.travel_rows(items)
 	items.append(text("Click a marker to track it on the minimap. Red camps are hostile, pale camps are cleared. Gold lines show reported wagon routes. Switch to Republic for company territory."))
+	for k in game.STORIES:
+		var v=s.villages[k]
+		var delta=game.place(k+3)-game.VL.RL.CENTER
+		var bearing=game.bearing(delta)
+		items.append(line(v.name+" • "+game.STORIES[k][2],"Marked on map" if v.seen[0] else bearing+" of home"))
+	for i in game.posts.places:
+		var info=game.posts.metric(i)+" • marked on map" if s.firms[i].get("visited_office",false) else ["","Southeast coast","Northwest coast","Northeast coast"][i]
+		items.append(line(game.firm(i)+" HQ",info))
 	var ex=game.co.main.expedition
 	if is_instance_valid(ex.trail):
 		for q in ex.c.get("trails",[]):
@@ -261,8 +269,10 @@ func world(items:Array) -> void:
 		if game.t.count("pack"): items.append(line("Cargo   •   %d / 2"%game.t.count("pack"),"E at dock or storehouse to unload"))
 	for k in s.villages.size():
 		var v:Dictionary=s.villages[k]
-		if not v.seen[0] and v.owner<0: continue
-		var status:="%d/2 requests"%game.completed(v)
+		if not v.seen[0]: continue
+		var status:="%d/%d requests"%[game.completed(v),v.get("tasks",[]).size()]
+		if v.entry=="economic":status="Finance irrigation"
+		if v.has("mine"): status=game.mine.objective(v)
 		if v.get("paid",false): status="Troops arrive "+when(v.defense_at)
 		if v.owner!=-1: status="Independent" if v.owner<0 else game.firm(v.owner)
 		if v.owner==0: status=v.get("trouble","") if v.get("trouble","")!="" else "Partner • +1 slot"
@@ -308,10 +318,28 @@ func request_action(v:Dictionary,q:Dictionary) -> Dictionary:
 	return action
 
 func council(items:Array,v:Dictionary) -> void:
+	if not v.seen[0]: return
 	items.append(lead(v.name))
+	game.Councils.initialize(game,v)
+	if v.has("mine") and v.owner==-1:
+		game.mine.council(self,items,v)
+		return
+	if v.name=="San Plátano" and v.owner<0 and not v.get("paid",false):
+		var terms={
+			"military":"Help with the work below. When you’re ready, call the soldiers in and defend our flag. You’ll have 30 minutes to prepare.",
+			"service":"See to the work below, then choose Sign. We can settle this one without a fight.",
+			"economic":"The mill has plenty of hands. Our fields need water. Fund the irrigation works below and you have our vote."
+		}
+		items.append(text("Doña Luz   •   “%s”"%terms[v.entry]))
+	items.append(text("Alliance • "+game.benefit_text(v)))
+	game.Councils.council(self,game,v,items)
+	if v.entry=="economic" and v.owner==-1 and not v.get("paid",false): return
 	var specialty=["Farming","Sales","Defense","Recruiting","Mining","Logging","Botany"][s.villages.find(v)%7]
-	items.append(text("Local specialty   •   "+specialty+"   /   An expert can join your workforce after the defense."))
-	if v.seen[0]: items.append(text("Local benefit • "+game.GIFTS[v.gift]))
+	if s.villages.find(v)==8 and v.has("bonus"):specialty="Recruiting"
+	if v.has("mine"):
+		items.append(text("The Missing Shift   •   All six workers returned safely."))
+		if v.owner==0 and not v.has("picks"): items.append(row("Piedra Alta • pickup stop","Collect ore and fruit from the mine warehouse.",[btn("Logistics",game.mine.logistics)]))
+	else:items.append(text("Local specialty   •   "+specialty+"   /   An expert can join your workforce after signing."))
 	if v.owner>0:
 		items.append(text("Partner of "+game.firm(v.owner)))
 		return
@@ -319,17 +347,21 @@ func council(items:Array,v:Dictionary) -> void:
 		if v.has("picks"):
 			volunteers(items,v)
 			return
-		items.append(text("One extra contract slot • 3% of completed sales • "+str(v.get("residents",[]).size())+" residents"))
+		items.append(text("One extra contract slot • %d%% of completed sales"%(v.rate if v.rate else game.t.trade.partner_percent())+" • "+str(v.get("residents",[]).size())+" residents"))
 		if v.get("trouble","")!="":
 			items.append(row(v.trouble,"Residents left. Reopen the contract slot." if v.get("returned",false) else "Contract slot closed. Residents leave Day %d."%(v.since+3),[btn("Help $35",game.resolve.bind(v),game.t.money<35)]))
 		return
 	if not v.seen[0]: return
 	if v.get("paid",false):
-		if v.get("contested",false): items.append(text("Rivals can secure this partnership before your rematch."))
-		items.append(text("Defend the flag at "+when(v.defense_at)+"   •   "+str(game.defending(index).size())+" fighting   •   They come from the north"))
+		if v.get("contested",false):
+			if game.now()<v.defense_at:
+				if v.get("checked_in",false): items.append(text("Checked in. Stay to defend the flag."))
+				else: items.append(row("Reserve this defense","Check in within 14 m of the flag before the attack.",[btn("Ready to defend",game.check_in.bind(v),not game.co.near(game.place(3+index),14.))]))
+			else: items.append(text("Finish the defense to win." if v.get("claim",-1)==0 else "Open defense • First knockout claims the fight."))
+		items.append(text("Defend the flag at "+when(v.defense_at)+"   •   "+str(game.defending(index).size())+" fighting   •   They come from the "+game.bearing(game.raid_approach(v)).to_lower()))
 		items.append(_defenses_row(v))
 		return
-	items.append(text("%d/%d completed   •   Track one search on M. All field work counts automatically. Then defend the flag."%[game.completed(v),v.tasks.size()]))
+	items.append(text("%d/%d completed   •   Track one search on M. All field work counts automatically. Then finalize the agreement."%[game.completed(v),v.tasks.size()]))
 	for q in v.tasks:
 		if q.done:
 			items.append(line(game.REQUESTS[q.key],"Complete"))
@@ -338,8 +370,9 @@ func council(items:Array,v:Dictionary) -> void:
 		var price=game.village_price()
 		var action:=request_action(v,q)
 		items.append(row(game.REQUESTS[q.key],why,[action,btn("Skip $%d"%price,game.finish_task.bind(v,q,true),game.t.money<price)]))
+	if v.entry=="service": return
 	items.append(_defenses_row(v))
-	items.append(row("Defend "+v.name,"%d soldiers arrive in 30 minutes. Build first if needed."%(game.force_size()),[btn("We're ready",game.buy_village.bind(v),game.completed(v)<2,false,160.)]))
+	items.append(row("Defend "+v.name,"%d soldiers arrive in 30 minutes. Build first if needed."%(game.defense_size(v)),[btn("We're ready",game.buy_village.bind(v),not game.requests_done(v),false,160.)]))
 
 func _defenses_row(v:Dictionary) -> Dictionary:
 	var k:int=s.villages.find(v)
@@ -348,23 +381,24 @@ func _defenses_row(v:Dictionary) -> Dictionary:
 	return row("Build defenses   •   %d up"%n,"Barricades, stone walls, guard towers and turrets around the flag. Or press B there." if here else "Go to the village flag, then press B.",[btn("Build",game.start_defenses.bind(k),not here,false,130.)])
 
 ## Who comes home with you after you win a village.
-func volunteers(items:Array,v:Dictionary) -> void:
+func volunteers(items:Array,v:Dictionary,bay=null) -> void:
 	var n:int=game.picked(v)
-	items.append(text("Choose up to %d people to move to your town. Click again to change your mind. One of them can be an expert (★)."%v.seats))
+	items.append(text("Choose two. Each has one level 3 specialty and level 1 in every other job." if bay else "Choose up to %d people to move to your town. Click again to change your mind. One of them can be an expert (★)."%v.seats))
 	var expert:bool=v.picks.any(func(p):return p.star and p.on)
 	for i in v.picks.size():
 		var who:Dictionary=v.picks[i]
 		var jobs:Array=who.levels.keys()
 		jobs.sort_custom(func(a,b):return int(who.levels[a])>int(who.levels[b]))
 		var skills:=", ".join(jobs.map(func(job):return "%s level %d"%[game.t.JOB_NAMES[job],int(who.levels[job])]))
-		items.append(row(("★ " if who.star else "")+who.name,skills,[btn("✓ Chosen" if who.on else "Choose",game.pick.bind(v,i),not who.on and (n>=int(v.seats) or (who.star and expert)),who.on,130.)]))
-	items.append(row("%d of %d chosen"%[n,v.seats],"Anyone you don't choose stays home.",[btn("Welcome new citizens",show.bind("Pact",s.villages.find(v)),n==0,n>0,210.)]))
+		if bay:skills+="   •   All other jobs level 1"
+		items.append(row(("★ " if who.star else "")+who.name,skills,[btn("✓ Chosen" if who.on else "Choose",bay.pick.bind(i) if bay else game.pick.bind(v,i),not who.on and (n>=int(v.seats) or (who.star and expert)),who.on,130.)]))
+	items.append(row("%d of %d chosen"%[n,v.seats],"Anyone you don't choose stays home.",[btn("Welcome new citizens",bay.welcome if bay else show.bind("Pact",s.villages.find(v)),n!=2 if bay else n==0,n==2 if bay else n>0,210.)]))
 
 ## What the village asks for its people. They move in the moment you say yes.
 func pact(items:Array,v:Dictionary) -> void:
 	var n:int=game.picked(v)
 	if not v.has("picks") or n==0: return
-	items.append({"say":"\"We will give you %d of our citizens in exchange for 3%% of your future contract revenue. Do you agree?\""%n,"color":P.INK,"size":21})
+	items.append({"say":"\"We will give you %d of our citizens in exchange for %d%% of your future contract revenue. Do you agree?\""%[n,v.get("rate",0) if v.get("rate",0) else game.t.trade.partner_percent()],"color":P.INK,"size":21})
 	items.append({"say":", ".join(v.picks.filter(func(p):return p.on).map(func(p):return p.name)),"size":16})
 	items.append({"text":"Yes, welcome them","note":"They move in now","do":func():
 		game.welcome(v)
@@ -427,7 +461,7 @@ func progress(_act:Callable,name:String,have:int,need:int,words:String) -> Contr
 
 func freedom(items:Array) -> void:
 	items.append(lead("The race for the republic"))
-	items.append(text("Earn 20 of 25 achievements and fund a three-day revolution. See L → Revolution."))
+	items.append(text("Earn 20 marks, reach $5M in value and stake $500,000 for three days. See L → Revolution."))
 	items.append({"text":"Open Revolution","do":game.co.main.management.panel.open.bind("Revolution")})
 
 ## One specialist: face, stars, job levels and bonus across the top, then the three tabs.
@@ -445,7 +479,7 @@ func dossier(act:Callable,h:Dictionary) -> Control:
 	bio.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	head.add_child(bio)
 	ui.label(bio,h.name,27,P.LABEL_GREEN,true)
-	ui.label(bio,"“%s”   •   %s"%[nick(h),h.role],17,P.INK)
+	ui.label(bio,"“%s”   •   %s"%[nick(h),game.profession(h)],17,P.INK)
 	ui.label(bio,"Perk     "+game.ROLES[h.role][0],15,P.INK,false,true)
 	ui.label(bio,"Bonus   "+Rules.BONUS[h.bonus],15,P.INK,false,true)
 	var jobs:=ui.panel(head,ui.ROW,10)

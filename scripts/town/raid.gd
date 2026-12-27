@@ -854,6 +854,15 @@ func _on_knocked_out(who: Node, s: Dictionary) -> void:
 		report.dropped += 1
 	s.crates = []
 	world.main.campaign.drop_from(who)
+	if s.site=="port" and not report.get("orders_left",false) and town.civic.get("drops",[]):
+		var bag=town.civic.drops.back()
+		if not bag.has("orders"):
+			var day=world.main.day
+			var minute=int(day.raid_minute()) if is_finite(day.raid_minute()) else 1380
+			bag.next_attack=day.clock.day+minute/1440
+			bag.attack_time=minute%1440
+			bag.attack_route="River landing" if day.is_river() else "Plantation road"
+		report.orders_left=true
 
 ## A soldier who was going to get up and fight, but has had enough (alien.gd): he leaves his bag too.
 func bag_for(who: Node) -> void:

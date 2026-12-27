@@ -15,12 +15,18 @@ func build(terrain: Node3D) -> void:
 		material.set_shader_parameter(pair[0], load("res://assets/textures/terrain/%s.jpg" % pair[1]))
 	_lagoon()
 	_open_sea()
+	preload("res://scripts/world/river_crossings.gd").build(self)
 	for line in land.creek_lines:
 		if not line["moat"]:
 			_ribbon(line["points"], float(line["width"]) + .8)
 	_edge_of_world()
 
 func _wet(x: float, z: float) -> bool:
+	var i=land.Sites.site(x,z)
+	if i:
+		var q=land.Sites.home_point(i,x,z)
+		if land.Sites.weight(q)>=1.:return _wet(q.x,q.y)
+		return land.ground_height(x,z)<RL.SEA+.45
 	if RL.inland(x, z) < 5.0:
 		return true
 	return RL.moat_amount(x, z) > 0.0 and absf(RL.edge_distance(x, z) - RL.MOAT_D) < RL.MOAT_HALF + 2.0
@@ -47,10 +53,14 @@ func _lagoon() -> void:
 			verts.append(Vector3(x, RL.SEA, z))
 			var bed: float = RL.SEA - land.ground_height(x, z)
 			var inland := RL.inland(x, z)
+			var site=land.Sites.site(x,z)
+			if site:
+				var p=land.Sites.home_point(site,x,z)
+				inland=RL.inland(p.x,p.y)
 			var deep := clampf(bed / 9.0, 0.0, 1.0)
 			# Run into the open sea's full depth over the last stretch, so no edge shows.
 			if inland < -12.0:
-				var rim := minf(minf(x - area.position.x, area.end.x - x), 292.0 - z)
+				var rim := minf(minf(x - area.position.x, area.end.x - x), minf(z-area.position.y,area.end.y-z))
 				deep = maxf(deep, smoothstep(110.0, 0.0, rim) * smoothstep(-12.0, -50.0, inland))
 			# Creek water stays green-brown a little way out into the bay.
 			var fresh := 1.0 - smoothstep(0.0, 14.0, 20.0 - inland)
@@ -62,7 +72,7 @@ func _lagoon() -> void:
 		for i in w:
 			var x := area.position.x + i * CELL
 			var z := area.position.y + j * CELL
-			if z > 290.0 or not (_wet(x, z) or _wet(x + CELL, z) or _wet(x, z + CELL) or _wet(x + CELL, z + CELL) or _wet(x + CELL * .5, z + CELL * .5)):
+			if not (_wet(x, z) or _wet(x + CELL, z) or _wet(x, z + CELL) or _wet(x + CELL, z + CELL) or _wet(x + CELL * .5, z + CELL * .5)):
 				continue
 			var a: int = vert.call(i, j)
 			var b: int = vert.call(i + 1, j)
@@ -76,7 +86,7 @@ func _open_sea() -> void:
 	var colors := PackedColorArray()
 	var ids := PackedInt32Array()
 	var a: Rect2 = land.REGION
-	for r: Rect2 in [Rect2(-3200, a.end.y, 6400, 3000), Rect2(-3200, 30, 3200 + a.position.x, a.end.y - 30), Rect2(a.end.x, 30, 3200 - a.end.x, a.end.y - 30)]:
+	for r: Rect2 in [Rect2(-3200,a.position.y-3000,6400,3000),Rect2(-3200, a.end.y, 6400, 3000), Rect2(-3200, 30, 3200 + a.position.x, a.end.y - 30), Rect2(a.end.x, 30, 3200 - a.end.x, a.end.y - 30)]:
 		var n := 12
 		var base := verts.size()
 		for j in n + 1:

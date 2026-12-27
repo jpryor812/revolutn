@@ -95,9 +95,16 @@ func _run() -> void:
 	_check("2 revolver headshots kill an Assault alien", not b.is_alive())
 
 	# --- An alien fights a player in the open ------------------------------------------
+	# The stationary player is behind this patrol. Test both the blind side
+	# and the transition to armed aiming when the patrol turns around.
 	var c := _alien(Vector3(0, 0.1, 0), Vector3(0, 0, -100))
+	await _frames(24)
+	_check("stationary player behind a marching patrol stays hidden", c.target == null and c.shots_fired == 0)
+	c._look=Vector3.BACK
+	c.goal=Vector3(0,0,100)
 	await _frames(int(60 * 8))
 	_check("the alien sees the player and engages", c.state == "engage" and c.target == p)
+	_check("the attacker raises his weapon to aim", c.rig.reach>.9)
 	_check("it fires bursts and hurts the player (health %d)" % int(p.health.health), c.shots_fired >= 12 and p.health.health < 100.0)
 	_check("it keeps to its preferred range (%.1f m)" % c.global_position.distance_to(p.global_position), c.global_position.distance_to(p.global_position) > 15.0)
 	c.health.apply(1000)
@@ -152,7 +159,9 @@ func _run() -> void:
 	p.velocity = Vector3.ZERO
 	await _frames(120)
 	var lost: float = 100.0 - p.health.health
-	_check("a 12 m fall hurts (%d damage)" % int(lost), lost > 60.0 and lost < 100.0)
+	var fall:=CombatData.fall()
+	var expected:float=(p.last_landing_speed - float(fall.safe_speed))*float(fall.per_mps)
+	_check("a 12 m fall uses the landing speed and damage curve (%.2f damage)" % lost, is_equal_approx(lost,expected) and lost>0. and lost<100.)
 	p.respawn()
 	p.global_position = Vector3(-200, 0.05, -200)
 	await _frames(3)

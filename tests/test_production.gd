@@ -21,13 +21,13 @@ func order(t,city,amount,deadline):
 func recurring(short):
 	var t=Town.new()
 	t.money=1000
-	t.minute=500
+	t.minute=1300
 	var o=order(t,"miami",40,5)
 	o.daily=8
 	o.first_day=1
 	for d in range(1,7):
 		t.day=d
-		t.minute=600
+		t.minute=0
 		if d<=5:
 			for i in (7 if short and d==2 else 8): t._new_crate("ship",Vector2.ZERO)
 		t.trade.tick()
@@ -39,7 +39,7 @@ func recurring(short):
 
 func age_limits():
 	var t=Town.new()
-	t.minute=540
+	t.minute=1380
 	var tr=t.trade
 	var c=t._new_crate("ship",Vector2.ZERO)
 	c.born=tr.now()-47*60.
@@ -96,11 +96,12 @@ func run():
 	t.civic.xp_total=900
 	t.civic.skills={"Builder":3}
 	t.civic.shipping=true
-	t.minute=500
+	t.minute=1300
 	var cm=m.campaign.community
 	for i in 17: t._new_crate("store",Vector2.ZERO)
 	check(t.count("store")==16 and t.count("loose")==1,"Shed overflow remains recoverable")
 	var j=0
+	m.build_mode.spawn_by_id("generator","furniture",Vector3i(16,12,0))
 	for id in ["warehouse","extension","depot","vents","icehouse","compost","ice_hold","bakery","chips"]:
 		m.build_mode.spawn_by_id(id,"furniture",Vector3i(4+j*3,10,0))
 		cm.scan()
@@ -123,9 +124,9 @@ func run():
 	for i in 3: t._new_crate("spoiled",Vector2.ZERO)
 	check(t.fertilize() and t.growth_period(t.plants()[0])<t.grow_minutes() and t.count("spoiled")==0,"Compost boosts growth")
 	t.civic.fleet=["schooner","coaster"]
-	var daily=order(t,"miami",40,5)
+	var daily=order(t,"miami",40,6)
 	daily.daily=8
-	daily.first_day=1
+	daily.first_day=2
 	for i in 7: t._new_crate("ship",Vector2.ZERO)
 	var risk=Production.overview(m.campaign,t)[0]
 	check(risk.tone=="risk" and risk.due==1 and risk.orders[0][4]=="Short 1","Show the one-crate daily miss, not the full five-day balance")
@@ -137,23 +138,39 @@ func run():
 	check(f.ready.slice(0,3)==[10,6,4],"Manifest predicts six express crates")
 	m.campaign.journal_map()
 	var panel=m.management.panel
-	check(panel.page=="Production","Default dashboard")
+	check(panel.page=="Ledger","Default dashboard")
+	panel.open("Production")
 	var saved=JSON.stringify(t.save_state())
 	var preview=panel.Investment
 	for req in [["job","chencho","farmer"],["boat","coaster"],["facility","icehouse"],["upgrade","wax"]]:
 		var changes=preview.compare(panel,req)
 		check(not changes.is_empty() and changes.rows.size()>=3,"Compare "+req[0])
 	check(saved==JSON.stringify(t.save_state()),"Hover comparisons leave live state untouched")
+	var sections=panel.body.find_children("*","Button",true,false)
+	for b in sections:
+		if b.text=="Farm":
+			b.pressed.emit()
+			break
+	check(panel.body.find_children("*","Button",true,false).any(func(b):return b.text=="Inspect grove"),"Farm detail renders grove controls")
+	for b in panel.body.find_children("*","Button",true,false):
+		if b.text=="Dispatch":
+			b.pressed.emit()
+			break
 	var controls=panel.body.find_children("*","Button",true,false)
-	check(controls.any(func(b):return b.text=="+ Reserve") and controls.any(func(b):return b.text=="Inspect grove"),"Routing and reserve controls rendered")
+	check(controls.any(func(b):return b.text=="+ Reserve"),"Routing and reserve controls rendered")
 	var prior=t.reserve
 	for b in controls:
 		if b.text=="+ Reserve":
 			b.pressed.emit()
 			break
 	check(t.reserve==prior+1,"Reserve button updates the simulation")
-	for title in panel.TABS: panel.open(title)
+	for title in panel.TABS:
+		if title!="Skills":panel.open(title)
 	panel.open("Production")
+	for b in panel.body.find_children("*","Button",true,false):
+		if b.text=="Shops":
+			b.pressed.emit()
+			break
 	var builds=panel.body.find_children("*","Button",true,false).filter(func(b):return b.text.begins_with("Build Platanera Rum"))
 	if builds: builds[0].pressed.emit()
 	check(m.management.building and m.management.build.current_def().id=="rum","Production shortcut selects the matching shop")
@@ -161,13 +178,14 @@ func run():
 	var save=JSON.parse_string(JSON.stringify(t.save_state()))
 	t.load_state(save)
 	check(tr.orders_for(1).get("fast",false) and t.storage_limit()==120,"Manifest and facilities saved")
-	t.minute=600
+	t.day+=1
+	t.minute=0
 	var start=t.money
 	tr._sail()
-	check(t.civic.dispatch.out==6 and tr.voyages.size()==1 and tr.voyages[0].arrive==2040,"Actual load and arrival match express plan")
-	check(start-t.money==35,"Daily crew, fuel and express fee")
+	check(t.civic.dispatch.out==6 and tr.voyages.size()==1 and tr.voyages[0].arrive==2879,"Actual load and arrival match express plan")
+	check(start-t.money==48,"Daily crew, fuel and express fee")
 	tr.charge_fleet()
-	check(start-t.money==35,"No double charge")
+	check(start-t.money==48,"No double charge")
 	tr.toggle_layup(0)
 	check(not tr.in_service(0,tr.now()),"Mothball at pier")
 	var league=m.company.competition
@@ -193,7 +211,12 @@ func run():
 	check(village.owner==-1,"Rival needs time to respond")
 	village.defense_at-=720
 	league.relief(village)
-	check(village.owner==1 and not village.has("paid"),"Rival defense during rematch wait")
+	check(village.owner==-1,"No rival takeover inside the 24-hour check-in period")
+	village.defense_at=league.now()-30
+	village.public_at=village.defense_at
+	for i in range(1,4): league.s.firms[i].defense=100
+	league.relief(village)
+	check(village.owner>0 and not village.has("paid"),"Rival wins an unanswered defense after the countdown")
 	var specialist=league.s.heroes[0]
 	specialist.found=-1
 	league.discover(specialist,2)

@@ -10,8 +10,14 @@ const Fx = preload("res://scripts/fx/fx.gd")
 const Sfx = preload("res://scripts/fx/sfx.gd")
 const CAPACITY := 120
 const STAND := 1.65              # how far behind the middle whoever works it stands
-const RANGE := 70.0
-const GUARD_RANGE := 48.0
+const Mortar=preload("res://scripts/town/mortar.gd")
+const RANGE:=45.
+const AUTO_RANGE:=35.
+const BAY_RANGE:=145.  # Dedicated tutorial set piece in the bay.
+var arc:MeshInstance3D
+var scope:=Camera3D.new()
+var sight:=preload("res://scripts/town/gatling_sight.gd").new()
+const GUARD_RANGE := RANGE
 const BURST := 8                 # a guard's burst, then a breath
 const BREATH := 1.1
 
@@ -28,7 +34,14 @@ func setup(campaign: Node) -> void:
 	g = campaign
 	player = g.player
 	var revolver: Dictionary = player.weapon_stats("38_revolver")
-	_rate = float(revolver.rate) * 2.0
+	_rate = 3.125
+	add_child(scope)
+	scope.fov=44
+	scope.current=false
+	var layer:=CanvasLayer.new()
+	add_child(layer)
+	layer.add_child(sight)
+	sight.hide()
 	_damage = float(revolver.damage)
 	process_physics_priority = 5   # after the player has moved
 
@@ -37,7 +50,18 @@ static func key(piece: Node3D) -> String:
 	return "%d,%d" % [roundi(piece.global_position.x * 2.0), roundi(piece.global_position.z * 2.0)]
 
 func all() -> Array:
-	return g.community.structures.get("hand_peel", []).filter(func(n): return is_instance_valid(n) and not n.is_queued_for_deletion())
+	return (g.community.structures.get("hand_peel", [])+g.community.structures.get("mortar",[])).filter(func(n): return is_instance_valid(n) and not n.is_queued_for_deletion())
+
+static func is_mortar(piece) -> bool:
+	return piece.def.base_id=="mortar"
+
+static func ammo_cost(piece) -> int:
+	return Mortar.COST if is_mortar(piece) else 1
+
+static func reach(piece) -> float:
+	if is_mortar(piece): return Mortar.RANGE
+	if piece.def.base_id=="auto_peel": return AUTO_RANGE
+	return RANGE if piece.player_built else BAY_RANGE
 
 static func flat(v: Vector3) -> Vector2:
 	return Vector2(v.x, v.z) - VL.RL.CENTER
@@ -63,10 +87,10 @@ func interactions(add: Callable) -> void:
 				add.call(key, "Turret full   •   %d of %d bananas" % [piece.rounds, CAPACITY], at, 3.2, 0.0, g.main.hud.toast.bind("No room for a whole crate yet"), -3.0)
 			else:
 				add.call(key, "Load the turret   •   %d of %d bananas" % [piece.rounds, CAPACITY], at, 3.2, 0.0, load_carried.bind(piece), -3.0)
-		elif piece.rounds <= 0:
+		elif piece.rounds < ammo_cost(piece):
 			add.call(key, "Turret empty   •   Carry a banana crate here", at, 3.2, 0.0, g.main.hud.toast.bind("Pick up a crate at the storehouse and bring it here"))
 		else:
-			add.call(key, "Use the turret   •   %d of %d bananas" % [piece.rounds, CAPACITY], at, 3.2, 0.0, man.bind(piece), -1.0)
+			add.call(key, "Use %s   •   %d of %d bananas" % [piece.def.name,piece.rounds, CAPACITY], at, 3.2, 0.0, man.bind(piece), -1.0)
 
 func load_carried(piece: Node3D) -> void:
 	var id: int = g.world.carried
@@ -81,6 +105,11 @@ func man(piece: Node3D) -> void:
 	if piece.health <= 0.0 or player.dead or g.main.company.riding: return
 	gun = piece
 	player.mounted = true
+	player.visual.hide()
+	scope.global_transform=Transform3D(player.orbit.global_basis,gun.head.global_position+Vector3.UP*.5-player.orbit.global_basis.z*.68)
+	scope.make_current()
+	sight.feed(gun.rounds)
+	sight.show()
 	player._leave_cover()
 	_walked_off = false
 	_cool = 0.25
@@ -88,11 +117,17 @@ func man(piece: Node3D) -> void:
 		if p.get("turret") == piece: _free(p)
 
 func leave() -> void:
+	if gun!=null:
+		player.visual.show()
+		if scope.current: player.player_camera.make_current()
+	sight.hide()
+	if is_instance_valid(arc): arc.hide()
 	gun = null
 	player.mounted = false
 
 func prompt() -> String:
-	return "Leave the turret   •   Click to fire   •   %d of %d bananas" % [gun.rounds, CAPACITY]
+	if is_mortar(gun): return "Leave mortar   •   Aim at ground 12–80 m   •   %d shells"%int(gun.rounds/5)
+	return "Leave the Gatling   •   Hold fire   •   %d bananas" % gun.rounds
 
 func _physics_process(dt: float) -> void:
 	if not g.world.live: return
@@ -119,18 +154,26 @@ func _physics_process(dt: float) -> void:
 	player.velocity.x = 0.0
 	player.velocity.z = 0.0
 	if not player.test_move(player.global_transform.translated(Vector3.UP * 0.12), step): player.global_position += step
+	scope.global_transform=Transform3D(player.orbit.global_basis,gun.head.global_position+Vector3.UP*.5-player.orbit.global_basis.z*.68)
 	var point := _player_aim()
 	turn(gun, point, dt)
+	if is_mortar(gun):
+		arc=Mortar.preview(g.world,arc,gun.head.global_position+Vector3.UP*.9,point)
 	_cool -= dt
 	if player.intent.fire and _cool <= 0.0:
-		_cool = maxf(_cool, -dt) + 1.0 / _rate   # carries the odd fraction of a frame over
-		if gun.rounds <= 0:
+		_cool = maxf(_cool, -dt) + (.8 if g.town.learned(9) else 1.) / _rate   # carries the odd fraction of a frame over
+		if gun.rounds < ammo_cost(gun):
 			_cool = 0.6
 			Sfx.play(player, "empty", gun.global_position + Vector3.UP, -6.0, 0.05, 20.0)
 			g.main.hud.toast("Turret empty. Carry a banana crate to it")
 			return
 		var gunsmith: float = 1.0 + 0.15 * g.community.rank("Gunsmith")
 		var hit := shoot(gun, point, player, _damage * gunsmith)
+		if is_mortar(gun):
+			if not hit.get("launched",false):
+				g.main.hud.toast("Aim at the ground between 12 and 80 metres")
+				return
+			_cool=Mortar.RELOAD
 		player.add_shake(0.09)
 		var who = hit.get("collider")
 		if hit.get("enemy", false):
@@ -139,8 +182,8 @@ func _physics_process(dt: float) -> void:
 			Sfx.play_ui(player, "hitmarker" if kind == "hit" else kind, -10.0)
 
 func _player_aim() -> Vector3:
-	var cam: Transform3D = player.player_camera.get_camera_transform()
-	var to := cam.origin - cam.basis.z * RANGE
+	var cam: Transform3D = scope.get_camera_transform()
+	var to := cam.origin - cam.basis.z * (105. if is_mortar(gun) else reach(gun))
 	var ray := PhysicsRayQueryParameters3D.create(cam.origin, to, 1 | 4, [player.get_rid(), gun.get_rid()])
 	var hit := player.get_world_3d().direct_space_state.intersect_ray(ray)
 	# Something between the camera and the gun isn't what you're aiming at.
@@ -159,15 +202,29 @@ func turn(piece: Node3D, point: Vector3, dt: float) -> void:
 
 ## One banana out of the barrels. Whatever it meets first takes the hit; your own buildings don't.
 func shoot(piece: Node3D, point: Vector3, by: Node3D, damage: float) -> Dictionary:
+	if piece.health<=0 or piece.rounds<ammo_cost(piece): return {"enemy":false}
+	if is_mortar(piece):
+		var launched:=Mortar.launch(piece,point,by,by!=player,damage)
+		if launched:
+			Sfx.play(piece,"shot",piece.global_position,-1.,.08,300.)
+			if by==player: sight.feed(piece.rounds)
+		return {"enemy":false,"launched":launched}
 	piece.rounds -= 1
 	piece.barrel = -piece.barrel
+	if piece.rotor:
+		piece.create_tween().tween_property(piece.rotor,"rotation:z",PI/3,.22).as_relative().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	var head: Node3D = piece.head
 	var dir: Vector3 = (point - head.global_position).normalized()
 	var muzzle: Vector3 = head.global_position + dir * 1.0 + head.global_basis.x * 0.2 * piece.barrel
 	dir = (point - muzzle).normalized()
-	var query := PhysicsRayQueryParameters3D.create(head.global_position, muzzle + dir * RANGE, 1 | 4, [piece.get_rid()])
+	var query := PhysicsRayQueryParameters3D.create(head.global_position, head.global_position + dir * reach(piece), 1 | 4, [piece.get_rid()])
+	if by==player:
+		sight.feed(piece.rounds)
+		query.from=scope.global_position
+		query.to=query.from-scope.global_basis.z*reach(piece)
+		query.exclude=[piece.get_rid(),player.get_rid()]
 	var hit: Dictionary = piece.get_world_3d().direct_space_state.intersect_ray(query)
-	var end: Vector3 = hit.position if not hit.is_empty() else muzzle + dir * RANGE
+	var end: Vector3 = hit.position if not hit.is_empty() else head.global_position + dir * reach(piece)
 	var who = hit.get("collider")
 	var enemy: bool = who != null and who.is_in_group("aliens")
 	var mark: Vector3 = hit.get("normal", Vector3.UP)
@@ -176,6 +233,7 @@ func shoot(piece: Node3D, point: Vector3, by: Node3D, damage: float) -> Dictiona
 	Fx.burst(piece, "muzzle_revolver", muzzle, dir)
 	Sfx.play(piece, "shot", muzzle, -3.0, 0.12, 300.0)
 	get_tree().call_group("combat_director", "gunshot", by, by.global_position)
+
 	if enemy: who.take_damage(damage, hit.position, mark, {"defender": by!=player, "source": by, "kind": "bullet"})
 	hit["enemy"] = enemy
 	return hit
@@ -192,11 +250,11 @@ func _post_guards() -> void:
 	for p in town.people:
 		if not p.has("turret"): continue
 		var mine = p.turret
-		if not fighting or not guards.has(p) or p.bonked > 0.0 or not is_instance_valid(mine) or mine.health <= 0.0 or mine.rounds <= 0 or mine == gun:
+		if not fighting or not guards.has(p) or p.bonked > 0.0 or not is_instance_valid(mine) or mine.health <= 0.0 or mine.rounds < ammo_cost(mine) or mine == gun:
 			_free(p)
 	if not fighting: return
 	for piece in all():
-		if piece.health <= 0.0 or piece.rounds <= 0 or piece == gun or guards.any(func(p): return p.get("turret") == piece): continue
+		if piece.health <= 0.0 or piece.rounds < ammo_cost(piece) or piece == gun or guards.any(func(p): return p.get("turret") == piece): continue
 		var best := {}
 		for p in guards:
 			if p.bonked > 0.0 or p.has("away") or p.has("turret") or town.towers.has(int(p.post)): continue
@@ -221,21 +279,65 @@ func guard_works(body: Node3D, target: Node3D, dt: float) -> bool:
 	var piece = p.get("turret")
 	if not is_instance_valid(piece) or piece.health <= 0.0: return false
 	if p.moving or p.pos.distance_to(flat(piece.global_position)) > STAND + 1.4: return false
+	if is_mortar(piece):
+		target=mortar_target(piece)
 	var point: Vector3 = target.aim_point() if target else piece.head.global_position + facing(piece) * 20.0
 	if target: turn(piece, point, dt)
 	p.shelter = stand(piece, facing(piece))
 	p.pos = p.pos.move_toward(p.shelter, 3.0 * dt)
 	var ready_in: float = float(piece.get_meta("cool", 0.0)) - dt
 	piece.set_meta("cool", ready_in)
-	if target == null or ready_in > 0.0 or piece.rounds <= 0: return true
+	if target == null or ready_in > 0.0 or piece.rounds < ammo_cost(piece): return true
 	var d: float = piece.head.global_position.distance_to(point)
-	if d > GUARD_RANGE or facing(piece).dot((point - piece.head.global_position).normalized()) < 0.97: return true
-	if randf() >= body.hit_chance(d):
+	if d > reach(piece) or facing(piece).dot((point - piece.head.global_position).normalized()) < 0.97: return true
+	if not is_mortar(piece) and randf() >= body.hit_chance(d):
 		point += Vector3(randf_range(-1, 1), randf_range(-0.2, 0.8), randf_range(-1, 1)).normalized() * randf_range(0.7, 1.5)
 	var hit := shoot(piece, point, body, _damage)
 	if hit.enemy: body.hits += 1
 	body.shots_fired += 1
+	if is_mortar(piece):
+		piece.set_meta("cool",Mortar.RELOAD)
+		return true
 	var n: int = int(piece.get_meta("burst", 0)) + 1
 	piece.set_meta("burst", n % BURST)
 	piece.set_meta("cool", 1.0 / _rate + (BREATH if n >= BURST else 0.0))
+	return true
+
+# Evaluate clusters at most twice per second, including targets beyond rifle sight.
+func mortar_target(piece) -> Node3D:
+	var until:=int(piece.get_meta("target_until",0))
+	if Time.get_ticks_msec()<until:
+		var cached=piece.get_meta("cluster",null) if piece.has_meta("cluster") else null
+		if is_instance_valid(cached) and cached.is_alive(): return cached
+		return null
+	piece.set_meta("target_until",Time.get_ticks_msec()+500)
+	var candidates:=get_tree().get_nodes_in_group("aliens").filter(func(x):return x.is_alive() and Mortar.eligible(piece.global_position,x.global_position))
+	var best:Node3D
+	var score:=0
+	for target in candidates:
+		var hits:=0
+		for other in candidates:
+			if target.global_position.distance_squared_to(other.global_position)<=Mortar.RADIUS*Mortar.RADIUS: hits+=1
+		if hits>score:
+			score=hits
+			best=target
+	piece.set_meta("cluster",best)
+	return best
+
+func automatic(piece,foe) -> bool:
+	if not is_instance_valid(foe) or not foe.is_alive() or piece.health<=0 or not g.community.live.has(piece): return false
+	var origin:Vector3=piece.head.global_position
+	var point:Vector3=foe.aim_point()
+	if origin.distance_to(point)>AUTO_RANGE: return false
+	var ray:=PhysicsRayQueryParameters3D.create(origin,point,1|4,[piece.get_rid()])
+	var contact:Dictionary=piece.get_world_3d().direct_space_state.intersect_ray(ray)
+	if contact.get("collider")!=foe: return false
+	var c:Dictionary=g.town.civic
+	if int(c.get("turret_stock",0))<=0:
+		if not g.town.fire_crate("turret"): return false
+		c.turret_stock=g.town.shots_per_crate()
+	c.turret_stock-=1
+	piece.rounds=1
+	turn(piece,point,1.)
+	shoot(piece,point,piece,14.)
 	return true

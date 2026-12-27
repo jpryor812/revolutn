@@ -42,7 +42,7 @@ func show_rows(rows: Array,day:Node) -> void:
 		var hot: bool = r.get("red", false)
 		mine[0].add_theme_stylebox_override("panel", Paper.sheet(Color("7d1712f2") if hot else Color("103e35f2"), Color("ffb3a1") if hot else Color("ffda65"), 2, 10, 4))
 		mine[1].text = String(r.title).to_upper()
-		mine[2].text = span(int(r.left))
+		mine[2].text = "On hold" if r.get("pending",false) else span(int(r.left))
 		mine[3].text = String(r.get("why", ""))
 		mine[3].visible = mine[3].text != ""
 	reset_size()

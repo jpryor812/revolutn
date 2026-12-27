@@ -11,7 +11,7 @@ func run():
 	m.story._accept()
 	for i in 3: await physics_frame
 	var ex=m.expedition
-	assert(ex.camps.size()==12 and ex.camps.filter(func(b):return b.kind=="Bandits").size()==9)
+	assert(ex.camps.size()==28 and ex.camps.filter(func(b):return b.kind=="Bandits").size()==20)
 	var trail=ex.trail
 	var t=ex.t
 	var g=m.company.competition

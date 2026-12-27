@@ -24,16 +24,17 @@ func run():
 	for k in 4:
 		var v=g.s.villages[k]
 		if k==1: g.find_village(v,2)
+		v.entry="military"
 		g.find_village(v,0)
 		g.find_village(v,0)
 		g.ui.index=k
 		g.ui.council([],v)
-		check(v.tasks.size()==2 and not g.buy_village(v),"Two requests required")
-	check(t.civic.xp_total-xp==14,"Flat discovery XP, 4 + 2 + 4 + 4")
+		check(v.tasks.size()==1 and not g.buy_village(v),"One request required")
+	check(t.civic.xp_total-xp==20,"Discovery XP once per village, 4 + 2 + 6 + 8")
 	var v=g.s.villages[2]
 	var money=t.money
 	for q in v.tasks: g.finish_task(v,q,true)
-	check(t.money==money-100 and g.buy_village(v),"Skip both and commit")
+	check(t.money==money-50 and g.buy_village(v),"Skip the request and commit")
 	g._village_fights()
 	check(g.defending(2).is_empty(),"Time to prepare")
 	c.minute+=120

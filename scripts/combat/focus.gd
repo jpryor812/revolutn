@@ -46,13 +46,13 @@ func _notification(what: int) -> void:
 		stop()
 
 func can_start() -> bool:
-	return not player.dead and not player.weapon.is_empty() and not player._building() \
+	return not player.dead and not player.mounted and not player.weapon.is_empty() and not player._building() \
 		and not player.climbing and energy >= START_MIN and is_equal_approx(Engine.time_scale, 1.0)
 
 func start() -> bool:
 	if active or not can_start():
 		if not active and energy < START_MIN and player.active and player.hud:
-			player.hud.toast("Focus is too low")
+			player.hud.toast("Split Second needs to recharge")
 		return false
 	active = true
 	firing = false

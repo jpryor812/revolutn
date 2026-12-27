@@ -86,7 +86,21 @@ static func _tube(parent: Node3D, bottom: float, top: float, height: float, colo
 
 static func plant_parts(stage: int) -> Array:
 	var path := first_of(["%sbanana_plant_%d.glb" % [VILLAGE, stage], "%sbanana_plant_%d.res" % [VILLAGE, stage]])
-	return parts(path, _plant.bind(stage))
+	var result:=parts(path, _plant.bind(stage))
+	# Freshly planted suckers keep their nursery stake until established.
+	# Mature plants have the original painted leaf mesh and sway shader.
+	if stage<2:
+		var Batch=preload("res://scripts/build/component_mesh.gd")
+		var id="nursery%d"%stage
+		if not Batch.cache.has(id):
+			var nursery:=Node3D.new()
+			var height:float=[.44,.77][stage]
+			_box(nursery,Vector3(.033,height,.034),"b28148",Vector3(.22,height*.5,.09))
+			_box(nursery,Vector3(.154,.105,.019),"f8e2a9",Vector3(.22,height-.067,.11),Vector3(0,0,-.12))
+			_box(nursery,Vector3(.074,.028,.015),"397b43",Vector3(.22,height-.069,.125),Vector3(0,0,.26))
+			Batch.store(id,nursery)
+		result.append([Batch.cache[id].Housing,Transform3D.IDENTITY,null])
+	return result
 
 static func _leaf(length: float, width: float) -> ArrayMesh:
 	var st := SurfaceTool.new()
@@ -140,14 +154,17 @@ static func _crate() -> Node3D:
 	return root
 
 static func mound_parts() -> Array:
-	var m := SphereMesh.new()
-	m.radius = 0.42
-	m.height = 0.22
-	m.is_hemisphere = false
-	m.radial_segments = 9
-	m.rings = 4
-	m.material = mat("6b4226", 1.0)
-	return [[m, Transform3D.IDENTITY, null]]
+	var Batch=preload("res://scripts/build/component_mesh.gd")
+	if not Batch.cache.has("mulch"):
+		var root:=Node3D.new()
+		_tube(root,.486,.34,.118,"74492f",Vector3.UP*.031)
+		_tube(root,.249,.202,.026,"492b1e",Vector3.UP*.093)
+		for j in 15:
+			var a=j*TAU/15.
+			var at=Vector3(.343*sin(a),.091+.017*sin(2.*a),.343*cos(a))
+			_box(root,Vector3(.138,.028,.041),["ad7845","cb9758","82512d"][j%3],at,Vector3(.2,a+.21,.075))
+		Batch.store("mulch",root)
+	return [[Batch.cache.mulch.Housing,Transform3D.IDENTITY,null]]
 
 # ---------------------------------------------------------------- cart and horse
 

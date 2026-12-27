@@ -190,7 +190,9 @@ func _act(action) -> void:
 	refresh()
 
 func _swap_screen(to: Control) -> void:
-	if _screen != to and is_instance_valid(_screen): _root.remove_child(_screen)
+	if _screen != to and is_instance_valid(_screen):
+		_root.remove_child(_screen)
+		if _screen.get_meta("dispose_after_close",false): _screen.queue_free()
 	_shade.visible = to == null
 	_centre.visible = to == null
 	if to and to != _screen: _root.add_child(to)
@@ -468,6 +470,10 @@ func _line(item: Dictionary) -> void:
 
 func _input(event: InputEvent) -> void:
 	if not is_open:
+		return
+	if spec.get("map_toggle",false) and event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode in [KEY_M,KEY_ESCAPE] or event.keycode in [KEY_M,KEY_ESCAPE]):
+		get_viewport().set_input_as_handled()
+		close()
 		return
 	if spec.has("keys") and spec.keys.call(event):
 		get_viewport().set_input_as_handled()

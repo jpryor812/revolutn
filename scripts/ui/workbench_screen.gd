@@ -199,7 +199,7 @@ func primary() -> Dictionary:
 		return {"text": "Hand it over" if String(p.get("gun", "")) == "" else "Swap guns", "off": "" if t.spares(g.id) > 0 else "No spare %s. Craft one first." % g.name, "do": _hand.bind(p, g.id)}
 	if story.Town.recipe(g.id).is_empty(): return {"text": "Craft one", "off": "Captain Hale doesn’t sell this one yet."}
 	if not t.crafted.has(g.id):
-		if g.id == "38_revolver": return {"text": "Make yours", "off": t.craft_problem(g.id), "do": func(): story.craft(g.id)}
+		if g.id == "38_revolver" or (g.id=="hunting_rifle" and t.learned(6)): return {"text": "Make yours", "off": t.craft_problem(g.id), "do": func(): story.craft(g.id)}
 		return {"text": "Buy the first", "off": "Buy the first from Captain Hale at the dock for $%d." % t.REPEATER_PRICE}
 	if not story.player.has_weapon(g.id):
 		var spare:bool = t.spares(g.id)>0

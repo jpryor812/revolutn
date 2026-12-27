@@ -62,6 +62,10 @@ var _plants_in := 0.0
 var _pickups: Array = []          # bananas on the ground: [node, shots, seconds left]
 var _terrain: Node
 
+var porter=preload("res://scripts/town/porter.gd").new()
+var floor_art=preload("res://scripts/town/packing_floor.gd").new()
+var traffic=preload("res://scripts/town/freight_scene.gd").new()
+
 func setup(the_main: Node) -> void:
 	main = the_main
 	town.revive_bananas = 5          # a knocked-out worker needs 5 bananas from you to come round
@@ -82,6 +86,16 @@ func setup(the_main: Node) -> void:
 	raid.setup(self, main.director)
 	main.build_grid.shelter_changed.connect(nav.rescan)
 	_build_dock()
+	add_child(traffic)
+	traffic.setup(self)
+	var port=preload("res://scripts/town/port_activity.gd").new()
+	add_child(port)
+	port.setup(self)
+	add_child(floor_art)
+	floor_art.setup(self)
+
+	add_child(porter)
+	porter.setup(self)
 	for stage in 4:
 		var parts := Art.plant_parts(stage)
 		var top := 0.0
@@ -91,7 +105,15 @@ func setup(the_main: Node) -> void:
 		_heights.append(top)
 		_plant_sets.append(_batch(parts, town.plots.size(), 140.0))
 	_mound_set = _batch(Art.mound_parts(), town.plots.size(), 60.0)
-	_crate_set = _batch(Art.crate_parts(), 80, 110.0)
+	# Imported cases span 1.11 m. Fit the 70 cm slots used by hands,
+	# the cart and the packing racks. The fallback mesh is already sized.
+	var cases:=Art.crate_parts()
+	if cases:
+		var width:float=(cases[0][1]*cases[0][0].get_aabb()).size.x
+		if width>1.:
+			for part in cases:
+				part[1]=part[1].scaled(Vector3(.7/width,.74,.63))
+	_crate_set = _batch(cases, 80, 110.0)
 	_build_cart()
 	for p in town.people:
 		var v := Villager.new()
@@ -124,17 +146,20 @@ func sync() -> void:
 	_cart_s = -1.0
 	for id in bodies:
 		var v: Node3D = bodies[id]
-		v.visible = int(v.person.arrives) <= town.day and not v.person.has("away")
-		v.collision_layer = 2 if v.visible else 0
-		if not v.visible:
-			v.remove_from_group("humans")
-		elif v.person.bonked <= 0.0 and not v.is_in_group("humans"):
-			v.add_to_group("humans")
+		sync_presence(v)
 		if v.is_inside_tree():
 			v._place(true)
 	_move_cart(0.0)
 	_draw_crates()
 	_moor()
+
+func sync_presence(v):
+	v.visible = int(v.person.arrives) <= town.day and not v.person.has("away") and not town.Freight.assigned(town,v.person)
+	v.collision_layer = 2 if v.visible else 0
+	if not v.visible:
+		v.remove_from_group("humans")
+	elif v.person.bonked <= 0.0 and not v.is_in_group("humans"):
+		v.add_to_group("humans")
 
 func _on_ground(local: Vector2) -> Vector3:
 	var at := VL.at(local)
@@ -180,13 +205,13 @@ func _physics_process(dt: float) -> void:
 	town.civic.awake += passed
 	town.tick(dt, passed)
 	town.minute = clock.minute
+	_harbor_motion()
 	player.burdened = carried > 0
 	_move_cart(dt)
 	if _waited > 0.0 and cart_node.global_position.distance_to(player.global_position) > 5.5:
 		_waited = 0.0
 	if _waited >= 100.0:
 		_cart_body.collision_layer = 0   # brushing past, not shoving
-	_draw_crates()
 	_plants_in -= dt
 	if _plants_dirty or _plants_in <= 0.0:
 		_draw_plants()
@@ -287,14 +312,43 @@ func _stack(base: Transform3D, i: int, across: int, deep: int) -> Transform3D:
 	var k := i % (across * deep)
 	return base * Transform3D(Basis(Vector3.UP, 0.05 * sin(i * 7.3)), Vector3((k % across - (across - 1) * 0.5) * 0.74, layer * 0.42, (k / across - (deep - 1) * 0.5) * 0.52))
 
+var _stickers:Array[Label3D]=[]
+
+func _packing_label(index:int,c:Dictionary,pose:Transform3D) -> void:
+	if index>=_stickers.size():
+		var tag:=Label3D.new()
+		tag.font_size=32
+		tag.pixel_size=.0019
+		tag.outline_size=7
+		tag.modulate=Color("ffe08b")
+		tag.visibility_range_end=8.
+		tag.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+		add_child(tag)
+		_stickers.append(tag)
+	var label:=_stickers[index]
+	var fruit:String=c.get("strain","")
+	label.text="D%d • %s"%[1+floori(float(c.get("packed",c.born))/1440.),fruit if fruit!="" else "Gros Michel"]
+	label.global_position=pose.origin+Vector3.UP*.43
+	label.show()
+
+func _process(_dt:float) -> void:
+	# Sample the workers' finished hand poses once, after every physics step.
+	if live and is_instance_valid(player) and not _crate_set.is_empty():
+		_draw_crates()
+
 func _draw_crates() -> void:
 	var spots: Array = []
-	var store := Transform3D(Basis(), _store_at())
+	var stored := []
+	# The clerk carries a previously credited crate. Leave the receiving
+	# shelf open until the instant he releases it, even at full capacity.
+	var receiving:int=floor_art.bays.size()+9 if porter.visible and porter.parcel and porter.parcel.visible else -1
 	var bed := (cart_node.global_transform if cart_node else Transform3D.IDENTITY) * Transform3D(Basis(Vector3.UP, PI * 0.5), cart_bed)
 	var pile := Transform3D(Basis(Vector3.UP, PI * 0.5), _shipped_at())
 	var n := {"store": 0, "cart": 0, "sold": 0}
 	var held := {}
+	var tags:=0
 	for c in town.crates:
+		var before:=spots.size()
 		match String(c.at):
 			"loose":
 				if not c.has("y") or c.get("y_at") != c.pos:
@@ -303,7 +357,12 @@ func _draw_crates() -> void:
 					c["y_at"] = c.pos
 				spots.append(Transform3D(Basis(Vector3.UP, float(c.id)), Vector3(VL.at(c.pos).x, c.y, VL.at(c.pos).z)))
 			"store":
-				if n.store<12: spots.append(_stack(store, n.store, 3, 2))
+				if n.store<floor_art.bays.size()+24 and n.store!=receiving:
+					var pose=floor_art.stow(n.store)
+					stored.append(pose)
+					if player and player.global_position.distance_squared_to(pose.origin)<64. and tags<6:
+						_packing_label(tags,c,pose)
+						tags+=1
 				n.store += 1
 			"cart":
 				spots.append(_stack(bed, n.cart, 3, 2))
@@ -318,7 +377,7 @@ func _draw_crates() -> void:
 				var i: int = held.get(c.by, 0)
 				held[c.by] = i + 1
 				if bodies.has(c.by):
-					spots.append(bodies[c.by].carry_spot(i))
+					if i<2: spots.append(bodies[c.by].carry_spot(i))
 				elif int(c.id) == carried:
 					spots.append(_in_front_of_player())
 			"soldier":
@@ -328,10 +387,15 @@ func _draw_crates() -> void:
 					held[who] = i + 1
 					var b := Basis(Vector3.UP, who.visual.rotation.y + PI)
 					spots.append(Transform3D(b, who.global_position + b * Vector3(0, 1.0 + 0.42 * i, 0.5)))
-			"sold", "ship":  # the pier stack waiting for tonight's sailing, then today's galley crates
-				if (c.at == "ship" or int(c.day) == town.day) and n.sold < 30:
+			"sold":  # The export crane handles staged ship cargo.
+				if int(c.day) == town.day and n.sold < 30:
 					spots.append(_stack(pile, n.sold, 3, 2))
 					n.sold += 1
+		if spots.size()>before and before<80 and player and player.global_position.distance_squared_to(spots[-1].origin)<64.:
+			_packing_label(tags,c,spots[-1])
+			tags+=1
+	for i in range(tags,_stickers.size()): _stickers[i].hide()
+	spots.append_array(stored)
 	_fill(_crate_set, spots)
 
 func _store_at() -> Vector3:
@@ -480,34 +544,70 @@ func _build_dock() -> void:
 	else:
 		ship = get_tree().get_first_node_in_group("steamship")
 
-const ANCHORAGE := [Vector2(-10,15),Vector2(18,21),Vector2(-15,32),Vector2(14,39),Vector2(-9,51)]
+const Ships=preload("res://scripts/world/industrial_ships.gd")
+const ANCHORAGE := [Vector2(-13,13),Vector2(16,26),Vector2(-13,39),Vector2(16,52),Vector2(-13,65)]
 var _fleet: Array = []
 var _hulls: Dictionary = {}
 var _moored: Array = []
+
 func _moor() -> void:
 	if not is_instance_valid(ship) or not ship is MeshInstance3D: return
-	var kinds=town.trade.fleet()
-	if kinds==_moored: return
+	var kinds:Array=town.trade.fleet()
+	if kinds==_moored:
+		_harbor_motion()
+		return
 	_moored=kinds.duplicate()
-	while _fleet.size()>kinds.size()-1: _fleet.pop_back().queue_free()
+	while not _fleet.is_empty() and _fleet.size()>kinds.size()-1: _fleet.pop_back().queue_free()
 	for i in kinds.size():
-		var kind=kinds[i]
+		var kind:String=kinds[i]
 		if not _hulls.has(kind):
 			_hulls[kind]=preload("res://scripts/world/village.gd").mesh_of("boat_"+kind)
-		if i==0:
-			ship.mesh=_hulls[kind]
-			var shape=ship.get_node_or_null("Solid/CollisionShape3D")
-			if shape: shape.shape.size=Vector3(5.4,2.6,20.) if kind=="coaster" else Vector3(4.9,2.6,17.)
-			continue
 		if _fleet.size()<i:
-			var other=MeshInstance3D.new()
+			var other:=MeshInstance3D.new()
 			add_child(other)
-			other.global_transform=ship.global_transform
-			var offset=ANCHORAGE[i-1]
-			other.global_position+=Vector3(offset.x,0,offset.y)
-			other.rotate_y(.07 if i%2 else -.09)
+			other.global_basis=ship.global_basis
 			_fleet.append(other)
-		_fleet[i-1].mesh=_hulls[kind]
+		var hull:MeshInstance3D=ship if i==0 else _fleet[i-1]
+		hull.mesh=_hulls[kind]
+		hull.set_meta("class",kind)
+		var body:=hull.get_node_or_null("Solid") as StaticBody3D
+		if not body:
+			body=StaticBody3D.new()
+			body.name="Solid"
+			body.collision_mask=0
+			hull.add_child(body)
+		var collider:CollisionShape3D
+		if body.get_child_count()>0: collider=body.get_child(0)
+		else:
+			collider=CollisionShape3D.new()
+			collider.shape=BoxShape3D.new()
+			body.add_child(collider)
+		collider.name="CollisionShape3D"
+		var size:Vector3=Ships.DIMENSIONS[kind]
+		collider.shape.size=size
+		collider.position.y=size.y*.5-(.95 if kind in ["freighter","liner"] else .75)
+		body.set_meta("impact_surface","wood" if kind=="schooner" else "metal")
+	_harbor_motion()
+
+# All hulls leave east along separate parallel channels. Vessel position
+# derives from absolute sailing times, including after loading a save.
+func _harbor_motion() -> void:
+	if _moored.is_empty() or not is_instance_valid(ship): return
+	var stamp:float=town.trade.now()
+	var home:=VL.at(VL.SHIP)
+	home.y=RL.SEA
+	for i in _moored.size():
+		var hull:MeshInstance3D=ship if i==0 else _fleet[i-1]
+		var offset:Vector2=Vector2.ZERO if i==0 else ANCHORAGE[i-1]
+		var berth:=home+Vector3(offset.x,0,offset.y)
+		var away:=0.
+		for v in town.trade.voyages:
+			if int(v.get("hull",-1))!=i or stamp<float(v.sail) or stamp>float(v.arrive): continue
+			away=clampf(minf(stamp-v.sail,v.arrive-stamp)/30.,0.,1.)
+			break
+		hull.visible=away<1.
+		hull.get_node("Solid").collision_layer=1 if hull.visible else 0
+		hull.global_position=berth+Vector3.RIGHT*away*180.
 
 ## Where you step off (world).
 func pier_end() -> Vector3:

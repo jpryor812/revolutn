@@ -28,7 +28,7 @@ var panel = preload("res://scripts/overhead/business_panel.gd").new()
 
 func toggle_panel():
 	if panel.visible: panel.hide()
-	else: panel.open(main.campaign.section if main.campaign.section in panel.TABS else "Production")
+	else: panel.open(main.campaign.section if main.campaign.section in panel.TABS else "Ledger")
 
 var building := false
 var note := ""
@@ -74,6 +74,9 @@ func alert(text: String) -> void:
 		message(text)
 
 func enter() -> void:
+	if main.company.competition.mine.inside:
+		main.hud.toast("Backspace • Return to daylight to manage the settlement")
+		return
 	if active or not main.exploring or player.dead or get_tree().paused:
 		return
 	main.day.stop_waiting()
@@ -155,7 +158,7 @@ func view() -> Transform3D:
 
 func _process(delta: float) -> void:
 	if not active and not returning:
-		if main.exploring and player.active and not player.dead:
+		if main.exploring and player.active and not player.dead and not main.company.competition.mine.inside:
 			chart.visit(player.global_position)
 		return
 	var dt := minf(.06,delta / maxf(.01,Engine.time_scale))
@@ -257,7 +260,7 @@ func select_at(at: Vector2) -> void:
 		if not build.target.is_empty() and build.target.reason == "":
 			var fixing: bool = build.target.slot == "repair"
 			build.place()
-			message("Turret repaired" if fixing else "Built " + build.current_def().name)
+			message("Structure repaired" if fixing else "Built " + build.current_def().name)
 		return
 	for pin in desk.pins:
 		if pin.rect.has_point(at):
@@ -347,6 +350,7 @@ func set_build(on: bool, keep_panel := false) -> void:
 	if on and not town.plot_owned:
 		message("Buy the field before building")
 		return
+	if not on: build.reset_edit()
 	building = on
 	build.ghost.hide()
 	build.target = {}
@@ -364,6 +368,7 @@ func preview(at: Vector2, clicked := false) -> void:
 	var hit := ray(at)
 	if hit.is_empty() or not chart.known(hit.position):
 		return
+	build._set_hover(build.buildable_from(hit.collider))
 	build._compute_target(hit,build.buildable_from(hit.collider),camera.project_ray_normal(at))
 	var target: Dictionary = build.target
 	var pos: Vector3 = target.transform.origin

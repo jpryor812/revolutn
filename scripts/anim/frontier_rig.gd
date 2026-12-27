@@ -526,6 +526,8 @@ func update(st: Dictionary, dt: float) -> void:
 	if _knock: _knock.blend(dt)
 	else:
 		_act(dt,speed,low)
+		# Contact with props is solved after locomotion, before clothes and attachments.
+		if st.has("work_pose"): st.work_pose.apply(self,dt)
 		var eyes := aim
 		if _look_for>0. and reach<.4: eyes = (sk.to_local(_look_point)-pose[2]*Vector3(0.,.14,.05)).normalized()
 		_dress(dt,eyes)
@@ -535,7 +537,8 @@ func update(st: Dictionary, dt: float) -> void:
 func _act(dt: float, speed: float, low: float) -> void:
 	var busy := reach>.15 or lift>.3 or slip>.1 or scramble>.2 or low>.3 or _reload_phase>.01 or _draw>.1 or _flinch_now>.1
 	if acting:
-		if busy or (speed>2.6 and not acting.hold): acting.stop()
+		# Only dismount releases the saddle pose, including over uneven ground.
+		if gesture!="ride" and (busy or (speed>2.6 and not acting.hold)): acting.stop()
 		if not acting.apply(self,dt): _end_gesture()
 	elif idles and not person.is_empty() and dt>0. and not busy and speed<.15 and _guard<.3 and _tuck<.1:
 		_idle_for += dt

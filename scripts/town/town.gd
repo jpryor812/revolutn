@@ -13,7 +13,9 @@ const Shops=preload("res://scripts/town/shops.gd")
 const JOBS := ["stand","rum","canoe","arms","bakery","chips","idle", "farmer", "shipper", "guard", "logger", "miner", "recruiter", "botanist"]
 const JOB_NAMES := {"bakery":"Baker","chips":"Fryer","stand":"Vendor","rum":"Bartender","canoe":"Boatwright","arms":"Dealer","idle": "Free", "farmer": "Farmer", "shipper": "Salesperson", "guard": "Guard", "logger":"Lumberjack","miner":"Miner","recruiter":"Recruiter","botanist":"Botanist"}
 const STAGE_NAMES := ["sucker", "growing", "flowering", "ripe"]
-const SAVE_VERSION := 3
+const SAVE_VERSION := 4
+const Freight = preload("res://scripts/town/freight.gd")
+const Industrial = preload("res://scripts/town/industrial.gd")
 const Trade = preload("res://scripts/town/trade.gd")
 
 signal money_changed(money: int, change: int, reason: String)
@@ -78,9 +80,10 @@ func _init() -> void:
 	new_game()
 
 func new_game() -> void:
+	research_spots.clear()
 	storage_sites.clear()
 	var d := data()
-	civic = {"tracking_start":360.,"fleet":["schooner"],"free_starter":true,"slots":8,"expanded":false,"timber":{}, "awake":0.0, "seed_reserve":true, "name":"J. Peel", "company":"Banana Company", "xp":{}, "seed":[], "daily":false, "bonus_until":0,
+	civic = {"crate_opening":0,"tracking_start":360.,"fleet":["schooner"],"free_starter":true,"slots":4,"expanded":false,"timber":{}, "awake":0.0, "seed_reserve":true, "name":"J. Peel", "company":"Banana Company", "xp":{}, "seed":[], "daily":false, "bonus_until":0,
 		"projects":{}, "fruit":{}, "drops":[], "hat":false, "suit":false, "gear":0, "wire":0, "watch":0, "radio":0,
 		"caps":0, "pants":0, "blasters":0, "seal":false, "accepted":false}
 	day = 1
@@ -119,9 +122,10 @@ func new_game() -> void:
 		var p: Dictionary = plots[int(i)]
 		p.planted = true
 		p.old = true
-		p.growth = 1.0 - float(d.growth.old_minutes_left) / float(d.growth.new_minutes)
+		p.growth = 1.0
 		p.stage = _stage_of(p)
 	_assign_dirty = true
+	Industrial.migrate(self,SAVE_VERSION)
 	trade.reset()
 	trade.first_offers()
 
@@ -129,11 +133,15 @@ func new_game() -> void:
 
 ## Adds (or with a minus, takes) money and writes a line in the books. `kind` is one of
 ## "plot", "suckers", "horse", "materials", "sales", "wages", "mishap", "plan".
-func book(amount: int, kind: String, label: String) -> void:
+func book(amount: int, kind: String, label: String, tx_id:="") -> bool:
+	if tx_id!="" and civic.transactions.has(tx_id): return false
+	if tx_id!="": civic.transactions[tx_id]=true
+	var uid:="event:"+tx_id if tx_id!="" else "line:%d"%ledger.size()
 	money += amount
-	ledger.append({"day": day, "minute": int(minute), "kind": kind, "label": label, "amount": amount})
+	ledger.append({"id":uid,"day": day, "minute": int(minute), "kind": kind, "label": label, "amount": amount})
 	money_changed.emit(money, amount, label)
 	ledger_changed.emit()
+	return true
 
 func can_pay(amount: int) -> bool:
 	return money >= amount
@@ -194,7 +202,8 @@ func earmark(hybrid := false) -> bool:
 		return false
 	if hybrid and not expert("farmer"):
 		return false
-	var selected := crates_at("store").slice(0,n)
+	var selected := crates_at("store").filter(func(x): return seed_room(x.get("strain",""))).slice(0,n)
+	if selected.size()<n: return false
 	civic.seed.append({"gold":hybrid or bool(selected[0].get("gold",false)),"strain":selected[0].get("strain","")})
 	for c in selected:
 		_move(c, "seed")
@@ -228,7 +237,7 @@ func level(p: Dictionary, job: String) -> int:
 ## The level they're paid for.
 func own_level(p: Dictionary, job: String) -> int:
 	job = craft_of(job)
-	var base := 2 if p.talent == job or (job=="recruiter" and p.id in ["nena","beto"]) else 1
+	var base := 2 if p.talent == job or (job=="recruiter" and (p.id=="beto" or (p.id=="nena" and not civic.has("crew")))) else 1
 	return maxi(1,clampi(base + int(float(civic.xp.get(p.id + job, 0)) / 16.0), 1, MAX_LEVEL)-ceili(float(civic.get("recovery",{}).get(p.id,0))/5.))   # 16 to a level
 
 ## Someone new, at this level in their best job and level 1 in the rest.
@@ -243,8 +252,12 @@ func lead() -> int:
 func expert(job: String) -> bool:
 	return with_job(job).any(func(p): return level(p,job) >= 3)
 
+func learned(i:int)->bool:
+	return civic.get("founder",{}).has(str(i))
+
 func happiness() -> int:
-	var score := 35 + (5 if civic.projects.has("church") else 0) + int(civic.get("amenities",0)) + (12 if int(civic.bonus_until) >= day else 0) - (20 if owed > 0 else 0)
+	var score := 35 + (5 if civic.projects.has("church") else 0) + int(civic.get("amenities",0)) + (12 if int(civic.bonus_until) >= day else 0) - (20 if owed > 0 and civic.get("grace_day",-1)!=day else 0)
+	if learned(22):score+=2*int(civic.get("civic_parks",0))
 	for value in civic.projects.values():
 		score += int(value)
 	return clampi(score,0,100)
@@ -263,14 +276,14 @@ func dividend() -> bool:
 # Whole dollars only. Bank tenths so small orders earn the same discount.
 func material_bill(id:String,n:int) -> int:
 	var full=n*price(id)
-	return full-((full+int(civic.get("material_credit",0)))/10 if perk("engineer") else 0)
+	return full-(roundi(full*.15) if learned(1) else 0)-((full*perk("engineer")+int(civic.get("material_credit",0)))/10 if perk("engineer") else 0)
 
 func buy_material(id: String, n: int) -> bool:
 	if id not in ["wood","cloth","scrap_metal","stone"] or n <= 0 or stock == null or not can_pay(material_bill(id,n) + (0 if plot_owned else price("plot"))):
 		return false
 	var cost=material_bill(id,n)
 	if not wage_ok(cost, "buy "+id): return false
-	if perk("engineer"): civic.material_credit=(int(civic.get("material_credit",0))+n*price(id))%10
+	if perk("engineer"): civic.material_credit=(int(civic.get("material_credit",0))+n*price(id)*perk("engineer"))%10
 	stock.add(id, n)
 	book(-cost, "materials", "%d %s" % [n, "metal" if id == "scrap_metal" else id])
 	return true
@@ -307,12 +320,13 @@ static func int_cost(cost: Dictionary) -> Dictionary:
 	return out
 
 func can_craft(id: String) -> bool:
+	if id=="hunting_rifle" and learned(6):return not crafted.has(id) and stock!=null and stock.can_afford(int_cost(recipe(id).cost))
 	return id == "38_revolver" and civic.accepted and not crafted.has(id) and (civic.has("bundle") or (stock != null and stock.can_afford(int_cost(recipe(id).cost))))
 
 ## The first Banana Repeater comes from Captain Hale at the dock. Once you own one, the bench copies it.
 const REPEATER_PRICE := 20
 func craft_problem(id: String) -> String:
-	if crafted.has(id):
+	if crafted.has(id) or (id=="hunting_rifle" and learned(6)):
 		var short: Dictionary = stock.missing(int_cost(recipe(id).cost)) if stock else {}
 		return "" if short.is_empty() else "You still need %s" % stock.format_cost(short)
 	if id == "38_revolver": return "" if can_craft(id) else "Accept the matriarch’s request first"
@@ -337,7 +351,7 @@ func salvage(what: String) -> bool:
 func craft(id: String) -> bool:
 	if not can_craft(id):
 		return false
-	if not civic.erase("bundle"):
+	if id!="38_revolver" or not civic.erase("bundle"):
 		stock.spend(int_cost(recipe(id).cost))
 	crafted[id] = true
 	happened.emit("crafted", {"id": id})
@@ -510,6 +524,9 @@ func assign(id: String, job: String, post := -1, forced:=false) -> bool:
 	if p.state == "driving" and job != "shipper" and not forced:
 		return false  # not in the middle of the road
 	if kept_to(p) not in ["", craft_of(job)] and job != "idle": return false  # you promised
+	if Freight.assigned(self,p):
+		if job=="farmer": return true
+		if not Freight.assign(self,civic.drivers[id],"") and not forced: return false
 	_drop_all(p)
 	p.task = {}
 	p.path = PackedVector2Array()
@@ -588,15 +605,15 @@ func post_at(p: Dictionary) -> Vector2:
 
 ## The plants this person looks after. There's no limit: the farmers share the whole field evenly.
 func minds(p: Dictionary) -> int:
-	if not p.hired or p.job != "farmer":
+	if not p.hired or p.job != "farmer" or Freight.assigned(self,p) or p.state=="bonked" or p.has("away"):
 		return 0
-	var crew := with_job("farmer")
+	var crew := field_farmers()
 	return ceili(plants().size() / float(maxi(1, crew.size())))
 
 ## Crates anyone carries in one trip from the trees to the storehouse or the dock.
 const ARMFUL := 6
 func haul_capacity(_p:Dictionary) -> int:
-	return ARMFUL
+	return maxi(ARMFUL,yield_size())
 
 ## Salespeople (job id "shipper", from when they ran the ships) talk buyers up: 2% a level on every new
 ## contract, all of them added together. The best one's level also opens bigger ports, and from
@@ -605,36 +622,38 @@ func sales_cut(p:Dictionary) -> int:
 	return 2*level(p,"shipper")
 
 func sales_active(p:Dictionary) -> bool:
-	return day*1440+minute-float(p.get("shift",-2000))>=15
+	return p.job=="shipper" and p.state not in ["bonked","driving"] and day*1440+minute-float(p.get("shift",-2000))>=15
 
 func sales_bonus() -> int:
 	var n:=0
 	for p in with_job("shipper"):
 		if p.state!="bonked" and sales_active(p): n+=sales_cut(p)
-	return n+10*specialist("Negotiator")+3*perk("trade")
+	return n+(5 if learned(0) else 0)+10*specialist("Negotiator")+3*perk("trade")
 
-## Minutes for a mature tree to grow its next bunch: six hours, ten minutes sooner for every level
-## of every farmer, never under two hours.
-const FASTEST_TREE := 120.0
+func field_farmers() -> Array:
+	return with_job("farmer").filter(func(p): return p.state!="bonked" and not Freight.assigned(self,p))
+
+const FASTEST_TREE := Industrial.MIN_CYCLE
 func farmer_levels() -> int:
 	var n:=0
-	for p in with_job("farmer"): n+=level(p,"farmer")
+	for p in field_farmers(): n+=level(p,"farmer")
 	return n
 
 static func span(minutes:float) -> String:
 	return "%d h %02d min"%[int(minutes)/60,int(minutes)%60] if int(minutes)%60 else "%d hours"%(int(minutes)/60)
 
 func perk(id:String) -> int:
-	return int(id in civic.get("benefits",[]))
+	return civic.get("benefits",[]).count(id)
 
 static func productivity_for(surplus:int) -> int:
 	return clampi(surplus/10,0,4)*5
 
 func productivity() -> int:
-	return int(civic.get("productivity",0))
+	return int(civic.get("productivity",0))+(10 if trade.now()<float(civic.get("champion_until",0)) else 0)
 
 func grow_minutes() -> float:
-	return maxf(FASTEST_TREE,float(data().growth.new_minutes)-10.*(farmer_levels()+2*specialist("Agronomist")))/(1.+.01*productivity()+.05*perk("grow"))
+	var scale:=1.-minf(.2,.02*floori(plants().size()/4.)) if learned(13) else 1.
+	return scale*maxf(FASTEST_TREE,Industrial.CYCLE-5.*(field_farmers().size()+farmer_levels()+4*specialist("Agronomist")))/(1.+.01*productivity()+.05*perk("grow"))
 
 ## Lumberjacks and miners send a load every 48 hours, four hours sooner for each level.
 func load_minutes(p:Dictionary,job:="") -> float:
@@ -646,7 +665,8 @@ func export_stock() -> Array:
 	var stock=crates_at("store")
 	var extra=maxi(0,stock.size()-store_target())
 	if extra==0: return []
-	return stock.filter(func(x):return trade.stage(x)<2).slice(0,extra)
+	stock.sort_custom(func(a,b):return trade.expiry(a)<trade.expiry(b))
+	return stock.filter(func(x):return trade.exportable(x,trade.now())).slice(0,extra)
 
 func store_target() -> int:
 	var need:=reserve+int(civic.get("peelers",0))
@@ -684,7 +704,7 @@ func job_output(p:Dictionary,job:String,lv:=0) -> String:
 	if job=="stand": return "%d–%d customers"%[10+5*(lv-1),10+5*(lv-1)+Shops.SPREAD]
 	if job in Shops.LIST: return "%d visits"%Shops.visitors(self,job,lv)
 	match job:
-		"farmer": return "−%d min"%(10*lv)
+		"farmer": return "−%d min"%(5*(lv+1))
 		"shipper": return "+%d%% pay"%(2*lv)
 		"guard": return "%d%% aim  •  +%d"%[roundi(100.*minf(1.,.2+.05*(lv+specialist("Mercenary")-1))),1+(lv-1)/2]
 		"logger","miner": return "Every "+span((float(data().work.lumber_minutes)-float(data().work.lumber_faster)*(lv-1))/(1.+.01*productivity()))
@@ -742,6 +762,7 @@ func bonk(id: String, seconds := 0.0) -> void:
 	p.task = {}
 	p.path = PackedVector2Array()
 	p.moving = false
+	_assign_dirty=true
 	p.state = "bonked"
 	p.bonked = seconds if seconds > 0.0 else float(data().bonk_seconds)
 	person_changed.emit(id)
@@ -765,9 +786,9 @@ func set_alarm(on: bool) -> void:
 # ---------------------------------------------------------------- crates
 
 func crate(id: int) -> Dictionary:
-	for c in crates:
-		if int(c.id) == id:
-			return c
+	# Allocation order is monotonic, even when archived units leave gaps.
+	var index:=crates.bsearch_custom(id,func(c,key):return int(c.id)<key)
+	if index<crates.size() and int(crates[index].id)==id: return crates[index]
 	return {}
 
 ## at: "loose" (on the ground), "hands", "store", "cart", "soldier"; gone for good: "sold",
@@ -776,22 +797,21 @@ func facility(id:String) -> bool:
 	return civic.get("facilities",{}).has(id)
 
 func storage_limit() -> int:
-	if not facility("warehouse"): return 16
-	if not facility("extension"): return 40
-	return 120 if facility("depot") else 80
+	if not facility("warehouse"): return Industrial.SHED
+	var base:=40 if not facility("extension") else (120 if facility("depot") else 80)
+	return base+250*int(civic.facilities.get("rack",0))
 
 func storage_rate() -> float:
-	if not facility("warehouse"): return 1.
-	return .5 if facility("icehouse") else .75 if facility("vents") else 1.
+	if not facility("warehouse") or not civic.facilities.get("powered",true): return 1.
+	return (1./3 if learned(11) or facility("industrial") else .5) if facility("icehouse") else .75 if facility("vents") else 1.
 
 func set_facilities(next:Dictionary) -> void:
-	if civic.get("facilities",{})==next and count("store")<=storage_limit(): return
+	if civic.get("facilities",{})==next: return
 	for x in crates_at("store"): settle_age(x)
-	civic.facilities=next
+	civic.facilities=next.duplicate(true)
 	reserve=mini(reserve,storage_limit())
-	var stored:=crates_at("store")
-	for j in range(storage_limit(),stored.size()):
-		_move(stored[j],"loose",VL.STOREHOUSE+Vector2(1.2+j%4*.7,j/4*.45))
+	# Damaged racks block intake. Existing stock remains available to move
+	# or sell, while power loss immediately changes its ageing rate.
 	trade.changed.emit()
 
 func settle_age(x:Dictionary) -> void:
@@ -817,8 +837,16 @@ func crates_at(at: String) -> Array:
 func count(at: String) -> int:
 	return crates_at(at).size()
 
+const HOME_STOCK = ["store","ship","hands","loose","cart"]
+
 func _move(c: Dictionary, at: String, pos := Vector2.INF, by := "") -> void:
+	# Moving from storage to a worker, cart or pier isn't a second harvest.
+	# The midnight sailing is already deducted from the previous day's balance.
+	if c.at in HOME_STOCK and at not in HOME_STOCK and at!="sea":
+		var key="crate_waste" if at=="spoiled" else "crate_used"
+		civic[key]=int(civic.get(key,0))+1
 	settle_age(c)
+	if at!="hands": c.erase("reserved")
 	if at=="store":
 		if c.at!="store" and count("store")>=storage_limit():
 			at="loose"
@@ -833,7 +861,11 @@ func _move(c: Dictionary, at: String, pos := Vector2.INF, by := "") -> void:
 
 func _new_crate(at: String, pos: Vector2, by := "") -> Dictionary:
 	if at=="store" and count("store")>=storage_limit(): at="loose"
-	var c := {"cooled_at":trade.now(),"id": _next_crate, "at": at, "pos": pos, "by": by, "day": day, "born": trade.now()}
+	return _append_crate(at,pos,by)
+
+## Storage capacity must already be checked. Freight reserves a whole load at once.
+func _append_crate(at: String, pos: Vector2, by := "") -> Dictionary:
+	var c := {"packed":trade.now(),"origin":"home","batch":"home:%d"%_next_crate,"route":"","cooled_at":trade.now(),"id": _next_crate, "at": at, "pos": pos, "by": by, "day": day, "born": trade.now()}
 	_next_crate += 1
 	crates.append(c)
 	crate_changed.emit(int(c.id))
@@ -878,6 +910,7 @@ func take_crate(id: int, who := "you") -> bool:
 
 ## Puts a carried crate down: into the cart or storehouse if it's close, else on the ground.
 ## Returns where it went ("cart", "store", "loose"), or "dock" if it was sold off the pier.
+var research_spots:Array=[]
 var storage_sites:Array=[]
 
 func near_store(pos:Vector2) -> bool:
@@ -891,7 +924,7 @@ func put_crate(id: int, pos: Vector2) -> String:
 		_move(c, "cart", pos)
 		happened.emit("loaded", {"count": count("cart")})
 		return "cart"
-	if near_store(pos) and count("store")<storage_limit():
+	if near_store(pos) and (storage_free()>0 or (c.get("reserved","")=="store" and count("store")<storage_limit())):
 		_move(c, "store", VL.STOREHOUSE)
 		happened.emit("stored", {})
 		return "store"
@@ -917,7 +950,7 @@ func _sell(c: Dictionary) -> void:
 	c.pos = VL.DOCK
 	var bonus := 0 if c.get("premium_paid",false) else premium(c)
 	var went: String = trade.receive(c)
-	if went=="stored": return
+	if went in ["stored","blocked"]: return
 	sold_today += 1
 	if went != "spoiled" and bonus > 0:
 		c.premium_paid=true
@@ -991,14 +1024,14 @@ func _restage(q: Dictionary) -> void:
 func plant_carried(i: int,id: int) -> bool:
 	var c := crate(id)
 	if c.get("at","") != "hands" or c.by != "you" or not plot_owned: return false
-	if not available(i) or plants().size()+suckers >= capacity(): return false
+	if not available(i,c.get("strain","")) or not seed_room(c.get("strain","")): return false
 	_move(c,"seed")
 	civic.seed.push_front({"gold":c.get("gold",false),"strain":c.get("strain","")})
 	suckers += 1
 	return plant_at(i)
 
 func plant_at(i: int) -> bool:
-	if not available(i) or suckers <= 0 or not plot_owned:
+	if not available(i,queued_strain()) or suckers <= 0 or not plot_owned:
 		return false
 	suckers -= 1
 	var q: Dictionary = plots[i]
@@ -1007,7 +1040,7 @@ func plant_at(i: int) -> bool:
 	var seed=civic.seed.pop_front() if not civic.seed.is_empty() else false
 	q["gold"]=seed.gold if seed is Dictionary else seed
 	q["strain"]=seed.strain if seed is Dictionary else ""
-	q["due"] = day * 1440.0 + minute + 1440.0
+	q["due"] = day * 1440.0 + minute + (1080. if learned(25) else 1440.)
 	q.growth = 0.0
 	q.care = float(data().growth.care_minutes)
 	q.stage = 0
@@ -1035,50 +1068,134 @@ func tend(i: int) -> bool:
 	happened.emit("tended", {"plot": i})
 	return true
 
-## Cuts a ripe bunch: a crate beside the plant. Returns the crate's id (0 if not ripe).
-func harvest(i: int, pos := Vector2.INF) -> int:
+func storage_free() -> int:
+	var free:=storage_limit()
+	for x in crates:
+		if x.at=="store" or x.get("reserved","")=="store": free-=1
+	return maxi(0,free)
+
+# Decide the entire bunch atomically. Riders already walking to the dock
+# count against both hold and order capacity. Reserving never creates fruit.
+func harvest_plan(q:Dictionary,n:int) -> Array:
+	var plan:=[]
+	if delivering() and not trade.galley_open() and not replanting() and grove_short()<=0:
+		var pending:=crates.filter(func(x):return x.get("reserved","")=="ship")
+		var proposed:=[]
+		for i in n: proposed.append({"id":-1-i,"born":trade.now(),"strain":q.get("strain","")})
+		var slots:=maxi(0,trade.loadable(pending+proposed).size()-pending.size())
+		for i in mini(slots,n): plan.append("ship")
+	if storage_free()<n-plan.size(): return []
+	while plan.size()<n: plan.append("store")
+	return plan
+
+func harvest(i: int, pos := Vector2.INF,worker:Dictionary={}) -> int:
 	if i < 0 or i >= plots.size() or int(plots[i].stage) != 3:
 		return 0
 	var q: Dictionary = plots[i]
-	q.growth = 0.0
-	q.bore = day
+	var plan:=harvest_plan(q,yield_size())
+	if plan.is_empty(): return 0
+	if learned(27) and randf()<.15:
+		var bonus:=harvest_plan(q,plan.size()+1)
+		if not bonus.is_empty(): plan=bonus
+	q.growth=0.
+	q.bore=day
 	q.ripe_minutes=0.
 	_restage(q)
-	var c := _new_crate("loose", pos if pos.is_finite() else q.pos + Vector2(0.9, 0.5))
-	c["gold"] = q.get("gold",false)
-	c["strain"]=q.get("strain","")
-	civic.harvest_today=int(civic.get("harvest_today",0))+1
-	var history=civic.get("pick_times",[])
-	history.append(trade.now())
+	var first:=_next_crate
+	var history:Array=civic.get("pick_times",[])
+	civic.grown=crates_grown()+plan.size()
+	civic.harvest_today=int(civic.get("harvest_today",0))+plan.size()
+	for j in plan.size():
+		var c:=_new_crate("loose",pos if pos.is_finite() else q.pos+Vector2(.9,.5))
+		c.gold=q.get("gold",false)
+		c.strain=q.get("strain","")
+		c.batch="home:%d"%first
+		if not worker.is_empty():
+			_move(c,"hands",Vector2.INF,worker.id)
+			worker.carrying.append(c.id)
+			c.reserved=plan[j]
+		elif j==0:
+			c.reserved=plan[j]
+		else:
+			if plan[j]=="ship": trade.receive(c)
+			else: _move(c,"store",VL.STOREHOUSE)
+		history.append(trade.now())
 	while history[0]<=trade.now()-2880.: history.pop_front()
 	civic.pick_times=history
-	civic.grown=int(civic.get("grown",_next_crate-2))+1
-	happened.emit("harvested", {"plot": i, "crate": int(c.id)})
-	return int(c.id)
+	happened.emit("harvested",{"plot":i,"crate":first,"count":plan.size()})
+	return first
 
 ## Every crate you ever cut. Saves from before this was counted go by the crates they've numbered.
 func crates_grown() -> int:
 	return int(civic.get("grown",_next_crate-1))
 
-func capacity() -> int:
-	return plots.size() if civic.get("expanded",false) else int(civic.get("slots",8))
+func general_capacity() -> int:
+	return clampi(int(civic.get("slots",4)),4,Industrial.GENERAL_LIMIT)
 
-func available(i:int) -> bool:
+func dedicated(strain:String) -> int:
+	return Industrial.DEDICATED if strain not in ["","Gros Michel"] and strain in civic.get("varieties",[]) else 0
+
+func capacity() -> int:
+	var total:=general_capacity()
+	var seen:={}
+	for strain in civic.get("varieties",[]):
+		if not seen.has(strain): total+=dedicated(strain)
+		seen[strain]=true
+	return total
+
+func queued_strain() -> String:
+	return civic.seed[0].get("strain","") if not civic.seed.is_empty() and civic.seed[0] is Dictionary else ""
+
+# Dedicated rights follow the variety, so removing a tree never strands a
+# different variety in a reserved physical mound. Count queued seeds too.
+func seed_room(strain:String,include_queue:=true) -> bool:
+	var counts:={}
+	for q in plants():
+		var fruit:String=q.get("strain","")
+		counts[fruit]=int(counts.get(fruit,0))+1
+	if include_queue:
+		for i in suckers:
+			var fruit:String=civic.seed[i].get("strain","") if i<civic.seed.size() and civic.seed[i] is Dictionary else ""
+			counts[fruit]=int(counts.get(fruit,0))+1
+	if counts.get(strain,0)<dedicated(strain): return true
+	var occupied:=0
+	for fruit in counts: occupied+=maxi(0,int(counts[fruit])-dedicated(fruit))
+	return occupied<general_capacity()
+
+func available(i:int,strain:="*") -> bool:
 	if i<0 or i>=plots.size() or plots[i].planted: return false
 	if i/6 < 8-VL.depth(capacity(),i%6): return false
+	if strain!="*" and not seed_room(strain,false): return false
 	for tree in plots:
 		if tree.planted and tree.pos.distance_to(plots[i].pos)<1.524: return false
 	return true
 
 func expansion_price() -> int:
-	return 25*(1+int((capacity()-8)/4))
+	return int(Industrial.EXPANSIONS.get(general_capacity(),0))
 
 func expand() -> void:
-	if not plot_owned or capacity()==plots.size() or money<expansion_price()+wages_due(): return
-	book(-expansion_price(),"plot","Expand banana field")
-	civic.slots=mini(plots.size(),capacity()+4)
+	var cost:=expansion_price()
+	if not plot_owned or cost<=0 or money<cost+wages_due(): return
+	book(-cost,"plot","Expand banana field")
+	civic.slots=general_capacity()+4
 	civic.reinvested=true
 	plot_changed.emit(0)
+
+func yield_size() -> int:
+	return Industrial.YIELDS[int(civic.yield_level)]
+
+func yield_price() -> int:
+	var next:=int(civic.yield_level)+1
+	return Industrial.YIELD_COSTS[next] if next<Industrial.YIELDS.size() else 0
+
+func upgrade_yield() -> bool:
+	var cost:=yield_price()
+	if not plot_owned or cost<=0 or money<cost+wages_due(): return false
+	civic.yield_level+=1
+	civic.reinvested=true
+	book(-cost,"plot","Commercial harvest ×%d"%yield_size())
+	trade.changed.emit()
+	return true
 
 const CRATE_PRICE := 15   # a banana crate from Captain Hale
 
@@ -1100,17 +1217,17 @@ func buy_crate(fruit:="") -> int:
 ## The same from the overhead map, where you've no hands: it's set aside for a mound you clicked.
 func buy_seed() -> void:
 	if not civic.get("shipping",false) or money<CRATE_PRICE or plants().size()+suckers>=capacity(): return
-	if not wage_ok(CRATE_PRICE, "seed"): return
+	if not seed_room("") or not wage_ok(CRATE_PRICE, "seed"): return
 	book(-CRATE_PRICE,"suckers","Planting crate")
 	civic.seed.append(false)
 	suckers+=1
 	update_grove()
 
-func yield_next_day(q:Dictionary) -> int:
+func yield_next_day(q:Dictionary, horizon:=1440.) -> int:
 	var due:=minutes_left(q)
 	var n:=0
-	while due<1440.:
-		n+=1
+	while due<horizon:
+		n+=yield_size()
 		due+=growth_period(q) if trade.now()+due<q.get("fed_until",0) else grow_minutes()
 	return n
 
@@ -1172,11 +1289,12 @@ func minutes_left(q: Dictionary) -> float:
 
 func _grow(minutes: float) -> void:
 	var g: Dictionary = data().growth
+	var base:=grow_minutes()
 	for q in plots:
 		if not q.planted:
 			continue
 		if float(q.get("due",0)) > 0:
-			q.growth = clampf(1.0 - minutes_left(q) / 1440.0, 0, 1)
+			q.growth = clampf(1.0 - minutes_left(q) / (1080. if learned(25) else 1440.), 0, 1)
 			if q.growth >= 1.0:
 				q.due = 0
 			_restage(q)
@@ -1184,16 +1302,8 @@ func _grow(minutes: float) -> void:
 		var cared: float = minf(q.care, minutes)
 		q.care = maxf(q.care - minutes, 0.0)
 		if int(q.stage) == 3:
-			if civic.get("shipping",false):
-				q.ripe_minutes=float(q.get("ripe_minutes",0))+minutes
-				if q.ripe_minutes>=4320.:
-					q.growth=0.
-					q.ripe_minutes=0.
-					_new_crate("spoiled",q.pos)
-					_restage(q)
 			continue
-		q.ripe_minutes=0.
-		var whole:=growth_period(q)
+		var whole:=base/(1.15 if q.get("fed_until",0)>trade.now() else 1.)
 		q.growth = minf(q.growth + (cared + (minutes - cared) * float(g.neglect)) / whole, 1.0)
 		_restage(q)
 
@@ -1339,7 +1449,7 @@ func _replant(p: Dictionary) -> Dictionary:
 	return {"kind":"planting","plot":int(q.i),"to":_beside(p,q.i),"left":float(data().work.plant),"face":q.pos,"seedling":int(p.carrying[0])}
 
 func replanting() -> bool:
-	return civic.get("replant",false) and plants().size()+suckers<capacity() and next_free_plot()>=0
+	return civic.get("replant",false) and plants().size()+suckers<capacity() and next_free_plot()>=0 and (seed_room("") or crates_at("store").any(func(x):return seed_room(x.get("strain",""))))
 
 func route_harvest(plant:bool) -> void:
 	civic.replant=plant
@@ -1374,6 +1484,7 @@ func tick(dt: float, clock_minutes: float) -> void:
 					else: stock.add("wood",int(data().work.lumber_yield))
 					happened.emit("timber",{"who":digger.name,"id":digger.id,"job":digger.job})
 				civic.timber[digger.id] = elapsed
+	if clock_minutes>0: Freight.tick(self)
 	trade.tick()
 	_mind()
 	for p in people:
@@ -1391,11 +1502,12 @@ func _work(p: Dictionary, dt: float) -> void:
 		p.bonked = float(p.bonked) - dt*(1.+.25*(specialist("Doctor")+perk("clinic")))
 		if p.bonked <= 0.0:
 			p.bonked = 0.0
+			_assign_dirty=true
 			p.state = "idle"
 			person_changed.emit(p.id)
 			happened.emit("recovered", {"id": p.id})
 		return
-	if p.state == "driving":
+	if p.state == "driving" or Freight.assigned(self,p):
 		return
 	if traveling(p): return
 	if p.id==civic.get("builder","") and not alarm and day*1440.+minute<civic.get("repair_until",0.):
@@ -1448,6 +1560,7 @@ func _walk(p: Dictionary, dt: float) -> bool:
 		return false
 	var w: Dictionary = data().work
 	var left := (float(w.run) if alarm else float(w.walk)) * (0.85 if not p.carrying.is_empty() else 1.0) * dt
+	if learned(14) and p.job=="farmer" and not p.carrying.is_empty():left*=2.
 	while left > 0.0 and not p.path.is_empty():
 		var to: Vector2 = p.path[0] - p.pos
 		var d := to.length()
@@ -1489,6 +1602,12 @@ func _next_task(p: Dictionary) -> Dictionary:
 		var spot=civic.shops[p.job]
 		return _go(p,Vector2(spot[0],spot[1])+Vector2(0,-1.6),"resting",2.)
 	match String(p.job):
+		"botanist":
+			var worker:=with_job("botanist").find(p)
+			if worker>=0 and worker<research_spots.size()*2:
+				var spot=research_spots[worker/2]
+				var offset:Vector2=spot[1].orthogonal()*(.43 if worker%2 else -.43)
+				return _go(p,spot[0]+offset,"researching",3.,spot[1])
 		"farmer":
 			return _farm(p)
 		"shipper":
@@ -1521,8 +1640,8 @@ func _farm(p: Dictionary) -> Dictionary:
 	var ripe := mine.filter(func(q): return int(q.stage) == 3 and not _claimed("harvesting", "plot", int(q.i)))
 	if ripe.is_empty():  # nobody's plant, but it's ripe
 		ripe = plots.filter(func(q): return int(q.stage) == 3 and q.minder == "" and not _claimed("harvesting", "plot", int(q.i)))
-	if grove_short()<=0 and not replanting() and count("store")+count("loose")+count("hands")+count("cart")>=storage_limit():
-		ripe.clear()
+	if not ripe.is_empty() and storage_free()<yield_size():
+		ripe=ripe.filter(func(q):return not harvest_plan(q,yield_size()).is_empty())
 	if not ripe.is_empty():
 		var q: Dictionary = _nearest(p.pos, ripe)
 		return {"kind": "harvesting", "plot": int(q.i), "to": _beside(p, q.i), "left": float(w.harvest), "face": q.pos}
@@ -1609,20 +1728,34 @@ func _fetch(p: Dictionary) -> Dictionary:
 			lifting += int(q.task.take)
 	spare = (mini(spare, _cart_space()) if cart_ready() and cart.state == "parked" and not cart.asked else spare) - lifting
 	if spare > 0 and p.job == "farmer":
-		return {"kind": "loading", "take": mini(spare, _arms(p)), "to": VL.STOREHOUSE + Vector2(-1.0, -1.2), "left": float(data().work.lift), "face": VL.STOREHOUSE}
+		var task := _shelf_task(p, "loading", data().work.lift)
+		task.take = mini(spare, _arms(p))
+		return task
 	return {}
+
+## The receiving clerk unloads on the left. Farmers use the open front
+## of the middle and right bays, facing the shelf rather than its braces.
+func _shelf_task(p: Dictionary, kind: String, duration: float) -> Dictionary:
+	var stop := VL.STOREHOUSE + Vector2(0, -1.04)
+	for other in people:
+		if other != p and other.task.get("to") == stop:
+			stop.x += .755
+			break
+	var task := _go(p, stop, kind, duration, Vector2.DOWN)
+	if kind == "stowing": task.into = "store"
+	return task
 
 func _deliver(p: Dictionary) -> Dictionary:
 	var seedling := _replant(p)
 	if not seedling.is_empty(): return seedling
 	# Straight onto the cart when it's there and the ammunition shelf is full.
 	var stored := count("store")
-	if hungry() or replanting() or not delivering(): return {"kind":"stowing","into":"store","to":VL.STOREHOUSE,"left":float(data().work.drop),"face":VL.STOREHOUSE}
+	if hungry() or replanting() or not delivering(): return _shelf_task(p, "stowing", data().work.drop)
 	if (stored >= store_target() or p.get("for_cart", false)) and (trade.galley_open() or not trade.loadable(p.carrying.map(func(id):return crate(id))).is_empty()):
 		if _cart_space() >= p.carrying.size():
 			return {"kind": "stowing", "into": "cart", "to": cart_pos() + Vector2(1.5, 0.9), "left": float(data().work.drop), "face": cart_pos()}
 		return {"kind":"stowing","into":"dock","to":VL.DOCK,"left":float(data().work.drop),"face":VL.DOCK}
-	return {"kind": "stowing", "into": "store", "to": VL.STOREHOUSE + Vector2(-1.0, -1.2), "left": float(data().work.drop), "face": VL.STOREHOUSE}
+	return _shelf_task(p, "stowing", data().work.drop)
 
 static func _nearest(at: Vector2, list: Array) -> Dictionary:
 	var best: Dictionary = list[0]
@@ -1634,7 +1767,7 @@ static func _nearest(at: Vector2, list: Array) -> Dictionary:
 func _finish(p: Dictionary, task: Dictionary) -> void:
 	match String(task.kind):
 		"harvesting":
-			harvest(int(task.plot), p.pos + Vector2(0.0, 0.6))
+			harvest(int(task.plot), p.pos + Vector2(0.0, 0.6),p)
 		"planting":
 			if task.has("seedling"):   # the crate in their arms
 				var c := crate(int(task.seedling))
@@ -1669,15 +1802,17 @@ func _finish(p: Dictionary, task: Dictionary) -> void:
 			if into == "dock":
 				if auto_cart:
 					for id in p.carrying: _sell(crate(id))
-					p.carrying = []
+					p.carrying = p.carrying.filter(func(id):return crate(id).at=="hands")
 					p["for_cart"] = false
 				return
 			if into == "cart" and (cart.state != "parked" or cart.asked):
 				return  # it left without this one: to the storehouse instead
 			for id in p.carrying:
+				if into=="store" and count("store")>=storage_limit(): break
 				_move(crate(int(id)), into, VL.STOREHOUSE if into == "store" else cart_pos())
 			var n: int = p.carrying.size()
-			p.carrying = []
+			p.carrying = p.carrying.filter(func(id):return crate(id).at=="hands")
+			n-=p.carrying.size()
 			p["for_cart"] = false
 			happened.emit("stored" if into == "store" else "loaded", {"count": n})
 		"drive":
@@ -1692,23 +1827,33 @@ func _finish(p: Dictionary, task: Dictionary) -> void:
 
 # ---------------------------------------------------------------- evening and morning
 
-## 10 am: pays everyone who worked today, and anything still owed, as far as the cash goes.
-## Once the dock is open, a night you can't pay in full costs you one worker, picked at random, for
-## good. That settles the debt. Before then (the tutorial) what's missing just carries over.
+## midnight: pays everyone who worked today, and anything still owed, as far as the cash goes.
+## Three distressed paydays pause partner harvests. Departures never forgive debt.
 func payday() -> Dictionary:
 	if paid_day == day:
 		return {"due": 0, "paid": 0, "owed": owed}
 	var due := wages_due()
-	var paid := mini(due, money)
+	if learned(4) and due>money and not civic.has("loan_due"):
+		book(500,"finds","Founder loan")
+		civic.loan_due=650
+		civic.loan_start=day
+	elif int(civic.get("loan_due",0))>0:
+		var installment=mini(maxi(0,money-due),mini(65,int(civic.loan_due)))
+		if installment>0:book(-installment,"materials","Founder loan repayment")
+		civic.loan_due-=installment
+	var paid := mini(due, maxi(0,money))
 	if paid > 0:
-		book(-paid, "wages", "Wages")
+		book(-paid, "wages", "Wages","payroll:%d"%day)
 	owed = due - paid
 	paid_day = day
-	if civic.get("union","")=="training":
+	if civic.get("union","")=="training" and owed==0:
 		for p in hired():
-			if civic.recovery.get(p.id,0)>0 and p.job!="idle":
+			if civic.get("recovery",{}).get(p.id,0)>0 and p.job!="idle" and p.worked and p.state!="bonked":
 				civic.recovery[p.id]=maxi(0,int(civic.recovery[p.id])-1)
-	if owed > 0 and loses_workers and civic.get("shipping",false): _walk_out()
+	var crisis:=preload("res://scripts/town/payroll.gd").settle(self)
+	if owed>0 and learned(2) and day-int(civic.get("grace_day",-5))>=5:
+		civic.grace_day=day
+	elif crisis and owed>0 and loses_workers and civic.get("shipping",false): _walk_out()
 	for p in people:
 		p.worked = false
 	if civic.daily:
@@ -1718,18 +1863,22 @@ func payday() -> Dictionary:
 
 var loses_workers := false   # the capital only (set by story.gd)
 func _walk_out() -> void:
-	var staff := hired().filter(func(p): return not p.get("special", false))   # they've been paid
-	if staff.is_empty(): return
-	var p: Dictionary = staff.pick_random()
+	var staff := hired().filter(func(p): return not p.get("special",false) and not p.has("away"))
+	if staff.size()<=1: return
+	staff.reverse()
+	var p: Dictionary = {}
+	for candidate in staff:
+		if candidate.state in ["driving","bonked"] or not candidate.carrying.is_empty() or Freight.assigned(self,candidate): continue
+		if not civic.get("briefed",false) and candidate.id in ["chencho","tomas","nico","nena"]: continue
+		p=candidate
+		break
+	if p.is_empty(): return
 	var missing := owed
-	if p.state == "driving":
-		cart.driver = ""
-		p.state = "idle"
-	dismiss(p.id)
+	civic.departure={"name":p.name,"reason":"unpaid wages","day":day}
+	dismiss(p.id,true)
 	p.arrives = 999999   # nobody brings them back
 	p.task = {}
 	p.path = PackedVector2Array()
-	owed = 0
 	_assign_dirty = true
 	happened.emit("walked_out", {"name": p.name, "id": p.id, "missing": missing})
 
@@ -1755,6 +1904,9 @@ func wage_ok(cost: int, what: String) -> bool:
 
 ## Midnight rolls the books forward. Nobody moves or drops a load.
 func next_day() -> Dictionary:
+	# The paid contract retains its manifest totals. Delivered units no
+	# longer participate in world rendering, storage scans or freshness.
+	crates=crates.filter(func(c): return c.at not in ["landed","seed","eaten","composted"])
 	day += 1
 	civic.harvest_today=0
 	minute = 0.0
@@ -1763,6 +1915,15 @@ func next_day() -> Dictionary:
 		p.worked = p.hired
 		if p.state == "bonked" and not p.has("away"): p.bonked = 0.01   # nobody stays out cold past midnight
 	_grow(0.0)
+	trade.tick()
+	# The first event of the new day can be a partner delivery. Take the
+	# opening count after dispatch but before unloading those carts.
+	civic.crate_opening=count("store")
+	civic.crate_transit=crates.filter(func(x):return x.at in HOME_STOCK and x.at!="store").size()
+	civic.crate_used=0
+	civic.crate_waste=0
+	civic.crate_received=0
+	Freight.tick(self)
 	trade.morning()
 	happened.emit("morning",{})
 	return {}
@@ -1827,14 +1988,16 @@ func save_state() -> Dictionary:
 		"people": people.map(func(p): return {"id": p.id,"name":p.name, "hired": p.hired, "shift":p.get("shift",-2000), "job": p.job, "post": p.post, "watch": p.get("watch","road"), "station": p.get("station",""), "gun": String(p.get("gun","")), "talent": p.talent, "special": p.get("special",false), "only": p.get("only",""), "pos": v.call(p.pos), "driving": p.state == "driving",
 			"bonked": p.bonked, "carrying": p.carrying.duplicate(), "worked": p.worked, "arrives": p.arrives, "prepaid": int(p.get("prepaid", -1))}),
 		"plots": plots.filter(func(q): return q.planted).map(func(q): return {"fed_until":q.get("fed_until",0),"ripe_minutes":q.get("ripe_minutes",0),"i": q.i, "old": q.old, "growth": q.growth, "care": q.care, "bore": q.bore, "gold":q.get("gold",false), "strain":q.get("strain",""), "due":q.get("due",0)}),
-		"crates": crates.map(func(c): return {"premium_paid":c.get("premium_paid",false),"cooled_at":c.get("cooled_at",trade.now()),"bought":c.get("bought",false),"red":c.get("red",false),"gold":c.get("gold",false),"strain":c.get("strain",""), "id": c.id, "at": c.at, "pos": v.call(c.pos), "by": c.by, "day": c.day, "born": c.get("born", 0.0), "rot": c.get("rot", false)})}
+		"crates": crates.map(func(c): return {"reserved":c.get("reserved",""),"packed":c.get("packed",c.born),"origin":c.get("origin","home"),"route":c.get("route",""),"batch":c.get("batch","home:%d"%c.id),"premium_paid":c.get("premium_paid",false),"cooled_at":c.get("cooled_at",trade.now()),"bought":c.get("bought",false),"red":c.get("red",false),"gold":c.get("gold",false),"strain":c.get("strain",""), "id": c.id, "at": c.at, "pos": v.call(c.pos), "by": c.by, "day": c.day, "born": c.get("born", 0.0), "rot": c.get("rot", false)})}
 
 ## Puts a saved town back. Anything a soldier had in his arms is back on the ground.
 func load_state(s: Dictionary) -> void:
 	new_game()
 	if s.is_empty():
 		return
-	civic.merge(s.get("civic",{}),true)
+	civic.merge(s.get("civic",{}).duplicate(true),true)
+	if not s.get("civic",{}).has("crate_opening"): civic.erase("crate_opening")
+	if int(s.get("version",1))<4 and not s.get("civic",{}).has("slots"): civic.slots=8
 	if not s.get("civic",{}).has("fleet"):
 		civic.fleet=[]
 		civic.free_starter=false
@@ -1858,27 +2021,18 @@ func load_state(s: Dictionary) -> void:
 	for id in s.get("crafted", []):
 		crafted[String(id)] = true
 	for line in s.get("ledger", []):
-		ledger.append({"day": int(line.day), "minute": int(line.minute), "kind": String(line.kind), "label": String(line.label), "amount": int(line.amount)})
+		ledger.append({"id":String(line.get("id","")),"day": int(line.day), "minute": int(line.minute), "kind": String(line.kind), "label": String(line.label), "amount": int(line.amount)})
 	for c in s.get("crates", []):
 		var at := String(c.at)
-		crates.append({"premium_paid":c.get("premium_paid",false),"cooled_at":c.get("cooled_at",trade.now()),"red":c.get("red",false),"gold":c.get("gold",false),"strain":c.get("strain",""), "id": int(c.id), "at": "loose" if at == "soldier" else at, "pos": Vector2(c.pos[0], c.pos[1]), "by": String(c.by), "day": int(c.day), "born": float(c.get("born", (int(c.day) - 1) * 1440.0)), "rot": bool(c.get("rot", false))})
+		crates.append({"reserved":c.get("reserved",""),"bought":c.get("bought",false),"packed":float(c.get("packed",c.get("born",(int(c.day)-1)*1440.))),"origin":c.get("origin","home"),"route":c.get("route",""),"batch":c.get("batch","home:%d"%int(c.id)),"premium_paid":c.get("premium_paid",false),"cooled_at":c.get("cooled_at",trade.now()),"red":c.get("red",false),"gold":c.get("gold",false),"strain":c.get("strain",""), "id": int(c.id), "at": "loose" if at == "soldier" else at, "pos": Vector2(c.pos[0], c.pos[1]), "by": String(c.by), "day": int(c.day), "born": float(c.get("born", (int(c.day) - 1) * 1440.0)), "rot": bool(c.get("rot", false))})
+	crates.sort_custom(func(a,b):return a.id<b.id)
+	Industrial.migrate(self,int(s.get("version",1)))
 	for q in plots:
 		q.merge({"planted": false, "old": false, "growth": 0.0, "stage": -1}, true)
-	if not civic.has("expanded"): civic.expanded=true
-	if not civic.has("slots"): civic.slots=16
-	# Keep old trees, including varieties, when a width-first save changes shape.
-	var occupied:Dictionary={}
+	# Keep original indices, even when an old plantation exceeds today's limit.
 	for row in s.get("plots", []):
 		var id:=int(row.i)
-		if id/6 >= 8-VL.depth(capacity(),id%6): occupied[id]=true
-	for row in s.get("plots", []):
-		var id:=int(row.i)
-		if id/6 < 8-VL.depth(capacity(),id%6):
-			for j in plots.size():
-				if j/6 >= 8-VL.depth(capacity(),j%6) and not occupied.has(j):
-					id=j
-					occupied[id]=true
-					break
+		if id<0 or id>=plots.size(): continue
 		var q: Dictionary = plots[id]
 		q.merge({"fed_until":row.get("fed_until",0),"ripe_minutes":row.get("ripe_minutes",0),"planted": true, "old": bool(row.old), "growth": float(row.growth), "care": float(row.care), "bore": int(row.bore), "gold":row.get("gold",false), "strain":String(row.get("strain",civic.get("specialists",{}).get("strain",""))), "due":row.get("due",0)}, true)
 		q.stage = _stage_of(q)
@@ -1906,8 +2060,11 @@ func load_state(s: Dictionary) -> void:
 		p.state = "driving" if row.get("driving", false) else ("bonked" if p.bonked > 0.0 else "idle")
 	for x in crates:  # crates in the player's hands when saved: put down where they were
 		if x.at == "hands" and person(String(x.by)).is_empty():
+			x.erase("reserved")
 			x.at = "loose"
 	_assign_dirty = true
+	if int(s.get("version",1))<4 and (not with_job("botanist").is_empty() or civic.get("varieties",[]).size()>1 or civic.has("seed_packages")):
+		civic.legacy_lab=true
 	for q in plots:
 		plot_changed.emit(int(q.i))
 	for p in people:

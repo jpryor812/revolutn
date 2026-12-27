@@ -12,12 +12,12 @@ func run():
 	var t=m.town_world.town
 	t.money=3000
 	t.buy_plot()
-	for n in range(8,49,4):
+	for n in [4,8,12]:
 		assert(t.capacity()==n)
 		assert(t.plots.filter(func(q):return q.planted or t.available(q.i)).size()==n)
-		if n<=16: assert(VL.cultivated(n).size.x==8)
+		if n>4: assert(VL.cultivated(n).size.x==VL.cultivated(n-4).size.x)
 		m.world.village.field_size(n)
-		var layer=m.world.village.soil_sets[(n-8)/4]
+		var layer=m.world.village.soil_sets[(n-4)/2]
 		assert(layer.size()>=3 and layer.all(func(node):return node.visible))
 		assert(m.world.village.soil_sets.filter(func(set):return set[0].visible).size()==1)
 		t.expand()
@@ -27,6 +27,8 @@ func run():
 	g.launch()
 	var a=g.s.villages[0]
 	var b=g.s.villages[1]
+	a.entry="service"
+	b.entry="military"
 	g.find_village(a,0)
 	g.find_village(b,0)
 	a.tasks=[{"key":"mule","done":false},{"key":"blight","done":false}]

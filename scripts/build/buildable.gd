@@ -19,10 +19,14 @@ var _meshes: Array = []
 const TURRET_HITS := 15
 var rounds := 0
 var barrel := 1
+var rotor:Node3D
 var head: Node3D
 
 func is_turret() -> bool:
-	return String(def.get("base_id","")) == "hand_peel"
+	return String(def.get("base_id","")) in ["hand_peel","mortar","auto_peel"]
+
+func repairable() -> bool:
+	return player_built and slot!="free" or is_turret()
 
 ## Hangs its head when it's broken, and lifts it again once repaired.
 func show_turret() -> void:
@@ -34,7 +38,7 @@ static var _highlight: StandardMaterial3D
 const WORLD_OBJECT_HEALTH := 300.0
 
 ## Called by anything that shoots or blasts it. At 0 health the piece is destroyed
-## (and anything it was holding up comes down) with no refund.
+## unless player-built, in which case it can be repaired in place.
 func take_damage(amount: float, _point: Vector3 = Vector3.ZERO, _normal: Vector3 = Vector3.ZERO, info: Dictionary = {}) -> void:
 	if health <= 0.0 or amount <= 0.0 or not visible:
 		return
@@ -48,7 +52,10 @@ func take_damage(amount: float, _point: Vector3 = Vector3.ZERO, _normal: Vector3
 		return
 	health = maxf(health - amount, 0.0)
 	if health <= 0.0:
-		get_tree().call_group("build_mode", "destroy_piece", self, info)
+		if repairable() and slot=="furniture":
+			get_tree().call_group("build_mode","turret_broke",self)
+		else:
+			get_tree().call_group("build_mode", "destroy_piece", self, info)
 
 func damage_fraction() -> float:
 	return 1.0 - health / max_health if max_health > 0.0 else 0.0
@@ -65,9 +72,11 @@ func setup(piece_def: Dictionary) -> void:
 		health = max_health
 		head = Node3D.new()
 		head.position.y = 1.54
+		rotor=Node3D.new()
+		head.add_child(rotor)
 		add_child(head)
 		for part in _meshes.slice(1):   # all but the plinth swivels
-			part.reparent(head, false)
+			part.reparent(rotor if part.has_meta("rotor") else head, false)
 			part.position.y -= 1.54
 	for box in Catalog.boxes_for(String(def.get("shape", "box"))):
 		if box.size() > 3 and not box[3]:

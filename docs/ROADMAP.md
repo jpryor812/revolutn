@@ -2,10 +2,9 @@
 
 This is planned work. The README describes the playable build. For future design decisions, this document supersedes conflicting tutorial, construction and exploration plans in Design v2.
 
-## Logistics after the production playtest
+## Industrial update · current plan
 
-- Try a powered conveyor between warehouse and pier when the hauling forecast shows a bottleneck. Compare speed, throughput and operating costs against staffed carts.
-- Prototype scheduled donkey convoys carrying bananas and dividends to partner villages. Escort assignments should reduce home defense. Interceptions should start a timed rescue with the crew, donkey and cargo at stake.
+Use the [master specification](INDUSTRIAL_UPDATE.md) for the next build. It supersedes conflicting notes below. The [interactive journal](company-preview/index.html) remains a visual study using earlier mechanics.
 
 ## Exploration milestone • supersedes earlier world plans
 

@@ -1,0 +1,23 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Metal 4.0 - Forward+ - Using Device #0: Apple - Apple M3 Pro (Apple9)
+PROFILE macOS max 10 size (1440, 900) fleet ["schooner", "coaster", "freighter", "liner", "coaster", "freighter"]
+STATE harbor stopped 0 scale 0.85000002384186 minute 363.857630000002 soldiers 0
+COST harbor GPU 0.0 CPU render 2.88281111187405 physics 5.28476666666667 primitives 4032965.0 slow 1
+FRAME harbor fps 30.1041805341017 median 33.358ms p95 34.34ms static MiB 397.427980422974 draw calls 3425.0
+STATE home stopped 0 scale 0.85000002384186 minute 367.522369333338 soldiers 0
+COST home GPU 0.0 CPU render 2.44092222319709 physics 3.0895 primitives 3928950.0 slow 0
+FRAME home fps 30.0096731179684 median 33.342ms p95 33.881ms static MiB 397.694965362549 draw calls 2709.0
+STATE remote service stopped 0 scale 0.85000002384186 minute 373.667285333341 soldiers 0
+COST remote service GPU 0.0 CPU render 1.38470000161065 physics 4.58809999999999 primitives 1934829.0 slow 5
+FRAME remote service fps 30.0048607874476 median 33.429ms p95 36.891ms static MiB 406.938840866089 draw calls 1431.0
+IN VIEW 28
+COMBAT 40
+STATE combat stopped 0 scale 0.77999997138977 minute 377.627385666676 soldiers 40
+COST combat GPU 0.0 CPU render 1.92827778127458 physics 15.6521333333334 primitives 4990077.0 slow 1
+FRAME combat fps 30.0074418455777 median 33.463ms p95 35.004ms static MiB 418.320862770081 draw calls 2637.0
+STATE advance stopped 0 scale 0.77999997138977 minute 381.309961333346 soldiers 40
+COST advance GPU 0.0 CPU render 1.94086666372087 physics 7.3895111111111 primitives 4643578.0 slow 0
+FRAME advance fps 30.0055810380731 median 33.31ms p95 34.893ms static MiB 417.93651676178 draw calls 2601.0
+STATE night stopped 0 scale 0.77999997138977 minute 1323.64607533333 soldiers 40
+COST night GPU 0.0 CPU render 1.94938888947169 physics 7.4733 primitives 4208014.0 slow 1
+FRAME night fps 29.9432475647822 median 33.477ms p95 35.268ms static MiB 419.647059440613 draw calls 2625.0

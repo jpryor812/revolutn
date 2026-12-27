@@ -19,6 +19,7 @@ var meshes := {}
 var groups := {}            # key -> transforms
 var taken := {}             # 4 m grid of trunk positions, for spacing
 var counts := {}
+var _port=0
 
 func plant(terrain) -> void:
 	land = terrain
@@ -33,6 +34,12 @@ func plant(terrain) -> void:
 	_hills()
 	_highlands()
 	_frontier()
+	# Repeat the hand-planted flowers, palms and shade trees after the wild
+	# jungle pass so the original forest keeps its random sequence.
+	for i in range(1,4):
+		_port=i
+		_yard()
+	_port=0
 	_flush()
 	_grass()
 	print("VILLAGE_JUNGLE ", counts)
@@ -68,6 +75,7 @@ func _lane(p: Vector2) -> float:
 
 ## How open it must stay here: 0 = anything grows, 1 = nothing taller than your boots.
 func _open(p: Vector2) -> bool:
+	if Rect2(50,43,130,36).has_point(p):return true
 	var lane := _lane(p)
 	var local := p - RL.CENTER
 	# The road down to the dock and the view over it.
@@ -81,6 +89,7 @@ func _open(p: Vector2) -> bool:
 	return lane < 12.0
 
 func _put(kind: String, p: Vector2, size: float, far := false, yaw := INF, sink := .06) -> void:
+	if not _port and land.Sites.reserved(p):return
 	var tilt := Basis(Vector3(r.randfn(), 0, r.randfn()).normalized(), r.randf_range(0, .07))
 	var basis := (tilt * Basis(Vector3.UP, r.randf() * TAU if yaw == INF else yaw)).scaled(Vector3(size, size * r.randf_range(.9, 1.12), size))
 	var cell := FAR_CELL if far else CELL
@@ -91,7 +100,7 @@ func _put(kind: String, p: Vector2, size: float, far := false, yaw := INF, sink 
 	counts[kind] = int(counts.get(kind, 0)) + 1
 
 func _tree(kind: String, p: Vector2, size: float, gap: float, solid := true, far := false, yaw := INF) -> bool:
-	if not _free(p, gap) or (absf(p.x) < 60.0 and _blocks_tower(p, size)):
+	if (not _port and land.Sites.reserved(p)) or not _free(p, gap) or (absf(p.x) < 60.0 and _blocks_tower(p, size)):
 		return false
 	_mark(p, .4)
 	_put(kind, p, size, far, yaw, .15)
@@ -129,14 +138,18 @@ const FRUIT := [[20.0, 27.2, true], [23.4, 26.6, true], [26.8, 27.6, true], [19.
 
 ## The few plants on the hilltop itself, all by hand: shade at the edges, colour by the
 ## walls. The middle stays open for building, and the north end for shooting.
+func _yard_point(local:Vector2)->Vector2:
+	return land.Sites.world(_port,local)
+
 func _yard() -> void:
 	for q in PALMS:
-		_tree("palm_%d" % q[2], RL.to_world(Vector2(q[0], q[1])), 1.0 + .08 * sin(q[0]), .1)
+		_tree("palm_%d" % q[2], _yard_point(Vector2(q[0], q[1])), 1.0 + .08 * sin(q[0]), .1)
 	for q in TREES:
-		_tree(q[0], RL.to_world(Vector2(q[1], q[2])), q[3], .1)
+		_tree(q[0], _yard_point(Vector2(q[1], q[2])), q[3], .1)
 	for q in FRUIT:
-		_put("mango" if q[2] else "papaya", RL.to_world(Vector2(q[0], q[1])), .5 if q[2] else 1.0)
-		land._solid_cylinder(Vector3(q[0], RL.HILL, q[1] + RL.CENTER.y), .16, 2.2)
+		_put("mango" if q[2] else "papaya", _yard_point(Vector2(q[0], q[1])), .5 if q[2] else 1.0)
+		var orchard=_yard_point(Vector2(q[0], q[1]))
+		land._solid_cylinder(Vector3(orchard.x, RL.HILL, orchard.y), .16, 2.2)
 	for q in [
 			["bougain", -19.0, 52.0, 1.2], ["bougain", -5.1, 53.2, 1.0], ["hibiscus", -18.9, 57.5, 1.1], ["hibiscus", -18.8, 63.0, 1.2], ["croton", -4.9, 57.2, 1.0], ["bougain", -14.6, 65.2, 1.1], ["hibiscus", -9.0, 65.3, 1.0],
 			["hibiscus", 21.2, 54.0, 1.1], ["elephant", 21.3, 58.4, 1.5], ["bougain", 21.2, 62.8, 1.3], ["croton", 6.8, 68.4, 1.1], ["bougain", 21.0, 68.4, 1.2], ["elephant", 6.9, 62.5, 1.4],
@@ -144,7 +157,7 @@ func _yard() -> void:
 			["hibiscus", 9.8, 29.2, .9], ["bougain", 10.2, 33.6, 1.0], ["croton", -9.4, 32.6, .7], ["hibiscus", -6.6, 22.4, .9], ["flowers", 2.8, 28.0, 1.5], ["elephant", 2.4, 42.6, 1.0], ["croton", -2.6, 76.6, .9], ["bougain", -4.9, 79.6, 1.1], ["bougain", 6.9, 79.8, 1.2], ["hibiscus", 4.6, 76.6, .9], ["heliconia", -6.8, 76.8, 1.1], ["heliconia", 8.9, 77.0, 1.2]]:
 		var here := Vector2(q[1], q[2])
 		if not _busy(here):
-			_put(q[0], RL.to_world(here), q[3])
+			_put(q[0], _yard_point(here), q[3])
 
 ## Where somebody works, stands or grows vegetables.
 func _busy(here: Vector2) -> bool:
@@ -286,20 +299,309 @@ func _hang(p: Vector2, up: float, out: float) -> void:
 		if _lane(q) > 9.0:
 			_put("liana", q, r.randf_range(.8, 1.15), false, INF, -up * r.randf_range(.85, 1.1))
 
+# The outer island uses 64 m canopy batches. All solid trunks exist independently
+# of render distance. Stream lower plants only within a short walk of the camera.
+const Island=preload("res://scripts/world/island.gd")
+const Roads=preload("res://scripts/world/north_road.gd")
+const OUTSIDE=Rect2(-295,-600,590,890)
+const CROWN=[
+	["palm_0","palm_1","palm_2","mango"],
+	["mango","mango","flametree","palm_2"],
+	["ceiba","raintree","mango","ceiba"],
+	["ceiba","jacaranda","mango","ceiba"],
+	["palm_2","raintree","flametree","palm_0"],
+	["flametree","mango","flametree","palm_1"],
+	["jacaranda","ceiba","raintree","jacaranda"]]
+const GROUND=[
+	["hibiscus","elephant","grass","grass"],
+	["flowers","grass","grass","grass"],
+	["fern","elephant","heliconia","wildbanana"],
+	["fern","bush","grass","grass"],
+	["papyrus","fern","elephant","heliconia"],
+	["straw","croton","straw","straw"],
+	["fern","bush","flowers","bougain"]]
+const DENSITY=[.34,.13,.73,.15,.52,.14,.38]
+const CANOPY_SIZE=[1.07,.95,1.48,.91,1.13,.85,1.12]
+var _protected={}
+var _brush={}
+var _stream_at=Vector2.INF
+var _brush_queue=[]
+var _dry_grass:Mesh
+var _lianas={}
+var _front_rand=RandomNumberGenerator.new()
+
+func _allowed(p:Vector2)->bool:
+	if OUTSIDE.has_point(p) or land.Sites.reserved(p,4.) or land.clearing_distance(p)<16.:return false
+	var key=Vector2i((p/64.).floor())
+	for place in _protected.get(key,[]):
+		if p.distance_squared_to(place)<27.*27.:return false
+	return true
+
 func _frontier() -> void:
-	const North = preload("res://scripts/world/north_road.gd")
-	var before:=r.state
-	r.seed=1910
-	var region:Rect2=land.REGION.grow(-12.)
-	for i in 5100:
-		var p:=region.position+Vector2(r.randf(),r.randf())*region.size
-		if Rect2(-320,-604,660,884).has_point(p): continue
-		if North.paths(p)<6 or land.clearing_distance(p)<16 or land.ground_height(p.x,p.y)<1.: continue
-		if sin(p.x*.067)+cos(p.y*.071) > .15 or i%5==0:
-			_tree(["raintree","mango","ceiba","flametree","palm_2"][i%5],p,r.randf_range(.72,1.24),4.3,true)
-		else:
-			_put("clump",p,r.randf_range(.65,1.),true,INF,1.)
-	r.state=before
+	var area:Rect2=land.REGION.grow(-8.)
+	_front_rand.seed=1874
+	for group in [Island.MINES,Island.RIDGES,Island.FARMLAND]:
+		for p in group:
+			var cell=Vector2i((p/64.).floor())
+			for y in range(-1,2):
+				for x in range(-1,2):
+					var key=cell+Vector2i(x,y)
+					if not _protected.has(key):_protected[key]=[]
+					_protected[key].append(p)
+	# Quantized trunk widths share collision resources across the whole island.
+	var cylinders={}
+	var stands={}
+	var trees={}
+	for k in 52000:
+		var p=area.position+area.size*Vector2(_front_rand.randf(),_front_rand.randf())
+		if not _allowed(p):continue
+		var region=Island.region(p)
+		var grove=_grove(p)
+		if _front_rand.randf()>DENSITY[region]*(.26+1.45*grove):continue
+		if Roads.paths(p)<5.6 or Island.river_distance(p)<9. or land.near_water(p.x,p.y,2.):continue
+		if not _free(p,4.):continue
+		var h:float=land.ground_height(p.x,p.y)
+		if h<.55:continue
+		var kind:String=CROWN[region][clampi(int(grove*3.+_front_rand.randf_range(-.65,1.3)),0,3)]
+		var scale_by:float=CANOPY_SIZE[region]*_front_rand.randf_range(.69,1.2)
+		if kind=="ceiba" and _front_rand.randf()<.09:scale_by*=1.4
+		var base=Vector3(p.x,h-.24,p.y)
+		# Keep the same trunk footprint and random sequence for saved games.
+		# Salt bends palms seaward, while exposed ridge crowns grow squat.
+		var yaw=_front_rand.randf()*TAU
+		var stretch=1.
+		match region:
+			Island.COAST:
+				if kind.begins_with("palm"):
+					var lean:float=[11.,23.,37.][int(kind.right(1))]
+					yaw=lean-signf(p.y)*PI*.5+(yaw-PI)*.24
+					stretch=.92+.34*grove
+			Island.JUNGLE:stretch=.87+.39*grove
+			Island.MOUNTAIN:stretch=1.-.38*smoothstep(46.,100.,h)
+			Island.HILLS:stretch=.72+.22*grove
+			Island.HIGHLAND:stretch=1.06+.33*grove
+		var t=Transform3D(Basis(Vector3.UP,yaw).scaled(Vector3(1.,stretch,1.)*scale_by),base)
+		var key=Vector2i((p/64.).floor())
+		if not trees.has(key):trees[key]={}
+		if not trees[key].has(kind):trees[key][kind]=[]
+		trees[key][kind].append(t)
+		if region==Island.JUNGLE and kind in ["ceiba","raintree"] and _front_rand.randf()<.55:
+			var vine_cell=Vector2i((p/32.).floor())
+			if not _lianas.has(vine_cell):_lianas[vine_cell]=[]
+			var high=8.6 if kind=="ceiba" else 6.6
+			for j in 2:
+				var lean=Vector3(2.7,high,0).rotated(Vector3.UP,_front_rand.randf()*TAU)
+				_lianas[vine_cell].append(Transform3D(t.basis,base+t.basis*lean))
+		_mark(p,.6)
+		land.obstacles.append([p,1.2,true])
+		var width=clampi(roundi((2.6 if kind.begins_with("palm") else 4.2)*scale_by),2,9)
+		if not cylinders.has(width):
+			var cyl=CylinderShape3D.new()
+			cyl.height=4.8
+			cyl.radius=.1*width
+			cylinders[width]=cyl
+		if not stands.has(key):
+			var body=StaticBody3D.new()
+			body.set_meta("impact_surface","wood")
+			land.add_child(body)
+			stands[key]=body
+		var stand:StaticBody3D=stands[key]
+		var owner=stand.create_shape_owner(stand)
+		stand.shape_owner_set_transform(owner,Transform3D(Basis.IDENTITY,base+Vector3.UP*2.1))
+		stand.shape_owner_add_shape(owner,cylinders[width])
+	_windfalls(stands)
+	_falls_banks()
+	for key in trees:
+		for kind in trees[key]:
+			var positions=trees[key][kind]
+			counts[kind]=counts.get(kind,0)+positions.size()
+			var label="Groves_%s_%s_%s"%[key.x,key.y,kind]
+			land._make_multimesh(label,_mesh(kind+"_1"),land.foliage_material,positions,0,105)
+			var far=land._make_multimesh(label+"_sky",_mesh(kind+"_2"),land.foliage_material,positions,105,370)
+			far.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if land.is_inside_tree() and DisplayServer.get_name()!="headless":
+		land.get_tree().process_frame.connect(_update_brush)
+
+# Broken basalt shelves and low ferns either side of the cataract. They
+# follow the channel curve so the upper and lower reaches share a shoreline.
+func _falls_banks():
+	var rng=RandomNumberGenerator.new()
+	rng.seed=142
+	var faces=[[],[],[]]
+	var ferns=[]
+	for side in [-1.,1.]:
+		for i in 114:
+			var z=-1100.+rng.randfn(0.,10.)
+			var distance=rng.randf_range(6.2,16.)
+			var x=Island.river_x(z)+side*distance
+			var y:float=land.ground_height(x,z)
+			var size=rng.randf_range(.38,1.3)
+			var angle=rng.randf()*TAU
+			var scale_by=Vector3(1.2,.6,1.6)*size
+			var rock=Basis(Vector3.UP,angle).scaled(scale_by)
+			faces[i%3].append(Transform3D(rock,Vector3(x,y-.18,z)))
+			if distance>9.:
+				var bank=x+side*rng.randf_range(1.2,5.2)
+				var root=Vector3(bank,land.ground_height(bank,z)-.14,z)
+				ferns.append(Transform3D(Basis(Vector3.UP,angle).scaled(Vector3.ONE*size*1.35),root))
+	for j in 3:
+		land._make_multimesh("RiverStone",land.WORN[j],land.stone_material,faces[j],0,205)
+	land._make_multimesh("BankFern",_mesh("fern_1"),land.foliage_material,ferns,0,108)
+
+# A windfall is a physical obstacle. Keep one shared rounded collider profile
+# and fit the long axis to the slope so either end meets the forest floor.
+func _windfalls(stands:Dictionary):
+	var batches={}
+	var trunk=CapsuleShape3D.new()
+	trunk.radius=.35
+	trunk.height=4.51
+	for key in stands:
+		if _front_rand.randf()>.61:continue
+		var p=Vector2(key)*64.+Vector2(_front_rand.randf(),_front_rand.randf())*64.
+		if not land.REGION.grow(-9.).has_point(p) or not _allowed(p) or not _free(p,2.8):continue
+		if Island.region(p) not in [Island.JUNGLE,Island.HIGHLAND,Island.RIVER]:continue
+		if Roads.paths(p)<8. or land.near_water(p.x,p.y,4.) or land.sensitive(p,30.):continue
+		var dir=Vector2.from_angle(_front_rand.randf()*TAU)
+		var a:Vector2=p-dir*2.
+		var b:Vector2=p+dir*2.
+		var rise:float=land.ground_height(b.x,b.y)-land.ground_height(a.x,a.y)
+		if absf(rise)>1.4:continue
+		var mid=Vector3(p.x,land.ground_height(p.x,p.y)-.06,p.y)
+		var rotation=Basis(Vector3.UP,-dir.angle())*Basis(Vector3.BACK,atan(rise*.25))
+		var local=Transform3D(rotation,mid)
+		if not batches.has(key):batches[key]=[]
+		batches[key].append(local)
+		var body:StaticBody3D=stands[key]
+		var owner=body.create_shape_owner(body)
+		body.shape_owner_set_transform(owner,local*Transform3D(Basis(Vector3.BACK,PI*.5),Vector3.UP*.36))
+		body.shape_owner_add_shape(owner,trunk)
+		land.obstacles.append([p,2.4,true])
+	for key in batches:
+		land._make_multimesh("Windfall",_mesh("log_0"),land.foliage_material,batches[key],0,125)
+	counts.log=counts.get("log",0)+batches.size()
+
+func _update_brush():
+	if not is_instance_valid(land) or not land.is_inside_tree():return
+	var camera=land.get_viewport().get_camera_3d()
+	if not camera:return
+	var at=Vector2(camera.global_position.x,camera.global_position.z)
+	if at.distance_squared_to(_stream_at)>64.:
+		_stream_at=at
+		for key in _brush.keys():
+			if at.distance_squared_to(Vector2(key)*32.+Vector2(16,16))>136.*136.:
+				for node in _brush[key]:node.queue_free()
+				_brush.erase(key)
+		_brush_queue.clear()
+		var center=Vector2i((at/32.).floor())
+		for y in range(-3,4):
+			for x in range(-3,4):
+				var key=center+Vector2i(x,y)
+				if _brush.has(key):continue
+				var origin=Vector2(key)*32.+Vector2(16,16)
+				if OUTSIDE.grow(-24.).has_point(origin) or not land.REGION.has_point(origin):continue
+				var dist=at.distance_squared_to(origin)
+				if dist<108.*108.:_brush_queue.append([dist,key])
+		_brush_queue.sort_custom(func(a,b):return a[0]>b[0])
+	var until=Time.get_ticks_usec()+1600
+	while _brush_queue and Time.get_ticks_usec()<until:
+		_sprout(_brush_queue.pop_back()[1])
+
+# Small plantain plots prefer level ground. Reject the whole plot at roads,
+# steep banks and clearings so the rows never end abruptly against a path.
+func _plantains(center:Vector2,plants:Dictionary,rng:RandomNumberGenerator):
+	# The river farms straddle the reed, valley and dry grass boundaries.
+	# Continue their rows across those boundaries and leave the village
+	# clearing open for the flag, buildings and defenders.
+	var nearby=false
+	for farm:Vector2 in Island.FARMLAND:
+		if center.distance_squared_to(farm)<68.*68.:
+			nearby=true
+			break
+	if not nearby and (Island.region(center)!=Island.FARMS or rng.randf()>.48):return
+	if not _allowed(center) or Roads.paths(center)<12.:return
+	var angle=.18 if nearby else rng.randf_range(-.55,.55)
+	var rows=[]
+	var height:float=land.ground_height(center.x,center.y)
+	for x in range(-2,3):
+		for z in range(-3,4):
+			var p=center+Vector2(3.1*x,2.6*z).rotated(angle)
+			if not _allowed(p) or Roads.paths(p)<5. or land.near_water(p.x,p.y,2.):return
+			var h:float=land.ground_height(p.x,p.y)
+			if h<.55 or absf(h-height)>1.9:return
+			if not _free(p,1.2):continue
+			var basis=Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*rng.randf_range(.48,.68))
+			rows.append(Transform3D(basis,Vector3(p.x,h-.04,p.y)))
+	if rows.size()>=28:plants["wildbanana"]=rows
+
+func _sprout(key:Vector2i):
+	_brush[key]=[]
+	var origin=Vector2(key)*32.
+	var rng=_front_rand
+	rng.seed=hash(key)^1910
+	var plants={}
+	if _lianas.has(key):plants["liana"]=_lianas[key]
+	var center=origin+Vector2(rng.randf_range(12.,20.),rng.randf_range(12.,20.))
+	_plantains(center,plants,rng)
+	var cultivated=plants.has("wildbanana")
+	# Mix sunlit breaks with dense clumps beneath the largest canopies.
+	for n in 62:
+		var point=origin+Vector2(rng.randf(),rng.randf())*32.
+		if cultivated and point.distance_squared_to(center)<121.:continue
+		if not _allowed(point) or Roads.paths(point)<4.4:continue
+		var region=Island.region(point)
+		var grove=_grove(point)
+		var bank=Island.river_distance(point)
+		var density=.36+grove*.73 if region in [Island.RIVER,Island.JUNGLE] else .10+grove*.46
+		if region==Island.RIVER and bank<15.:density=1.
+		if rng.randf()>density:continue
+		var kind=GROUND[region][rng.randi()%4]
+		if region==Island.RIVER:
+			if bank<15.:kind="papyrus"
+			elif kind=="papyrus":kind="fern"
+		if kind=="straw" and _dry_grass==null:_dry_grass=_oats()
+		# Reed beds trace bends in the water. Wind-blown grass grows in long
+		# uneven drifts instead of repeating circular clumps on open slopes.
+		var drift=kind in ["straw","grass","papyrus"]
+		var clearance=4.5 if kind in ["wildbanana","elephant","bush"] else 3.4
+		var angle=.55+grove*.8
+		for j in (7 if drift else rng.randi_range(2,5)):
+			var p:Vector2
+			if kind=="papyrus":
+				p.y=point.y+rng.randf_range(-3.,3.)
+				p.x=Island.river_x(p.y)+signf(point.x-Island.river_x(point.y))*rng.randf_range(7.7,11.5)
+			elif drift:
+				p=point+Vector2(rng.randf_range(-3.8,3.8),rng.randf_range(-.9,.9)).rotated(angle)
+			else:
+				p=point+Vector2.from_angle(rng.randf()*TAU)*rng.randf_range(.2,1.9)
+			if not _allowed(p) or Roads.paths(p)<clearance:continue
+			if Island.river_distance(p)<7.5 or land.near_water(p.x,p.y,.6):continue
+			var h=land.ground_height(p.x,p.y)
+			if h<.45:continue
+			var size=rng.randf_range(.55,1.22)
+			if kind=="grass" or kind=="straw":size*=1.35
+			if region==Island.MOUNTAIN:size*=.72
+			if not plants.has(kind):plants[kind]=[]
+			plants[kind].append(Transform3D(Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*size),Vector3(p.x,h-.06,p.y)))
+	for kind in plants:
+		var model=kind+("_1" if kind in ["grass","wildbanana","elephant","bush"] else "_0")
+		var mm=land._make_multimesh("Shrub_"+kind,_dry_grass if kind=="straw" else _mesh(model),land.foliage_material,plants[kind],0,82)
+		mm.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_brush[key].append(mm)
+
+# Warm seed heads and olive stems in the rain shadow. Keep the original grass
+# mesh's wind weights and texture coordinates.
+func _oats()->ArrayMesh:
+	var arr=_mesh("grass_1").surface_get_arrays(0)
+	var colors:PackedColorArray=arr[Mesh.ARRAY_COLOR]
+	var vertices:PackedVector3Array=arr[Mesh.ARRAY_VERTEX]
+	for i in colors.size():
+		var hue=Color(.18,.12,.039).lerp(Color(.87,.54,.12),smoothstep(0.,.61,vertices[i].y))
+		hue.a=colors[i].a
+		colors[i]=hue
+	arr[Mesh.ARRAY_COLOR]=colors
+	var oats=ArrayMesh.new()
+	oats.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr)
+	return oats
 
 func _highlands() -> void:
 	const North = preload("res://scripts/world/north_road.gd")

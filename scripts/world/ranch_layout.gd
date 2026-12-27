@@ -175,7 +175,7 @@ static func shore_z(x: float) -> float:
 	var y := 102.0 + 18.5 * exp(-pow((x - DOCK_X) / 15.0, 2.0))
 	y += (2.6 * sin(x * 0.083 + 0.6) + 1.3 * sin(x * 0.21 + 2.0)) * smoothstep(16.0, 46.0, ax)
 	if x > 0.0:
-		y += 150.0 * smoothstep(96.0, 196.0, x) - 11.0 * smoothstep(50.0, 84.0, x)
+		y += 150.0 * smoothstep(182.0, 270.0, x) - 11.0 * smoothstep(50.0, 84.0, x)
 	else:
 		y += 168.0 * smoothstep(86.0, 172.0, ax) - 9.0 * smoothstep(48.0, 80.0, ax)
 	return y
@@ -186,7 +186,10 @@ static func inland(x: float, z: float) -> float:
 	if p.y < 40.0:
 		return 60.0
 	var slope := shore_z(p.x + 1.0) - shore_z(p.x - 1.0)
-	return (shore_z(p.x) - p.y) / sqrt(1.0 + slope * slope * 0.25)
+	# Blend into the coastal shelf instead of dropping the inland hills
+	# discontinuously at local y = 40 on the sides of each cove.
+	var distance := (shore_z(p.x) - p.y) / sqrt(1.0 + slope * slope * 0.25)
+	return lerpf(60.,distance,smoothstep(40.,78.,p.y))
 
 static func in_sea(x: float, z: float) -> bool:
 	return inland(x, z) < 0.0

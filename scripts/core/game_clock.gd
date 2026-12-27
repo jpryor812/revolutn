@@ -28,13 +28,14 @@ func advance(game_minutes: float) -> void:
 	var remaining := maxf(0.0,game_minutes)
 	while remaining > 0 and not held():
 		var before := minute
-		minute = minf(minf(1440.0, hold_at), before + remaining)
+		minute = minf(minf(floorf(before)+1.0, hold_at), before + remaining)
+		if minute<=before: break
 		remaining -= minute-before
 		for m in range(floori(before)+1,floori(minute)+1):
 			minute_passed.emit(day,m)
 			if m%60==0: hour_reached.emit(day,(m/60)%24)
 		advanced.emit()
-		if minute < 1440.0: break
+		if minute < 1440.0: continue
 		minute = 0.0
 		day += 1
 		day_started.emit(day)

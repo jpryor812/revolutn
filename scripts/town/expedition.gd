@@ -43,11 +43,20 @@ func reset():
 	trail.setup(self)
 	if not c.has("camps"):
 		c.camps=[]
-		for i in 12: add_camp(false,"Army" if i in [0,4,8] else "Bandits")
+		c.camp_target=28
+		for i in c.camp_target: add_camp(false,"Army" if i in [0,4,8,12,16,20,24,27] else "Bandits")
 	for kind in ["Bandits","Army"]:
 		if not c.has(kind+"_cleared"):
 			c[kind+"_cleared"]=camps.filter(func(b):return b.clear and b.kind==kind).size()
 	for i in camps.size():
+		# A saved camp may predate the ports. Move only the tent coordinates
+		# so references from active requests and remaining troops survive.
+		var b=camps[i]
+		if b.kind!="Palace" and m.world.terrain.Sites.reserved(at(b),15.):
+			if add_camp(false,b.kind)>=0:
+				var replacement=camps.pop_back()
+				b.x=replacement.x
+				b.z=replacement.z
 		build(i)
 	for i in VL.HUTS.size():
 		var hut=m.company.scene.village.get_node_or_null("Hut%d"%i)
@@ -59,27 +68,54 @@ func reset():
 func at(b): return Vector2(b.x,b.z)
 
 func obstructed(p:Vector2,clearance:float) -> bool:
-	for obstacle in m.world.terrain.obstacles:
-		if p.distance_squared_to(obstacle[0])<pow(clearance+float(obstacle[1]),2): return true
-	return false
+	return m.world.terrain.obstructed(p,clearance)
 
-func add_camp(hidden=true,kind=""):
+# Divide the playable inland area at its midpoint. The southern ocean extends
+# well beyond the last usable clearing, so the map bounds aren't symmetrical.
+static func camp_region(p:Vector2)->int:
+	return int(p.x>0.)+2*int(p.y> -810.)
+
+func _camp_site(hidden:bool,kind:String)->Vector2:
 	var cam=get_viewport().get_camera_3d()
-	var sites=m.world.terrain.glades.duplicate()
+	var land=m.world.terrain
+	var league=m.company.competition
+	var flags=land.Sites.ORIGINS.duplicate()
+	for k in league.VILLAGES.size()+league.POSTS.size():flags.append(league.place(k))
+	var best=Vector2.INF
+	var score=0.
+	var samples=0
+	# Prefer clearings with fewer camps of this faction. If a district runs
+	# out of safe sites, keep the other districts available as a fallback.
+	var counts=[0,0,0,0]
+	for b in camps:
+		if b.kind==kind:counts[camp_region(at(b))]+=1
+	var least=counts.min()
+	var sites=[]
+	for site in land.glades:
+		if counts[camp_region(site)]==least:sites.append(site)
 	sites.shuffle()
-	for attempt in 600:
+	var regions=range(4).filter(func(i):return counts[i]==least)
+	for attempt in 1500:
 		var prepared=attempt<sites.size()
-		var p=sites[attempt] if prepared else Vector2(rng.randf_range(-508,550),rng.randf_range(-795,164))
-		if p.distance_to(VL.RL.CENTER)<155 or p.distance_to(m.company.Road.CENTER)<60: continue
-		if camps.any(func(b):return at(b).distance_to(p)<77): continue
-		var league=m.company.competition
-		var blocked=false
-		for k in league.VILLAGES.size():
-			if p.distance_to(league.place(k+3))<47: blocked=true
-		for k in league.POSTS.size():
-			if p.distance_to(league.place(league.post_key(k)))<40: blocked=true
+		if attempt==sites.size() and best.is_finite():break
+		var p:Vector2
+		if prepared:p=sites[attempt]
+		else:
+			# Mountain districts have fewer prepared glades. Search for natural
+			# clearings there before falling back to the entire island.
+			var region=regions[rng.randi_range(0,regions.size()-1)] if attempt<1200 else rng.randi_range(0,3)
+			p=Vector2(rng.randf_range(0,1110) if region%2 else rng.randf_range(-1110,0),
+				rng.randf_range(-810,145) if region>=2 else rng.randf_range(-1800,-810))
+		# Sample several clearings so adjacent tents don't monopolize a valley.
+		var gap:=350.
+		for b in camps:gap=minf(gap,at(b).distance_to(p))
+		if gap<175.:continue
+		if flags.any(func(pos):return p.distance_squared_to(pos)<100.*100.):continue
+		if land.sensitive(p,85.) or land.Sites.reserved(p,29.):continue
+		if p.distance_to(VL.RL.CENTER)<175 or p.distance_to(Vector2(142,62))<95:continue
 		if c.trails.any(func(q):return at(q).distance_to(p)<38): continue
-		if Road.paths(p)<10 or blocked or m.world.terrain.water_depth(p.x,p.y)>.1: continue
+		if minf(Road.paths(p),Road.track(p))<12 or land.near_water(p.x,p.y,12.) or land.water_depth(p.x,p.y)>.05:continue
+		var blocked=false
 		var pt=m.company.scene.point(p)
 		if not prepared:
 			for offset in [Vector2(6,3),Vector2(-6,3),Vector2(0,-8)]:
@@ -87,13 +123,23 @@ func add_camp(hidden=true,kind=""):
 			if blocked: continue
 		if obstructed(p,2.) or obstructed(p+Vector2(-4,0),2.2) or obstructed(p+Vector2(4,0),2.2) or obstructed(p+Vector2(0,-6),2.2): continue
 		if hidden and (pt.distance_to(m.survivor.global_position)<90 or cam and cam.is_position_in_frustum(pt)): continue
-		var index=camps.size()
-		camps.append({"x":p.x,"z":p.y,"clear":false,"seen":false,"kind":kind if kind!="" else ("Bandits" if index%2 else "Army"),"left":rng.randi_range(4,6)+int(t.day/3)})
-		var b=camps.back()
-		if b.kind=="Bandits": b.left=[4,6,10][camps.filter(func(row):return row.kind=="Bandits").size()%3]
-		if hidden: build(index)
-		return index
-	return -1
+		if gap>score:
+			score=gap
+			best=p
+		samples+=1
+		if gap>=350. or samples==4:break
+	return best
+
+func add_camp(hidden=true,kind=""):
+	if kind=="":kind="Bandits" if camps.size()%2 else "Army"
+	var p=_camp_site(hidden,kind)
+	if not p.is_finite():return -1
+	var index=camps.size()
+	camps.append({"x":p.x,"z":p.y,"clear":false,"seen":false,"kind":kind,"left":rng.randi_range(4,6)+int(t.day/3)})
+	var b=camps.back()
+	if b.kind=="Bandits": b.left=[4,6,10][camps.filter(func(row):return row.kind=="Bandits").size()%3]
+	if hidden: build(index)
+	return index
 
 func close_gate():
 	var i=camps.find_custom(func(b):return b.kind=="Palace")
@@ -127,11 +173,12 @@ func build(i):
 	add_child(n)
 	bases[i]=n
 	n.position=m.company.scene.point(at(b))
+	n.visible=n.position.distance_to(m.survivor.global_position)<250.
 	if not b.has("size"): b.size=clampi(int(b.left)/3,1,3)
 	if b.clear and not b.has("cleared_on"): b.cleared_on=t.day
 	if not b.has("loot"):
 		var roll=rng.randf()
-		b.loot="civilian" if roll<.2 else ("crate" if roll<.48 else ("cash" if roll<.77 else "empty"))
+		b.loot="civilian" if roll<.2 else ("crate" if roll<.48 else "cash")
 		b.hidden_cash=rng.randi_range(5,15)
 		b.searched=false
 	if b.kind=="Palace":
@@ -185,7 +232,8 @@ func morning(day):
 	if not c.has("camps"): return
 	if is_instance_valid(trail): trail.new_day(day)
 	var active=camps.filter(func(b):return not b.clear)
-	if day%2==1 and active.size()<10 and camps.size()<16: add_camp()
+	var baseline:=int(c.get("camp_target",12))
+	if day%2==1 and active.size()<baseline-2 and camps.size()<baseline+4: add_camp()
 	if not active.any(func(b):return b.kind=="Army"):
 		for depot in camps:
 			if depot.kind=="Army" and depot.clear and day-depot.get("cleared_on",0)>=5:
@@ -250,7 +298,7 @@ func union_check():
 	c.union_prompt_after=t.trade.now()+60
 	m.story.card.open(func():return {"title":"The workers organize","who":"PLATANERA   /   25 CITIZENS",
 		"text":"Our labor fills every hold. Will you give the workforce a share of each completed contract?",
-		"items":[{"text":"Accept   •   Permanent 3% worker dividend","note":"One collective share of gross contract income, paid at 10 am.","do":union_choice.bind(true)},
+		"items":[{"text":"Accept   •   Permanent 3% worker dividend","note":"One collective share of gross contract income, paid when the buyer pays.","do":union_choice.bind(true)},
 		{"text":"Refuse   •   Workers lose two levels","note":"Minimum level 1. Recover one level per five working paydays.","do":union_choice.bind(false)}],"close":"Remind me in an hour"})
 
 func union_choice(accept):
@@ -287,8 +335,8 @@ func away_events(home):
 			for crate in t.crates_at("donkey"):
 				t._move(crate,"spoiled" if t.trade.rotten(crate) else "store",VL.STOREHOUSE)
 			m.story.wire.notice("CANELA ARRIVED","Crates delivered. Any overflow is beside the warehouse.")
-		if home and t.trade.now()>=c.pack_eta: c.erase("pack_eta")
-	if home or m.town_world.raid.active or t.day<3 or t.day%2==0 or c.get("theft_day",0)==t.day: return
+		if (home or t.learned(17)) and t.trade.now()>=c.pack_eta: c.erase("pack_eta")
+	if c.get("bay","race")!="race" or home or m.town_world.raid.active or t.day<3 or t.day%2==0 or c.get("theft_day",0)==t.day: return
 	c.theft_day=t.day
 	var route="road" if t.day==3 or rng.randf()<.5 else "dock"
 	var guards=t.home_guards().filter(func(p):return p.bonked<=0 and t.gun_of(p)!="" and ("road" if p.post!=-1 else p.get("watch","road"))==route)
@@ -317,7 +365,7 @@ func clock_tick():
 	union_check()
 	if m.exploring and not m.survivor.dead:
 		away_events(at_home())
-	if not m.exploring or m.day.clock.day!=m.day.FIRST_GARRISON-1 or m.day.clock.minute<360 or c.get("envoy",false): return
+	if m.day.prologue() or not m.exploring or m.day.clock.day!=m.day.FIRST_GARRISON-1 or m.day.clock.minute<360 or c.get("envoy",false): return
 	c.envoy=true
 	c.intel=maxi(2,int(c.get("intel",0)))   # even if you never found their orders, now you know
 	var n=preload("res://scripts/town/bystander.gd").new()
@@ -369,7 +417,7 @@ func move_scouts():
 			scouts.erase(k)
 
 func _process(dt):
-	if not m.exploring: return
+	if not m.exploring or m.company.competition.mine.inside: return
 	if not is_same(c,loaded): reset()
 	move_scouts()
 	var player=m.survivor.global_position
@@ -399,6 +447,7 @@ func _process(dt):
 		var b=camps[i]
 		var p=bases[i].position
 		var d=p.distance_to(player)
+		bases[i].visible=d<250.
 		if d<62 and not b.seen:
 			b.seen=true
 			m.hud.toast("%s camp %d marked on M"%[b.kind,i+1])
@@ -482,6 +531,7 @@ func rings() -> Array:
 		if q.stage!=1: continue
 		if q.job in [2,7]: out.append({"at":Vector2(q.tx+8,q.tz-7),"r":26.,"for":"Patrol • %d left"%q.left})
 		if q.job in [0,6]: out.append({"at":Vector2(q.tx+6,q.tz-8),"r":19.,"for":"Donkey"})
+		if trail.escort(q.job): out.append({"at":Vector2(q.tx,q.tz),"r":22.,"for":"Traveler’s village"})
 		if q.job==3 and not camps[q.camp].seen: out.append({"at":at(camps[q.camp])+Vector2(20,-18),"r":45.,"for":"Brother"})
 	return out+league.quest_rings()
 
@@ -541,7 +591,8 @@ func guard_option(p):
 		return {"text":"Return to village defense","do":toggle_guard.bind(p)}
 	var current=t.person(c.get("companion",""))
 	var why=""
-	if not current.is_empty() and t.traveling(current): why=current.name+" is already with you"
+	if not t.learned(18):why="Learn The Buddy System in Explorer"
+	elif not current.is_empty() and t.traveling(current): why=current.name+" is already with you"
 	elif t.gun_of(p)=="": why="Issue a gun first"
 	elif p.has("turret"): why="Release from turret duty first"
 	return {"text":"Come with me   •   −%d village defense"%t.guard_defense(p),"note":"One armed guard can travel with you. Talk again to send them home.","off":why,"do":toggle_guard.bind(p)}
@@ -564,20 +615,57 @@ func toggle_guard(p):
 func free_beds():
 	return int(m.campaign.community.levels()[-1][1])-t.present().size()
 
-func rescue():
-	if free_beds()<1:
-		m.story.say("No spare beds. Build housing and come back to invite them.")
-		return false
-	var name=["Celia","Mateo","Julia","Bruno","Lola"].pick_random()+" "+["Valle","Díaz","Cruz","Paz"].pick_random()
-	var p=t.add_resident(name,VL.PLAZA)
-	t.arrive_with(p,["logger","guard","farmer","shipper"].pick_random(),rng.randi_range(2,4))
-	p.about="Rescued on the frontier."
-	p.line="Thank you for getting me out of there."
-	m.town_world.spawn_worker(p)
-	m.campaign.community.allocate()
-	m.town_world.sync()
-	m.story.say(name+" reached the plaza. Open Hiring to assign work.")
-	return true
+func rescue(source:Dictionary,camp:=-1):
+	if not source.has("candidate"):
+		source.candidate={"name":["Celia","Mateo","Julia","Bruno","Lola"].pick_random()+" "+["Valle","Díaz","Cruz","Paz"].pick_random(),
+			"job":["logger","guard","farmer","shipper","miner","botanist","recruiter"].pick_random(),"level":rng.randi_range(2,4)}
+	var who=source.candidate
+	var league=m.company.competition
+	var items=[{"text":"Invite home","note":"One bed • Assign a job in Hiring","off":"No spare bed" if free_beds()<1 else "","do":place_rescue.bind(source,camp,-1)}]
+	if t.civic.get("bay","") in ["home","race"] and t.civic.get("estates",{}).has("bay"):
+		items.append({"text":"Send to Bahía Bonita","note":"Lives locally • +1 plantation defense","do":place_rescue.bind(source,camp,-2)})
+	for k in league.s.villages.size():
+		var v=league.s.villages[k]
+		if v.owner==0 and v.has("site"):
+			items.append({"text":"Send to "+v.name,"note":"Lives locally • +3 loyalty, up to 100","do":place_rescue.bind(source,camp,k)})
+	m.story.card.open(func():return {"title":who.name,"who":"Freed civilian","text":"%s level %d   •   All other trades level 1"%[t.JOB_NAMES[who.job],who.level],"items":items,"close":"Leave here"})
+	return false
+
+func place_rescue(source,camp,k):
+	if source.get("searched",false): return
+	var who=source.candidate
+	if k==-2:
+		var bay=t.civic.estates.bay
+		if not bay.has("refugees"):bay.refugees=[]
+		bay.refugees.append(who.duplicate())
+		bay.defense=int(bay.get("defense",0))+1
+		m.story.say(who.name+" settled in Bahía Bonita.")
+	elif k<0:
+		if free_beds()<1: return
+		var p=t.add_resident(who.name,VL.PLAZA)
+		t.arrive_with(p,who.job,int(who.level))
+		p.about="Rescued on the frontier."
+		p.line="Thank you for getting me out of there."
+		m.town_world.spawn_worker(p)
+		m.campaign.community.allocate()
+		m.town_world.sync()
+		m.story.say(who.name+" reached the plaza. Open Hiring to assign work.")
+	else:
+		var league=m.company.competition
+		var v=league.s.villages[k]
+		if v.owner!=0: return
+		var site=t.civic.estates[v.site]
+		if not site.has("refugees"): site.refugees=[]
+		site.refugees.append(who.duplicate())
+		site.loyalty=mini(100,int(site.loyalty)+3)
+		v.support[0]=site.loyalty
+		m.story.say(who.name+" settled in "+v.name+".")
+	source.searched=true
+	m.story.card.close()
+	if camp==-2: trail.finish_convoy()
+	if camp>=0:
+		bases[camp].queue_free()
+		build(camp)
 
 func recover(n,where):
 	c.grown=t.crates_grown()
@@ -586,11 +674,13 @@ func recover(n,where):
 func search(i):
 	var b=camps[i]
 	if not b.clear or b.searched: return
+	if b.loot not in ["cash","civilian","crate"]: b.loot="crate"
 	match b.loot:
 		"civilian":
-			if not rescue(): return
+			rescue(b,i)
+			return
 		"crate":
-			var stock=int(b.get("remaining",mini(int(b.size),2)))
+			var stock=int(b.get("remaining",2))
 			var n=mini(2-t.count("pack")-int(m.town_world.carried>0),stock)
 			if n<=0:
 				m.story.say("Pack full. Unload at the dock or storehouse first.")
@@ -604,7 +694,6 @@ func search(i):
 		"cash":
 			t.book(int(b.hidden_cash),"finds","Money in a tent")
 			m.story.say("Found $%d under the cot."%b.hidden_cash)
-		_: m.story.say("Just an old sock and a very ripe peel.")
 	b.searched=true
 	bases[i].queue_free()
 	build(i)
@@ -660,6 +749,9 @@ func pins():
 		out.append([at(b),"%s %d"%( [b.kind,i+1] ),"9f4331" if not b.clear else "e7e3cd",status])
 	var league=m.company.competition
 	if league.active:
+		for i in league.posts.places:
+			if league.s.firms[i].get("visited_office",false):
+				out.append([league.posts.places[i],league.firm(i)+" HQ",league.posts.COLORS[i],league.posts.metric(i)])
 		for q in league.race.state.get("scouts",[]):
 			out.append([league.race.scout_point(q),league.firm(int(q.firm))+" scout","dc794c","Following a lead • "+league.ui.when(q.end)])
 			out.append([league.place(int(q.key)),"Scout destination","f8bd50","Beat them here • "+league.ui.when(q.end)])
@@ -673,7 +765,7 @@ func pins():
 		for q in c.trails:
 			if q.stage==3 or not q.seen: continue
 			var idx=int(q.job)
-			var dest=trail.destination(q) if q.stage==1 and idx==5 else at(q)
+			var dest=trail.destination(q) if q.stage==1 and trail.escort(idx) else at(q)
 			out.append([dest,"! "+trail.JOBS[idx],"fff15d","Collect reward" if q.stage==2 else (trail.BRIEF[idx] if q.stage==1 else "Talk to the traveler")])
 		var convoy=c.get("convoy",{})
 		if not convoy.is_empty() and not convoy.done and (convoy.intel or convoy.seen):

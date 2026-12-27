@@ -1,0 +1,14 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Metal 4.0 - Forward+ - Using Device #0: Apple - Apple M3 Pro (Apple9)
+PROFILE macOS max 30 size (1440, 900) fleet ["schooner", "coaster", "freighter", "liner", "coaster", "freighter"]
+FRAME harbor fps 30.1150293738651 median 33.029ms p95 35.123ms static MiB 421.76806640625 draw calls 3529.0
+FRAME home fps 30.0013100572058 median 33.575ms p95 34.563ms static MiB 422.012540817261 draw calls 2684.0
+LOADED [["chencho", 1, 75], ["tomas", 1, 60]]
+PAGE Production (935.9999, 724.0) body (887.0, 1767.0)
+PAGE Logistics (935.9999, 724.0) body (887.0, 1593.0)
+PAGE Markets (935.9999, 724.0) body (895.0, 603.0)
+PAGE Revolution (935.9999, 724.0) body (887.0, 1225.0)
+FRAME remote service fps 29.9991800224127 median 33.813ms p95 34.824ms static MiB 431.243278503418 draw calls 1318.0
+IN VIEW 12
+COMBAT 24
+FRAME combat fps 23.5196718535383 median 49.968ms p95 50.049ms static MiB 442.861830711365 draw calls 2484.0

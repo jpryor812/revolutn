@@ -4,11 +4,13 @@ extends Button
 const Town=preload("res://scripts/town/town.gd")
 const Paper=preload("res://scripts/ui/paper.gd")
 const Production=preload("res://scripts/overhead/production.gd")
+const Freight=Production.Freight
 var journal
 var change=[]
 var popup:PanelContainer
 var explanation=""
 var pending=0
+var as_of=0.
 
 func configure(panel,request):
 	journal=panel
@@ -16,6 +18,10 @@ func configure(panel,request):
 	explanation=tooltip_text
 	tooltip_text=""
 	mouse_entered.connect(schedule)
+	focus_entered.connect(func():
+		if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): schedule())
+	focus_exited.connect(dismiss)
+	pressed.connect(dismiss)
 	mouse_exited.connect(dismiss)
 	tree_exiting.connect(dismiss)
 	visibility_changed.connect(func():
@@ -31,6 +37,7 @@ func dismiss():
 
 func schedule():
 	dismiss()
+	if is_instance_valid(journal.comparing): journal.comparing.dismiss()
 	journal.comparing=self
 	var ticket=pending
 	await get_tree().create_timer(.20,true,false,true).timeout
@@ -38,8 +45,11 @@ func schedule():
 	show_comparison()
 
 func show_comparison():
+	as_of=journal.office.town.trade.now()
 	popup=make_panel(explanation)
-	if not popup: return
+	if not popup:
+		dismiss()
+		return
 	# Draw in the journal's canvas, outside the clipping scroll container.
 	popup.top_level=true
 	popup.z_index=100
@@ -60,9 +70,9 @@ static func snapshot(t):
 		sim.set(field,t.get(field))
 	for field in ["people","plots","crates","civic","towers","cart","ledger","crafted"]:
 		sim.set(field,t.get(field).duplicate(true))
-	for field in ["rep","loading","spot_today","_sailed_day"]:
+	for field in ["rep","loading","spot_today","_sailed_day","_next_id","_offered_day"]:
 		sim.trade.set(field,t.trade.get(field))
-	for field in ["contracts","voyages","owned"]:
+	for field in ["contracts","voyages","receipts","offers","owned","history"]:
 		sim.trade.set(field,t.trade.get(field).duplicate(true))
 	return sim
 
@@ -71,7 +81,7 @@ static func metrics(panel,t):
 	var harvest=0
 	for q in t.minded_plants():
 		if t.person(q.minder).get("state","")!="bonked": harvest+=t.yield_next_day(q)
-	var profits=panel.ledger(t).profit
+	var profits=panel.ledger(t,f.plan).profit
 	var daily=0.
 	for v in profits: daily+=v
 	var tr=t.trade
@@ -85,19 +95,35 @@ static func metrics(panel,t):
 		var rate=0.
 		for p in t.with_job(role): rate+=1440./t.load_minutes(p)
 		loads[role]=snappedf(rate,.01)
-	var research=0
-	for p in t.with_job("botanist"): research+=t.level(p,"botanist")
+	var research=preload("res://scripts/town/lab_tree.gd").per_day(t)
 	var radio=0
 	for p in t.with_job("recruiter"): radio+=t.radio_hours(p)
 	var visits=0
 	for id in t.Shops.LIST: visits+=t.Shops.visitors(t,id)
 	var guards=0
 	for p in t.home_guards(): guards+=t.guard_defense(p)
+	var upkeep=0
+	var slots=0
+	var drivers=0
+	var daily_pickup=0
+	for rig in Freight.routes(t).values():
+		upkeep+=Freight.upkeep(rig)
+		slots+=Freight.capacity(rig)
+		if rig.driver!="" and not rig.has("paused") and not rig.has("threat"):
+			drivers+=1
+			var minutes=Freight.cycle(t,rig)
+			if minutes>0 and is_finite(minutes): daily_pickup+=floori(Freight.capacity(rig)*1440./minutes)
+	var paid=0
+	for o in tr.open_contracts():
+		if f.plan[o.id].left==0: paid+=tr.total(o)-o.get("paid",0)
 	return {
+		"Home plots":t.capacity(),"Crates / harvest":t.yield_size(),"Reserve":t.reserve,
+		"Vehicle slots":slots,"Vehicle upkeep / day":upkeep,"Drivers":drivers,"Haul limit / day":daily_pickup,
+		"Order slots":tr.slots(),"Gross due on full orders":paid,
 		"New orders after 15m":sales,"Wood loads / day":loads.logger,"Ore loads / day":loads.miner,
 		"Research / day":research,"Shop visits / day":visits,"Radio hours saved":radio,"Guard defense":guards,
 		"Harvest / 24h":harvest,"Growth cycle":Production.duration(t.grow_minutes()),"Guards at home":t.home_guards().size(),"Staff wages / day":t.daily_wages(),
-		"Storage capacity":t.storage_limit(),"Export window":Production.duration(tr.shelf_minutes()*2./3./t.storage_rate()),
+		"Storage capacity":t.storage_limit(),"Export window":Production.duration(tr.export_age({})/t.storage_rate()),
 		"Storage life":Production.duration(tr.shelf_minutes()/t.storage_rate()),
 		"Fruit aging at sea":"%d%%"%roundi(tr.sea_ageing()*100),
 		"Fleet capacity":capacity,"Fleet / day":tr.daily_cost(tr.next_sailing()),
@@ -106,11 +132,14 @@ static func metrics(panel,t):
 
 static func compare(panel,request):
 	var sim=snapshot(panel.office.town)
+	var start=sim.money
+	var log_size=sim.ledger.size()
 	var before=metrics(panel,sim)
 	var title=""
 	var cost=0
 	var kind=request[0]
 	var id=request[1]
+	var extras=[]
 	var keep=["Next shipment","Contract shortage","Est. profit / day"]
 	match kind:
 		"job":
@@ -121,6 +150,111 @@ static func compare(panel,request):
 				if not sim.assign(id,role): return {}
 			elif not sim.hire(id,role): return {}
 			keep.append_array(["Harvest / 24h","Staff wages / day"])
+		"dismiss":
+			title="Dismiss "+sim.person(id).name
+			sim.dismiss(id)
+			keep.append("Staff wages / day")
+		"expand":
+			title="Expand the grove"
+			sim.expand()
+		"yield":
+			title="Increase yield"
+			sim.upgrade_yield()
+			keep.append("Harvest / 24h")
+		"reserve":
+			title="Keep crates for local use"
+			sim.set_reserve(id)
+		"routing":
+			title="Harvest priority"
+			extras.append(["Priority",sim.civic.get("routing","shops").capitalize(),str(id).capitalize()])
+			Production.route(sim,id)
+		"policy":
+			title=str(id).capitalize()
+			Production.policy(sim,id)
+			extras.append(["Automatic action","Off" if sim.civic[id] else "On","On" if sim.civic[id] else "Off"])
+		"sign","bid","starter":
+			if kind=="bid":
+				var tender=request[2].duplicate(true)
+				tender.price=request[3]
+				sim.trade.offers.push_front(tender)
+			if kind=="starter":
+				sim.route_harvest(false)
+				var lesson=sim.trade.starter(0,sim.trade.sure_day(4))
+				sim.trade.offers.push_front(lesson)
+				id=lesson.id
+			title=("If awarded • " if kind=="bid" else "Sign • ")+sim.trade.contract(id).city
+			if not sim.trade.accept(id): return {}
+			keep.append("Gross due on full orders")
+		"cancel":
+			title="Cancel • "+sim.trade.contract(id).city
+			var old_rep=sim.trade.rep
+			sim.trade.cancel(id)
+			extras.append(["Reputation",old_rep,sim.trade.rep])
+			keep.append("Gross due on full orders")
+		"shop":
+			var spec=sim.Shops.LIST[id]
+			title=spec[0]
+			cost=Production.Catalog.get_def(id).price
+			var visits=sim.Shops.visitors(sim,id,1)
+			var units=sim.Shops.units_per_customer(id)*visits
+			extras.append(["Visits / day at L1",0,visits])
+			extras.append(["Stock needed / day",0,"%d crates"%ceili(float(units)/spec[4])])
+			extras.append(["Gross / day at L1","$0","$%d"%int(units*spec[3]/2)])
+		"fertilize":
+			title="Compost • next 24 hours"
+			if not sim.fertilize(): return {}
+			keep.append("Harvest / 24h")
+			extras.append(["Spoiled crates",sim.count("spoiled")+4,sim.count("spoiled")])
+		"loading":
+			title="Load "+sim.trade.contract(id).city+" first"
+			sim.trade.set_loading(id)
+		"manifest":
+			title="Change load • vessel %d"%(id+1)
+			sim.trade.assign_load.callv(request.slice(1))
+		"layup":
+			title="Service • vessel %d"%(id+1)
+			sim.trade.toggle_layup(id)
+			keep.append("Fleet / day")
+		"sell":
+			title="Release "+sim.trade.fleet()[id]
+			sim.trade.sell_boat(id)
+		"vehicle":
+			title=Freight.RIGS[id][0]
+			if Freight.buy(sim,id)=="": return {}
+			keep.append("Drivers")
+		"driver","stop","car","retire","optimize":
+			var rig=Freight.routes(sim)[id]
+			var cycle=Freight.cycle(sim,rig)
+			title=Freight.RIGS[rig.kind][0]+" • "+kind
+			match kind:
+				"driver":
+					if not Freight.assign(sim,id,request[2]): return {}
+					keep.append("Harvest / 24h")
+				"stop": Freight.toggle_stop(sim,id,request[2])
+				"car": Freight.add_car(sim,id)
+				"retire": Freight.retire(sim,id)
+				"optimize": Freight.optimize(sim,id)
+			if kind!="retire":
+				var after_cycle=Freight.cycle(sim,rig)
+				extras.append(["Round trip",Production.duration(cycle) if is_finite(cycle) else "Blocked",Production.duration(after_cycle) if is_finite(after_cycle) else "Blocked"])
+		"estate","road","rail","lease","defense":
+			var site=sim.civic.estates[id]
+			var prior=site.duplicate(true)
+			title=site.name+" • "+(str(request[2]) if kind=="estate" else kind)
+			match kind:
+				"road": Freight.road(sim,id)
+				"rail": Freight.connect_site(sim,id)
+				"lease": Freight.Track.lease(sim,id)
+				"defense": Freight.Safety.reinforce(sim,site)
+				"estate": Freight.improve(sim,id,request[2])
+			for key in ["trees","plots","capacity","speed","defense"]:
+				if prior.get(key)!=site.get(key): extras.append([key.capitalize(),prior.get(key,1 if key=="speed" else 4),site[key]])
+			if kind in ["lease","rail"]: extras.append(["Track","Offline","Linked" if Freight.Track.path(sim,id) else "Upstream break"])
+			if kind=="estate" and request[2] in ["plant","replace"]: extras.append(["New trees ready","—","24h"])
+		"market":
+			title="Finance "+sim.trade.US.city_name(id)
+			if not sim.trade.US.buy(sim,id): return {}
+			extras.append(["Market access","Closed","Tomorrow"])
 		"boat":
 			cost=sim.trade.boat_price(id)
 			if not cost: return {}
@@ -134,7 +268,10 @@ static func compare(panel,request):
 			var facilities=sim.civic.get("facilities",{}).duplicate()
 			facilities[id]=true
 			sim.set_facilities(facilities)
-			keep.append_array(["Storage capacity","Export window","Storage life"] if id!="ice_hold" else ["Fruit aging at sea"])
+			if id=="research_bench": keep.append("Research / day")
+			elif id=="compost": extras.append(["Use 4 spoiled crates","—","Feed 8 trees"])
+			elif id=="ice_hold": keep.append("Fruit aging at sea")
+			else: keep.append_array(["Storage capacity","Export window","Storage life"])
 		"upgrade":
 			var def=sim.trade.upgrade(id)
 			title=def.name
@@ -142,16 +279,30 @@ static func compare(panel,request):
 			sim.trade.owned[id]=true
 			if def.has("shelf"): keep.append_array(["Export window","Storage life"])
 			if def.has("hold"): keep.append("Fleet capacity")
+	# Capital outlay is shown once, separately from the operating forecast.
+	if sim.money!=start: cost=start-sim.money
+	sim.ledger.resize(log_size)
 	var after=metrics(panel,sim)
-	var rows=[]
+	var rows=extras
+	if cost: rows.push_front(["Cash",start,start-cost])
 	for key in before:
 		if key in keep or before[key]!=after[key]:
 			rows.append([key,before[key],after[key]])
-	return {"title":title,"rows":rows,"cost":cost}
+	var delta=after["Est. profit / day"]-before["Est. profit / day"]
+	var note=""
+	if cost>0 and delta>0 and kind!="cancel":
+		note="Cost recovered in about %.1f days only if the forecast gain repeats."%(cost/delta)
+	if kind=="shop": note="Example with a level 1 seller and sufficient stock, before wages and fines. The shop starts unstaffed."
+	if kind=="bid": note="Assumes the offered price wins. Stock and rival bids can change before close."
+	if kind=="sign" and after["Contract shortage"]>0: note="At risk. Forecast excludes full payment for short orders."
+	if kind=="vehicle": note="No trips until a farmer is assigned. Driver wages are already in payroll."
+	if kind=="expand": note="The plots start empty. Each new tree uses a seed crate."
+	if kind=="market": note="New buyers depend on shared demand. Future offers are excluded."
+	return {"title":title,"rows":rows,"cost":cost,"note":note}
 
 static func display(key,v):
 	if key=="New orders after 15m": return "+%d%%"%v
-	if key in ["Staff wages / day","Fleet / day","Est. profit / day"]:
+	if key in ["Cash","Gross due on full orders","Vehicle upkeep / day","Staff wages / day","Fleet / day","Est. profit / day"]:
 		return ("−" if v<0 else "")+Town.wage_text(absf(v))
 	return str(v)
 
@@ -164,7 +315,7 @@ func make_panel(original:String) -> PanelContainer:
 	var stack=VBoxContainer.new()
 	panel.add_child(stack)
 	var green=Color("175446")
-	var title=Paper.label(result.title+("   •   $%d upfront"%result.cost if result.cost else ""),15,green,Paper.stencil(),true)
+	var title=Paper.label(result.title+("   •   $%d upfront"%result.cost if result.cost>0 else "   •   $%d back"%-result.cost if result.cost<0 else ""),15,green,Paper.stencil(),true)
 	title.custom_minimum_size.x=345
 	stack.add_child(title)
 	var grid=GridContainer.new()
@@ -176,7 +327,7 @@ func make_panel(original:String) -> PanelContainer:
 			var changed=i==2 and row[1]!=row[2] and row[0]!=""
 			var color=green if i==2 or row[0]=="" else Paper.INK
 			if changed and (row[2] is float or row[2] is int):
-				var lower_better=row[0] in ["Staff wages / day","Fleet / day","Contract shortage"]
+				var lower_better=row[0] in ["Vehicle upkeep / day","Staff wages / day","Fleet / day","Contract shortage"]
 				if (row[2]>row[1])==lower_better: color=Paper.LABEL_RED
 			var text=display(row[0],row[i]) if i and row[0]!="" else row[i]
 			var cell=Paper.label(text,13,color,ThemeDB.fallback_font)
@@ -184,7 +335,7 @@ func make_panel(original:String) -> PanelContainer:
 			else: cell.size_flags_horizontal=SIZE_EXPAND_FILL
 			grid.add_child(cell)
 	stack.add_child(HSeparator.new())
-	for line in [original,"Profit averages today and four forecast days. Excludes purchase price and unsigned orders."]:
+	for line in [original,result.note,"Daily profit averages today and four forecast days. Excludes upfront costs and future offers."]:
 		if line=="" or line=="Compare before deciding": continue
 		var note=Paper.label(line,12,Color("655942"),ThemeDB.fallback_font,true)
 		note.custom_minimum_size.x=345

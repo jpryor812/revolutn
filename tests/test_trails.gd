@@ -11,7 +11,7 @@ func run():
 	m.story._accept()
 	for i in 3: await physics_frame
 	var ex=m.expedition
-	assert(ex.camps.size()==12 and ex.camps.filter(func(b):return b.kind=="Bandits").size()==9)
+	assert(ex.camps.size()==28 and ex.camps.filter(func(b):return b.kind=="Bandits").size()==20)
 	var trail=ex.trail
 	var t=ex.t
 	var g=m.company.competition
@@ -27,21 +27,21 @@ func run():
 			slope=maxf(slope,absf(b1.y-a.y))
 		print("Route ",z," steepest rise ",slope)
 		assert(slope<.9)
-	assert(g.markers.size()==26 and g.s.villages.size()==20)
+	assert(g.markers.size()==30 and g.s.villages.size()==20)
 	var gifts={}
 	for k in 20:
 		var flag=g.place(k+3)
 		assert(m.world.terrain.water_depth(flag.x,flag.y)<=.05)
 		for other in k: assert(flag.distance_to(g.place(other+3))>35)
-		for j in 6: assert(flag.distance_to(g.place(g.post_key(j)))>35)
+		for j in 10: assert(flag.distance_to(g.place(g.post_key(j)))>35)
 		gifts[g.s.villages[k].gift]=true
 		print(k," ",g.place(k+3))
 		var v=g.s.villages[k]
 		v.seats=k+3
 		v.rank=k
-		assert(g.volunteers(v).size()==k+6)
+		assert(g.volunteers(v).size()==(6 if k==4 else k+6))
 	assert(gifts.size()==20)
-	for k in 6: assert(not g.at_post(k).is_empty())
+	for k in 10: assert(not g.at_post(k).is_empty())
 	print("PASS villages and outposts")
 	m.management.enter()
 	for title in m.management.panel.TABS:
@@ -50,6 +50,16 @@ func run():
 		print("TAB ",title)
 	m.management.panel.hide()
 	m.management.leave()
+	var guided={}
+	var painted={}
+	assert(trail.signs.size()==13)
+	for i in trail.signs.size():
+		var names=trail.sign_routes(i)
+		for name_at in names.slice(0,2):painted[name_at]=true
+		assert(trail.gather_directions(i,names).size()>=3)
+		for destination in names:guided[destination]=true
+	assert(guided.size()==20 and painted.size()==20)
+	assert("Piedra Alta" in trail.sign_routes(2))
 	trail.directions(0)
 	assert(m.story.card.choose("La Ceiba"))
 	assert(t.civic.has("waypoint") and not g.s.villages[5].seen[0])
@@ -62,6 +72,8 @@ func run():
 	t.hire("beto","guard")
 	var p=t.person("lupe")
 	p.gun="38_revolver"
+	assert(ex.guard_option(p).off=="Learn The Buddy System in Explorer")
+	t.civic.founder={"18":true}
 	var defense=Stats.guard_points(t)
 	ex.toggle_guard(p)
 	assert(t.traveling(p) and Stats.guard_points(t)<defense and ex.guard_option(t.person("beto")).off!="")
@@ -107,7 +119,7 @@ func run():
 	m.story.card.close()
 	assert(t.money==cash+10)
 	print("PASS clear, pack and sales")
-	assert(t.civic.trails.size()==8)
+	assert(t.civic.trails.filter(func(q):return trail.escort(q.job)).size()==4)
 	for i in [0,1,2,5,6,7]:
 		var q=t.civic.trails[i]
 		var before=t.money
@@ -120,16 +132,17 @@ func run():
 			q.trinket="watch"
 		m.survivor.global_position=trail.point(trail.pos(q))
 		trail.update_jobs()
-		trail.offer(i)
-		assert(m.story.card.choose("Accept"))
+		if i!=7:
+			trail.offer(i)
+			assert(m.story.card.choose("Accept"))
 		trail.update_jobs()
 		if i in [0,1,6]: trail.recover(i)
 		if i in [0,6]:
 			trail.update_jobs()
 			assert(trail.owners.has(i) and trail.staged.has(i))
 		if i in [2,7]:
-			assert(not trail.guards.has(i))
-			assert(trail.destination(q).distance_to(trail.pos(q))>70)
+			assert(trail.guards.has(i)==(i==7))
+			assert((trail.destination(q).distance_to(trail.pos(q))>70)==(i==2))
 			m.survivor.global_position=trail.point(trail.destination(q))
 			trail.update_jobs()
 			for a in trail.guards[i].duplicate(): a.take_damage(9999.)
@@ -149,14 +162,15 @@ func run():
 	trail.finish(3)
 	assert(t.civic.trails[3].stage==3)
 	print("PASS trail jobs")
-	t.day=2
+	t.day=1
 	t.minute=470.
 	var o=t.trade.urgent_offer()
 	assert(o.urgent and o.ship_by==2 and o.expires<t.trade.next_sailing())
-	assert(m.management.panel.dashboard(m.campaign,t)[2].alert)
+	assert(m.management.panel.dashboard(m.campaign,t).any(func(row):return row.get("alert",false) and "Urgent order" in row.get("band","")))
 	assert(t.trade.accept(o.id))
 	for i in o.crates: t._new_crate("ship",ex.VL.DOCK)
-	t.minute=720.
+	t.day=2
+	t.minute=0.
 	t.trade.tick()
 	assert(t.trade.still_needed(o)==0)
 	t.trade._land(t.trade.voyages[0])
@@ -173,9 +187,10 @@ func run():
 	trail.inspect()
 	trail.claim(false)
 	assert(convoy.done and t.civic.freight.n==4)
+	var stored=t.count("store")
 	t.minute+=65
 	trail._process(.5)
-	assert(t.count("ship")>=4)
+	assert(not t.civic.has("freight") and t.count("store")==stored+4)
 	print("PASS urgent and interception")
 	var map=g.ui.map_view(Callable())
 	root.add_child(map)

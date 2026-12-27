@@ -11,7 +11,7 @@ func run():
 	m.story._accept()
 	for i in 3: await physics_frame
 	var ex=m.expedition
-	assert(ex.camps.size()==12 and ex.camps.filter(func(b):return b.kind=="Bandits").size()==9)
+	assert(ex.camps.size()==28 and ex.camps.filter(func(b):return b.kind=="Bandits").size()==20)
 	var trail=ex.trail
 	var t=ex.t
 	var g=m.company.competition
@@ -22,7 +22,7 @@ func run():
 	var r=g.race
 	var clock=m.day.clock
 	m.story.card.close()
-	assert(r.GOALS.size()==25)
+	assert(r.GOALS.size()==30)
 	assert(r.GOALS[24][1]==8)
 	assert(r.metrics(0)[6]==0 and r.metrics(0)[7]==0)
 	g.raid_event({"sent":6,"knocked_out":6,"guard_kos":3})
@@ -55,7 +55,7 @@ func run():
 	m.campaign.community.scan()
 	for j in 20: t._new_crate("store",Vector2.ZERO)
 	assert(t.count("store")==20 and t.count("ship")==0)
-	r.bid(b,-4)
+	r.bid(b,2-b.price)
 	r.bid(b,0)
 	assert(b.bids[0]==2)
 	m.save_settlement("Bid")
@@ -89,30 +89,30 @@ func run():
 	assert("three active" in r.barrier())
 	for v in g.s.villages.slice(0,3): v.owner=0
 	g.refresh()
-	t.money=6500
+	t.money=5001500
 	m.management.enter()
 	m.management.panel.open("Revolution")
 	r.confirm()
-	assert(m.story.card.choose("Commit $5,000"))
+	assert(m.story.card.choose("Commit $500,000"))
 	m.management.panel.hide()
 	m.management.leave()
-	assert(t.money==1500)
+	assert(t.money==4501500)
 	r.state.attempt.end=g.now()
 	r.tick()
-	assert(not g.won and r.state.retry[0]==g.now()+5*1440)
+	assert(not g.won and r.state.retry[0]==g.now()+3*1440)
 	print("PASS Minimum in every group, forfeiture and cooldown")
 	for v in g.s.villages.slice(3,6): v.owner=1
 	r.state.marks[1]=range(25)
-	g.s.firms[1].cash=5500
+	g.s.firms[1].cash=5000500
 	r.launch(1)
-	assert(g.s.firms[1].cash==500)
+	assert(g.s.firms[1].cash==4500500)
 	r.action("convoy")
 	r.action("convoy")
 	assert(r.response()==1)
 	r.action("camp")
 	assert(r.state.attempt.is_empty() and not g.won)
 	print("PASS Two distinct actions block a rival")
-	t.money=6100
+	t.money=5000100
 	r.state.retry[0]=0
 	r.launch(0)
 	r.state.attempt.end=g.now()+1440
@@ -141,7 +141,7 @@ func run():
 	m.load_settlement()
 	for v in g.s.villages.slice(6,9): v.owner=2
 	r.state.marks[2]=range(25)
-	g.s.firms[2].cash=5100
+	g.s.firms[2].cash=5000100
 	r.launch(2)
 	r.state.attempt.end=g.now()
 	r.tick()

@@ -363,7 +363,7 @@ func set_build_mode(on: bool, pieces: Array, selected: int) -> void:
 			build_bar.add_child(panel)
 			slots.append(panel)
 		set_selected(selected)
-		hint_label.text = "← → piece   ·   ↑ ↓ / Wheel row   ·   M material   ·   Click build   ·   Q/E rotate   ·   R dismantle   ·   H shelter   ·   B done"
+		hint_label.text = "← → piece   ·   ↑ ↓ / Wheel row   ·   M material   ·   Q/E rotate · R scrap · V move · C copy · Z undo · G snap · J roofs · Pg↑↓ floor · F6/7 design"
 	else:
 		hint_label.text = "Tab manage   ·   E use   ·   K specialists   ·   M map   ·   Y home   ·   G donkey   ·   L journal   ·   H eat   ·   Z sleep   ·   B build   ·   P inventory   ·   T simulate   ·   Esc menu"
 

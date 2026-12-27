@@ -9,7 +9,8 @@ const POINTS_PER_SOLDIER := 1
 ## A guard adds 1, and one more for every two levels (town.gd `guard_defense`). Nobody holds a road empty-handed.
 static func guard_points(town: RefCounted) -> int:
 	var total := 0
-	for p in town.with_job("guard"):
+	for p in town.home_guards():
+		if p.state=="bonked": continue
 		if town.gun_of(p) != "": total += int(town.guard_defense(p))
 	return total
 
@@ -21,9 +22,11 @@ static func defense(grid: Node, town: RefCounted = null, north:=false) -> int:
 			var gives := int(piece.def.get("defense", 0))
 			if town and piece.def.get("base_id","")=="guard_tower":
 				if town.home_guards().any(func(p):return int(p.post)==hash(str(piece.key))): gives+=2
-			if town and piece.def.get("base_id","")=="hand_peel":
+			if town and piece.def.get("base_id","")=="auto_peel" and town.count("store")==0 and int(town.civic.get("turret_stock",0))<=0: continue
+			if town and piece.def.get("base_id","") in ["hand_peel","mortar"]:
+				if piece.rounds<(5 if piece.def.base_id=="mortar" else 1): continue
 				var key="%d,%d"%[roundi(piece.global_position.x*2.),roundi(piece.global_position.z*2.)]
-				if town.home_guards().any(func(p):return p.get("turret","")==key): gives+=2
+				if town.home_guards().any(func(p):return p.state!="bonked" and (p.get("station","")==key or p.get("turret")==piece)): gives+=2
 			if gives > 0: gives += extra
 			total += float(gives) * clampf(piece.health / maxf(piece.max_health, 1.0), 0.0, 1.0)
 	if town:

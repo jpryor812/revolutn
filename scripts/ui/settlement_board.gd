@@ -36,6 +36,7 @@ static func gain(def: Dictionary) -> String:
 
 var g: Node            # the campaign
 var act: Callable
+var filter_key:=""
 var _face_page := 0
 var _faces: HBoxContainer
 var _people: Array = []
@@ -47,6 +48,9 @@ func _init() -> void:
 func _ready() -> void:
 	var levels: Dictionary = {}
 	for r in g.community.levels(): levels[r[0]] = r
+	if filter_key!="":
+		_need(filter_key,levels[filter_key])
+		return
 	_citizens(levels["Citizens"])
 	for key in ["Food", "Water", "Defense", "Happiness", "Beds"]:
 		_need(key, levels[key])
@@ -225,7 +229,7 @@ func _build_tile(def: Dictionary, key: String, each: int) -> Control:
 	var lines: PackedStringArray = [String(def.name), "+%d %s" % [each, key.to_lower()], "Costs " + Inventory.price_text(def)]
 	if String(def.get("benefit", "")) != "": lines.append(String(def.benefit).replace("+%d " % (each - extra), "+%d " % each) if String(def.id) != "bed" else String(def.benefit))
 	if String(def.id) in g.community.POWERED: lines.append("Needs a generator within %d m" % int(g.community.WIRE_RANGE))
-	if locked: lines.append("Locked: Builder rank %d (L → Skills)" % rank)
+	if locked: lines.append("Locked: Industrialist rank %d (L → Skills)" % rank)
 	else: lines.append("Click to place it")
 	var tile := _tile(def, String(def.name), "+%d" % each, "\n".join(lines))
 	# The price under every piece: money first, then materials. Red when you can't pay it yet.

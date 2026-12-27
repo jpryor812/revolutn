@@ -5,7 +5,7 @@ const Road=preload("res://scripts/world/north_road.gd")
 const Board=preload("res://scripts/ui/settlement_board.gd")
 const Stats=preload("res://scripts/core/settlement_stats.gd")
 const Names=["Inés Caldera","Paloma Quiñones","Sol Ortega","Raúl Costa","Maya Vega","Tomé Lara","Iris Montoya","Rosa Vidal","Julián Soto","Lila Ramos","Marco Cano","Elena Cruz"]
-const Skills={"Builder":"Unlock dairies and manual turrets, then utilities and soccer fields. Rank 3 unlocks auto turrets.","Negotiation":"Earn $1 more per crate on new contracts per rank.","Recruiting":"Add 3 points per rank to active specialist bids.","Strength":"Reduce incoming damage by 8% per rank.","Leader":"Downed citizens last a minute before they're taken, then every building gives 1 more, then everyone works a level higher for the same pay.","Gunsmith":"Improve banana burst damage by 15% per rank. Higher ranks will open black-market guns."}
+const Founder=preload("res://scripts/town/founder.gd")
 var g:Node
 var t:RefCounted
 var c:Dictionary:
@@ -16,6 +16,94 @@ var cooldown:=0.
 var manual:=false
 var badge:=Label.new()
 var recent:=0.
+var flash:=Label.new()
+var progress_queue:Dictionary={}
+var progress_before:Dictionary={}
+var next_flash:=0
+var flash_key:=""
+var sample_at:=0
+var shipment_key:=""
+var shipment_line:=""
+
+func watch_goals(league):
+	if not league or not league.s.has("kos"): return
+	var race=league.race
+	var stats=[]
+	var goals=race.GOALS
+	if league.active:
+		stats=race.metrics(0)
+	else:
+		stats.resize(goals.size())
+		stats[5]=league.s.kos
+		stats[0]=t.present().size()
+		stats[15]=int(c.get("bay","")=="home")
+		stats[20]=t.plants().size()
+		stats[22]=t.crates_grown()
+	var raid=g.world.raid
+	if raid.active:
+		stats[5]+=raid.report.get("knocked_out",0)
+		if stats[9]!=null: stats[9]+=raid.report.get("guard_kos",0)
+	var seen={}
+	for i in goals.size():
+		if stats[i]==null: continue
+		var label=goals[i][0]
+		var limit=goals[i][1]
+		var value=int(stats[i])
+		var prior=progress_before.get(i,value)
+		progress_before[i]=value
+		if seen.has(label) or value<=prior or prior>=limit: continue
+		seen[label]=true
+		var category=["Politician","Revolutionary","Capitalist","Explorer","Botanist","Industrialist"][i/5]
+		var heading=category+(" achievement earned" if value>=limit else " achievement progress")
+		progress_queue[label]=heading+"\n%d / %d   •   %s"%[mini(value,limit),limit,label]
+
+func show_progress():
+	var stamp=Time.get_ticks_msec()
+	if stamp>=sample_at:
+		sample_at=stamp+450
+		watch_goals(g.main.company.competition)
+	if stamp>=next_flash or progress_queue.has(flash_key) and progress_queue.size()==1:
+		if progress_queue:
+			flash_key=progress_queue.keys()[0]
+			flash.text=progress_queue[flash_key]
+			progress_queue.erase(flash_key)
+			flash.reset_size()
+			next_flash=stamp+2200
+		else: flash.hide()
+	if stamp<next_flash:
+		flash.show()
+		flash.position=Vector2(g.main.get_viewport().get_visible_rect().size.x-flash.size.x-16,64)
+		flash.modulate.a=clampf((next_flash-stamp)/300.,0.,1.)
+
+func shipment_summary():
+	var tr=t.trade
+	var key=str(t.day,"/",int(t.minute/5),"/",t.crates.size(),"/",tr.loading,"/",tr.contracts.size(),"/",tr.voyages.size())
+	if shipment_key==key:return shipment_line
+	shipment_key=key
+	var loads=[]
+	var orders=tr.open_contracts()
+	var plan=tr.capacity_plan({},tr.fleet(),[],1,loads) if orders else {}
+	var expected=0
+	var next_total=0
+	var gross=0
+	var remaining=0
+	var destinations={}
+	for order in orders:
+		var balance=maxi(0,tr.total(order)-int(order.get("paid",0)))
+		gross+=balance
+		if plan[order.id].reason=="" and plan[order.id].eta>0: expected+=balance
+		remaining+=maxi(0,int(order.crates)-int(order.landed))
+	for batch in loads:
+		next_total+=int(batch.count)
+		var label=batch.order.city+" • "+(batch.order.get("strain","") if batch.order.get("strain","")!="" else "mixed")
+		destinations[label]=int(destinations.get(label,0))+batch.count
+	var lines=[]
+	for city in destinations:lines.append("%s × %d"%[city,destinations[city]])
+	shipment_line=("%d crates • "%next_total+", ".join(lines.slice(0,3)) if lines else "No cargo scheduled")
+	if lines.size()>3: shipment_line+=" +%d more"%(lines.size()-3)
+	shipment_line+="\nAll orders • %d crates left\n$%d expected gross"%[remaining,expected]
+	if gross>expected: shipment_line+=" • $%d at risk"%(gross-expected)
+	return shipment_line
 var until:=0
 
 func setup(owner_game:Node) -> void:
@@ -26,6 +114,14 @@ func setup(owner_game:Node) -> void:
 	g.main.build_mode.constructed.connect(gain.bind(3.))
 	t.trade.news.connect(func(kind,info):
 		if kind=="landed": gain(.5*info.crates))
+	g.main.hud.add_child(flash)
+	flash.add_theme_stylebox_override("normal",Paper.sheet(Color("124a3dfa"),Color("ffda65"),2,10,6))
+	flash.add_theme_color_override("font_color",Color("ffe397"))
+	flash.add_theme_font_size_override("font_size",15)
+	flash.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	flash.z_index=12
+	flash.hide()
+	t.trade.changed.connect(func():shipment_key="")
 	g.main.hud.add_child(badge)
 	badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	badge.grow_horizontal=Control.GROW_DIRECTION_BEGIN
@@ -47,15 +143,17 @@ func timers() -> Array:
 	var day=g.main.day
 	if day.first_due>=0 and not day.raided:
 		out.append({"title":"Collectors arrive in","left":ceili(day.first_due-day.clock.minute),"red":true})
-	elif day.is_river() and day.warned and not day.raided:
-		out.append({"title":"River attack in","left":ceili(day.raid_minute()-day.clock.minute),"red":true})
+
 	var due:Dictionary=day.troops_due()
+	if day.prologue() and c.get("bay","")=="home": out.append({"title":"Next raid","left":0,"pending":true,"why":"Starts after your first export pays."})
 	if not due.is_empty(): out.append({"title":due.title,"left":due.left,"red":due.left<=240})
 	var league=g.main.company.competition
 	if league.active:
 		for v in league.s.villages:
 			if v.owner==-1 and v.get("paid",false) and league.now()<int(v.get("defense_at",0)):
-				out.append({"title":"Village attack in","left":int(v.defense_at)-league.now(),"red":true,"why":"%s   •   B builds"%v.name})
+				out.append({"title":"Village attack in","left":int(v.defense_at)-league.now(),"red":true,"why":v.name+(" • Check in at the flag" if v.get("contested",false) and not v.get("checked_in",false) else " • B builds")})
+	if c.get("shipping",false):
+		out.append({"title":"Next shipment in","left":ceili(t.trade.next_sailing()-t.trade.now()),"why":shipment_summary()})
 	if watching() and c.has("leave_by"):
 		var short:=shortages()
 		if not short.is_empty(): out.append({"title":"Someone leaves in","left":ceili(float(c.leave_by)-now()),"red":true,"why":"Not enough "+" or ".join(short).to_lower()})
@@ -79,19 +177,19 @@ func gain(n:float) -> void:
 
 ## Shown after a level up: spend the new point now, or later in L → Skills.
 func level_card() -> Dictionary:
-	var lv:int=progress().level
-	return {"title":"Level %d"%lv,"who":"%d skill point%s to spend"%[points(),"" if points()==1 else "s"],
-		"items":[{"custom":g.skill_tree}],"close":"Later"}
+	var tree=g.skill_tree(Callable())
+	return {"screen":tree,"keys":tree.keys,"founder":true}
 
 func badge_text() -> String:
 	var p=progress()
 	var bonus="   +%s"%str(recent).trim_suffix(".0") if Time.get_ticks_msec()<until else ""
-	if points()>0: bonus+="\nLevel up   •   U  Skills"
+	if points()>0: bonus+="\n%d pts   •   U  Skills"%points()
 	if g.player.tired: bonus+="\n"+("Exhausted" if g.player.exhausted else "Tired")
 	return "Lv %d   •   %s / %d XP%s"%[p.level,str(p.xp).trim_suffix(".0"),p.goal,bonus]
 
 func _process(_delta:float) -> void:
 	if not g or not g.main.exploring: return
+	show_progress()
 	var words=badge_text()
 	if words!=badge.text:
 		badge.text=words
@@ -99,7 +197,7 @@ func _process(_delta:float) -> void:
 	clocks.visible=badge.visible and not g.main.management.active
 	clocks.show_rows(timers(),g.main.day)
 	badge.position.x=g.main.get_viewport().get_visible_rect().size.x-badge.size.x-18   # stays in the corner when the window changes
-	clocks.position=Vector2(badge.position.x+badge.size.x-clocks.size.x,badge.position.y+badge.size.y+8)
+	clocks.position=Vector2(badge.position.x+badge.size.x-clocks.size.x,badge.position.y+badge.size.y+8+(flash.size.y+12 if flash.visible else 0))
 	if c.get("needs_card",false) and quiet():
 		c.erase("needs_card")
 		c.leave_by=now()+2880.   # the two days start when you've been told
@@ -113,7 +211,7 @@ func quiet() -> bool:
 func needs_card() -> Dictionary:
 	var items:=[{"say":"Everyone here needs food, water, safety, a bed and something to smile about: one point of each per person. You're behind."}]
 	var fixes:={"Food":"B → Food   •   Chicken coop, +%d"%(4+extra()),"Water":"B → Water   •   Well, +%d"%(6+extra()),"Defense":"L → Hiring → Guard, or B → Defense   •   Guard tower, +%d"%(3+extra()),
-		"Happiness":"B → Happiness   •   Park, +%d"%(5+extra()),"Beds":"B → Homes   •   Village Cottage, %d beds"%(2+extra())}
+		"Happiness":"B → Happiness   •   Park, +%d"%next_amenity("park"),"Beds":"B → Homes   •   Village Cottage, %d beds"%(2+extra())}
 	for r in levels():
 		if r[2]>0 and r[1]<r[2]: items.append({"line":"%s   •   %s"%[r[0],fixes.get(r[0],"")],"value":"%d of %d"%[r[1],r[2]],"color":Paper.LABEL_RED,"size":16})
 	items.append({"say":"If it isn't fixed in two days, somebody packs up and leaves. The countdown is top right."})
@@ -122,9 +220,76 @@ func needs_card() -> Dictionary:
 func event(kind:String,_info:Dictionary) -> void:
 	if kind=="sold" and _info.get("went","")=="sold": gain(.5)
 	if kind=="morning":
+		request_tick()
 		c.meals=0
 		feed_peelers()
 	if kind=="grove": earn("grove",2)
+
+# Requests are dated once, so reopening the journal cannot reroll the cost.
+func request_tick() -> void:
+	if not c.get("briefed",false) or t.day<3: return
+	var pending:Dictionary=c.get("resident_request",{})
+	if not pending.is_empty() and t.day>pending.due:
+		c.resident_response="Missed • −2 happiness for two days"
+		c.resident_mood=-2
+		c.mood_until=t.day+2
+		c.erase("resident_request")
+		c.next_request=t.day+1
+		if g: g.main.hud.toast("Resident request expired • −2 happiness for two days")
+	if c.has("resident_request") or t.day<c.get("next_request",0): return
+	var people:Array=t.present()
+	if people.is_empty(): return
+	var kind:=int(c.get("requests_issued",0))
+	var entry:Array=[["School repairs","wood",4],["Community lunch","crates",2],["Well maintenance","scrap_metal",2]][kind%3]
+	c.requests_issued=kind+1
+	c.resident_request={"id":kind+1,"by":people[kind%people.size()].name,"title":entry[0],"item":entry[1],"amount":entry[2],"due":t.day+1}
+	if g: g.main.hud.toast(entry[0]+" • New request in Settlement")
+
+func request_stock(r:Dictionary) -> Array:
+	if r.item!="crates": return []
+	var stock:Array=t.crates_at("store").filter(func(x):return not t.trade.rotten(x))
+	stock.sort_custom(func(a,b):return t.trade.expiry(a)<t.trade.expiry(b))
+	return stock.slice(0,maxi(0,stock.size()-t.reserve))
+
+func can_help(r:Dictionary) -> bool:
+	if r.is_empty() or t.day>r.due: return false
+	if r.item=="crates": return request_stock(r).size()>=r.amount
+	return t.stock!=null and t.stock.count(r.item)>=r.amount
+
+func help_resident(id:int) -> bool:
+	var r:Dictionary=c.get("resident_request",{})
+	if r.get("id",-1)!=id or not can_help(r): return false
+	c.erase("resident_request")
+	if r.item=="crates":
+		for x in request_stock(r).slice(0,int(r.amount)): t._move(x,"donated")
+	else: t.stock.spend({r.item:int(r.amount)})
+	c.resident_response="Fulfilled • +4 happiness for two days"
+	c.resident_mood=4
+	c.mood_until=t.day+2
+	c.next_request=t.day+3
+	c.requests_done=int(c.get("requests_done",0))+1
+	if g:
+		g.main.hud.toast(r.title+" • +4 happiness for two days")
+		g.main.story.card.refresh()
+	return true
+
+func request_rows(items:Array) -> void:
+	items.append({"band":"Residents and labor"})
+	var r:Dictionary=c.get("resident_request",{})
+	if c.has("departure"): items.append({"say":"Day %d • %s left due to low %s"%[c.departure.day,c.departure.name,c.departure.reason]})
+	if not r.is_empty():
+		items.append({"text":"%s • Give %d %s"%[r.title,r.amount,String(r.item).replace("_"," ")],"note":"%s asks by end of Day %d • +4 happiness for two days, −2 if missed"%[r.by,r.due],"off":"" if can_help(r) else "Need supplies above reserve","do":help_resident.bind(int(r.id))})
+	elif c.get("mood_until",0)>t.day: items.append({"say":c.resident_response})
+	else: items.append({"say":"Next resident request from Day %d"%int(c.get("next_request",3))})
+	items.append({"say":"Parks and pitches give full happiness once, half for a second and one point each after that. Next park +%d • Next pitch +%d"%[next_amenity("park"),next_amenity("pitch")]})
+	match c.get("union",""):
+		"pending":
+			items.append({"text":"Union • Agree to a permanent 3% of completed exports","do":g.main.expedition.union_choice.bind(true)})
+			items.append({"text":"Decline • Lose two worker levels","note":"One level returns per five paid working days.","do":g.main.expedition.union_choice.bind(false)})
+		"arriving": items.append({"say":"Union organizer arriving at the pier."})
+		"training": items.append({"say":"Workers regain one level per five paid working days."})
+		"dividends": items.append({"say":"Union receives 3% of each completed export."})
+		_: items.append({"say":"At 25 citizens, the dockworkers will ask for a share of exports."})
 
 func earn(key:String,n:int) -> void:
 	if not c.has("awards"): c.awards={}
@@ -136,15 +301,19 @@ func rank(key:String) -> int:
 	return int(c.get("skills",{}).get(key,0))
 
 func points() -> int:
-	var free:int=progress().level-1
-	for key in Skills: free-=rank(key)
-	return maxi(0,free)
+	return maxi(0,Founder.budget(progress().level,int(c.get("founder_marks",0)))-c.get("founder",{}).size())
 
 func improve(key:String) -> void:
-	if points()<1 or rank(key)>=3: return
-	if not c.has("skills"): c.skills={}
-	c.skills[key]=rank(key)+1
+	if not key.is_valid_int() or points()<1:return
+	var i:=int(key)
+	if not Founder.ready(c,i):return
+	if not c.has("founder"):c.founder={}
+	c.founder[str(i)]=true
+	if not c.has("skills"):c.skills={}
+	if i in [10,11,12]:c.skills.Builder=maxi(rank("Builder"),i-9)
+	if i==6:c.skills.Gunsmith=maxi(rank("Gunsmith"),1)
 	scan()
+	t.trade.changed.emit()
 
 func production_sign(obj,words:String) -> void:
 	var sign=obj.get_node_or_null("ProductionSign")
@@ -152,13 +321,14 @@ func production_sign(obj,words:String) -> void:
 		sign=Label3D.new()
 		sign.name="ProductionSign"
 		sign.billboard=BaseMaterial3D.BILLBOARD_ENABLED
-		sign.visibility_range_end=25.
-		sign.pixel_size=.012
+		sign.visibility_range_end=14.
+		sign.pixel_size=.005
 		sign.font_size=30
 		sign.outline_size=8
 		obj.add_child(sign)
-		sign.position.y=3.6
-	if sign.text!=words: sign.text=words
+		sign.position.y=3.16
+	var lines=words.replace("   •   ","\n").replace(" • ","\n").replace("   ","\n")
+	if sign.text!=lines: sign.text=lines
 
 func scan() -> void:
 	structures.clear()
@@ -167,22 +337,34 @@ func scan() -> void:
 		var id:String=obj.def.base_id
 		if not structures.has(id): structures[id]=[]
 		structures[id].append(obj)
+	wire_up()
 	var facilities:Dictionary={}
 	for id in preload("res://scripts/build/piece_catalog.gd").STORAGE:
-		if count(id): facilities[id]=true
+		if count(id): facilities[id]=count(id) if id=="rack" else true
 	t.set_facilities(facilities)
+	t.research_spots.clear()
+	for obj in structures.get("research_bench",[]):
+		var front=obj.global_basis.z.normalized()
+		var point=obj.global_position+front*1.19
+		t.research_spots.append([Vector2(point.x,point.z)-VL.RL.CENTER,-Vector2(front.x,front.z)])
 	t.storage_sites.clear()
-	for id in ["warehouse","extension","depot"]:
+	for id in ["warehouse","extension","depot","rack"]:
 		for obj in structures.get(id,[]):
 			var pt=obj.global_position
 			t.storage_sites.append(Vector2(pt.x,pt.z)-VL.RL.CENTER)
 			production_sign(obj,"Storage   %d / %d"%[t.count("store"),t.storage_limit()])
+	for id in POWERED:
+		for obj in structures.get(id,[]):
+			production_sign(obj,"%s   •   %s %d power"%[obj.def.name,"Using" if live.has(obj) else "Needs",power_cost(id)])
+	for id in ["research_bench","generator"]:
+		for obj in structures.get(id,[]):
+			production_sign(obj,"Research bench • %d botanist%s"%[t.with_job("botanist").size(),"" if t.with_job("botanist").size()==1 else "s"] if id=="research_bench" else "Generator • %d / %d power"%[used_power(obj),PER_GENERATOR])
 	for obj in structures.get("compost",[]):
 		production_sign(obj,"Compost   %d / 4"%t.count("spoiled"))
 	c.shops={}
 	c.owner_level=progress().level
 	for id in t.Shops.LIST:
-		if not structures.has(id): continue
+		if not count(id): continue
 		var pt=structures[id][0].global_position
 		var local=Vector2(pt.x,pt.z)-VL.RL.CENTER
 		c.shops[id]=[local.x,local.y]
@@ -190,18 +372,31 @@ func scan() -> void:
 		var today=int(sales.get("income",0)) if sales.get("day",0)==t.day else 0
 		var staff=t.with_job(id)
 		production_sign(structures[id][0],t.Shops.LIST[id][0]+"   •   "+("Needs seller" if staff.is_empty() else "$%d today"%today))
-	wire_up()
+	for id in structures:
+		for obj in structures[id]:
+			if obj.health<=0: production_sign(obj,"Broken • B to repair")
 	c.radios=count("radio_post")
 	var co=g.main.company
 	if co and co.north: co.north.civic.lead=rank("Leader")
+	c.civic_parks=mini(3,count("park"))
 	Board.extra=extra()
-	c.amenities=count("park")*(3+extra())+count("pitch")*(7+extra())
+	c.amenities=amenity_total()
 	c.studio=[]
 	for node in structures.get("radio_post",[]):
+		if not live.has(node): continue
 		c.studio.append([node.position.x-VL.RL.CENTER.x,node.position.z-VL.RL.CENTER.y+1.6])
 
 ## Machines that only work with power: each needs a wire to a generator within WIRE_RANGE.
-const POWERED:=["radio_post","auto_peel","purifier","peeler"]
+const POWERED:=["icehouse","industrial","auto_peel","radio_post","purifier","peeler"]
+
+static func power_cost(id:String) -> int:
+	return 3 if id in ["industrial","auto_peel"] else 1
+
+func used_power(generator) -> int:
+	var total:=0
+	for device in live:
+		if live[device]==generator: total+=power_cost(device.def.base_id)
+	return total
 const WIRE_RANGE:=14.0
 const PER_GENERATOR:=4
 var live:Dictionary={}      # machine -> the generator wired to it
@@ -211,7 +406,7 @@ var _wired:=""
 ## Working structures: powered machines count only while wired to a generator.
 func count(id:String) -> int:
 	if id in POWERED: return structures.get(id,[]).filter(func(n): return live.has(n)).size()
-	return structures.get(id,[]).size()
+	return structures.get(id,[]).filter(func(obj):return obj.health>0).size()
 
 ## Everything built of that kind, powered or not.
 func built(id:String) -> int:
@@ -225,28 +420,31 @@ func wire_up() -> void:
 	for id in POWERED:
 		for m in structures.get(id,[]):
 			var best:Node3D=null
+			m.set_meta("powered",false)
+			if m.health<=0: continue
 			for gen in gens:
+				if gen.health<=0: continue
 				var d:float=gen.global_position.distance_to(m.global_position)
-				if d<=WIRE_RANGE and int(used.get(gen,0))<PER_GENERATOR and (best==null or d<best.global_position.distance_to(m.global_position)): best=gen
+				if d<=WIRE_RANGE and int(used.get(gen,0))+power_cost(id)<=PER_GENERATOR and (best==null or d<best.global_position.distance_to(m.global_position)): best=gen
 			m.set_meta("powered",best!=null)
 			if best:
 				live[m]=best
-				used[best]=int(used.get(best,0))+1
-	var sig:=str(live.keys().map(func(n): return n.get_instance_id()))+str(live.values().map(func(n): return n.get_instance_id()))
+				used[best]=int(used.get(best,0))+power_cost(id)
+	var sig:=str(live.keys().map(func(n):return [n.global_position,live[n].global_position]))
 	if sig!=_wired or wires==null or not is_instance_valid(wires):
 		_wired=sig
 		draw_wires()
 
 ## "" if a powered machine placed at `at` would reach a generator with a free socket.
-func wire_problem(at:Vector3) -> String:
+func wire_problem(at:Vector3,id:="",moving=null) -> String:
 	var gens:Array=structures.get("generator",[])
 	if gens.is_empty(): return "Needs power: build a generator first (B → Utilities)"
 	var near:=false
 	for gen in gens:
-		if gen.global_position.distance_to(at)>WIRE_RANGE: continue
+		if gen.health<=0 or gen.global_position.distance_to(at)>WIRE_RANGE: continue
 		near=true
-		if live.values().count(gen)<PER_GENERATOR: return ""
-	return "That generator already powers %d machines"%PER_GENERATOR if near else "Too far from a generator: the wire reaches %d m"%int(WIRE_RANGE)
+		if used_power(gen)+(0 if moving and live.get(moving)==gen else power_cost(id))<=PER_GENERATOR: return ""
+	return "Needs %d free power from one generator"%power_cost(id) if near else "Too far from a generator: the wire reaches %d m"%int(WIRE_RANGE)
 
 ## A drooping black cable from each generator to each machine it powers.
 func draw_wires() -> void:
@@ -302,7 +500,7 @@ func levels() -> Array:
 		["Food",food,n,"Chicken coop +%d   •   Another coop $30 + 4 wood, +%d   •   Dairy cow $40 + 6 wood, +%d   •   Banana peeler +%d"%[4+e,4+e,6+e,2+e]],
 		["Water",water,n,"Well +%d   •   Pump +%d   •   Purifier +%d"%[6+e,6+e,12+e]],
 		["Defense",defense,n,"Guards +1 to +5 by level   •   Tower +%d / staffed +%d   •   Peel +%d / staffed +%d   •   Auto +%d"%[3+e,5+e,4+e,6+e,10+e]],
-		["Happiness",happy(),n,"+%d%% productivity • Church +8 • Park +%d • Soccer field +%d"%[t.productivity(),5+e,10+e]],
+		["Happiness",happy(),n,"+%d%% productivity • Church +8 • Park +%d • Soccer field +%d"%[t.productivity(),next_amenity("park"),next_amenity("pitch")]],
 		["Beds",2*(VL.HUTS.size()-int(c.get("burned_huts",0)))+homes().size()+e*built("cottage"),n,"%d per cottage"%(2+e)]]
 
 ## Banana peelers that got their crate this morning (each eats one crate a day for +2 food).
@@ -321,9 +519,20 @@ func feed_peelers() -> void:
 	if fed<count("peeler"): g.main.hud.toast("Banana peeler idle: no crate in the storehouse")
 	elif built("peeler")>count("peeler"): g.main.hud.toast("Banana peeler idle: no power. Wire it to a generator.")
 
-## One point a citizen is enough. The church gives 8; parks and soccer fields add more.
+func amenity_points(id:String,n:int) -> int:
+	if n<=0: return 0
+	var first:=(3 if id=="park" else 7)+extra()
+	return first+(ceili(first*.5) if n>=2 else 0)+maxi(0,n-2)
+
+func next_amenity(id:String) -> int:
+	var n:=count(id)
+	return amenity_points(id,n+1)-amenity_points(id,n)
+
+func amenity_total() -> int:
+	return amenity_points("park",count("park"))+amenity_points("pitch",count("pitch"))+(int(c.get("resident_mood",0)) if c.get("mood_until",0)>t.day else 0)
+
 func happy() -> int:
-	return 8+5*t.perk("festival")+count("park")*(3+extra())+count("pitch")*(7+extra())+(4 if int(t.civic.get("bonus_until",0))>=t.day else 0)-(4 if t.owed>0 else 0)
+	return 8+5*t.perk("festival")+amenity_total()+(4 if int(t.civic.get("bonus_until",0))>=t.day else 0)-(4 if t.owed>0 else 0)
 
 func shortages() -> Array:
 	return levels().filter(func(row):return row[1]<row[2]).map(func(row):return row[0])
@@ -369,14 +578,16 @@ func check_needs() -> void:
 	var reason:=", ".join(shortages())
 	residents.reverse()
 	for p in residents:
-		if p.state in ["driving","bonked"] or not p.carrying.is_empty() or p.get("special",false): continue
-		if not c.get("briefed",false) and p.id in ["chencho","nico","nena"]: continue   # the lessons need them
+		if p.state in ["driving","bonked"] or not p.carrying.is_empty() or p.get("special",false) or t.Freight.assigned(t,p): continue
+		if p.hired and t.hired().size()<=1: continue
+		if not c.get("briefed",false) and p.id in ["chencho","tomas","nico","nena"]: continue   # the lessons need them
 		t.dismiss(p.id,true)
 		p.arrives=999999
 		p.task={}
 		allocate()
 		g.world.sync()
 		c.leave_by=now()+2880.
+		c.departure={"name":p.name,"reason":reason,"day":t.day}
 		g.main.story.say(p.name+" left because of low "+reason+". Check Settlement.",8.)
 		return
 
@@ -424,7 +635,7 @@ func gap() -> int:
 	var on_air:=staff()
 	if on_air.is_empty(): return 0
 	for p in on_air: hours-=t.radio_hours(p)
-	return maxi(SOONEST,hours-8*t.specialist("Recruiter"))
+	return maxi(SOONEST,ceili((hours-8*t.specialist("Recruiter"))*(.8 if t.learned(21) else 1.)))
 
 ## How fast `broadcast` fills up to 4320, the minutes in three days.
 func rate() -> float:
@@ -486,15 +697,8 @@ func _physics_process(dt:float) -> void:
 		if arrival()!="":
 			g.main.story.say("%s arrived: %s, level %d! Welcome them in L → Hiring."%[arrival(),t.JOB_NAMES[caller().talent],caller().level],8.)
 	if cooldown<=0 and g.world.raid.active:
-		for id in ["auto_peel"]:   # the hand-fired one is peel_turrets.gd
-			for node in structures.get(id,[]):
-				if id=="auto_peel" and not live.has(node): continue   # no power, no shots
-				for s in g.world.raid.soldiers:
-					if not is_instance_valid(s.who) or not s.who.is_alive() or node.global_position.distance_to(s.who.global_position)>17: continue
-					if int(c.get("turret_stock",0))<=0:
-						if not t.fire_crate("turret"): break
-						c.turret_stock=10
-					c.turret_stock-=1
-					s.who.take_damage(14.,s.who.aim_point(),Vector3.UP,{"defender":true,"source":node,"head":false})
-					break
+		for node in structures.get("auto_peel",[]):
+			if not live.has(node): continue
+			for s in g.world.raid.soldiers:
+				if g.turrets.automatic(node,s.who): break
 		cooldown=1.8

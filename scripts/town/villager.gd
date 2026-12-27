@@ -22,6 +22,7 @@ const SIGHT := 52.0
 const GUNS := {"38_revolver": {"harm": 1.0, "wait": 1.0, "straight": 25.0, "sight": SIGHT},
 	"hunting_rifle": {"harm": 2.1, "wait": 1.8, "straight": 45.0, "sight": 68.0}}
 var work_gesture := ""
+var work = preload("res://scripts/town/work_motion.gd").new()
 
 var town: RefCounted
 var world: Node3D                 # town_world.gd
@@ -49,7 +50,8 @@ var _duck_for := 0.0
 var _burst := 0
 var _y := 0.0
 var _ground_in := 0
-var _skip := 0
+var _last_pose_frame := -1
+var _pose_dt := 0.0
 var _clock := 0.0
 var _spot: CoverSpot              # the wall, boulder or barricade a guard is fighting from
 var _spot_in := 0.0               # seconds until they look for another
@@ -113,6 +115,7 @@ func _ready() -> void:
 ## After loading a save: the same person, in a fresh record.
 func adopt(who: Dictionary) -> void:
 	person = who
+	work.clear()
 	rig.stand_up()
 	work_gesture = ""
 	if _knock:
@@ -153,6 +156,8 @@ func _on_out(info: Dictionary) -> void:
 	town.bonk(person.id)
 
 func _fall(push: Vector3) -> void:
+	work.clear()
+	if hammer: hammer.hide()
 	remove_from_group("humans")
 	_target = null
 	_drop_spot()
@@ -187,6 +192,8 @@ func _physics_process(dt: float) -> void:
 	if town.traveling(person):
 		var player_at:Vector3=world.main.survivor.global_position
 		var goal:=Vector2(player_at.x,player_at.z)-VL.RL.CENTER
+		var mine=world.main.company.competition.mine
+		if mine.inside:goal=mine.portal()-VL.RL.CENTER
 		var distance:float=goal.distance_to(person.pos)
 		person.moving=distance>3.1 and (distance>11. or not is_instance_valid(_target))
 		if person.moving:
@@ -205,10 +212,18 @@ func _physics_process(dt: float) -> void:
 	# Far away, fewer poses a second do.
 	var cam := get_viewport().get_camera_3d()
 	var far: float = cam.global_position.distance_to(global_position) if cam else 0.0
-	_skip += 1
-	var every := 1 if far < 30.0 else (2 if far < 60.0 else 4)
-	if _skip % every == 0:
-		_pose(dt * every, far)
+	# Keep steering and combat at physics rate. Only solve the skeleton once
+	# per displayed frame and spread distant work across different frames.
+	_pose_dt += dt
+	var frame:=Engine.get_process_frames()
+	if frame==_last_pose_frame: return
+	var interval:=1 if far<24. else (2 if far<52. else 3)
+	if cam and far>8. and not cam.is_position_in_frustum(global_position+Vector3.UP):
+		interval=4
+	if _last_pose_frame>=0 and (frame+get_instance_id())%interval!=0 and _pose_dt<.14: return
+	_last_pose_frame=frame
+	_pose(_pose_dt,far)
+	_pose_dt=0.
 
 ## Puts the body where the rules say, with its feet on whatever is there.
 func _place(now: bool) -> void:
@@ -253,10 +268,16 @@ func _pose(dt: float, far: float) -> void:
 		elif work_gesture != "":
 			rig.stop_gesture()
 		work_gesture = gesture
-	if busy in ["lifting","loading","stowing"] and not person.moving:
-		bend = 0.55 * absf(sin(_clock * 2.4))
+	if far < 45. and not _target:
+		work.worker(person, town.data().work, dt)
+		bend = maxf(bend, work.crouch)
+		if work.action == "pick" and rig.gesture == "pick":
+			# Cut just once. The normal looping gesture would put the fruit back.
+			rig.acting.t = minf(2.12, work.phase * 2.8) - dt
+	else:
+		work.clear()
 	var aiming := _target != null and not crouching
-	rig.update({
+	var pose := {
 		"velocity": Vector3.ZERO if busy in ["driving","hauling"] else Vector3(velocity.x, 0, velocity.z),
 		"sprint": town.alarm and person.moving,
 		"crouch": bend, "cover": _duck * 0.6,
@@ -264,7 +285,10 @@ func _pose(dt: float, far: float) -> void:
 		"aim_point": _aim if aiming else global_position + Vector3(_look.x, 0.15, _look.y) * 30.0 + Vector3.UP * 1.4,
 		"recoil": _recoil, "flinch": 0.2 * _flinch,
 		"plant": person.moving and far < 18.0,
-	}, dt)
+	}
+	rig.idles = work.action.is_empty()
+	if not work.action.is_empty(): pose.work_pose = work
+	rig.update(pose, dt)
 	if busy=="repairing" and not person.moving:
 		if not hammer:
 			hammer=Node3D.new()
@@ -275,35 +299,11 @@ func _pose(dt: float, far: float) -> void:
 		hammer.position=rig.pose[15].origin
 		hammer.rotation.x=.8+.7*sin(_clock*6.)
 	elif hammer: hammer.hide()
-	if gesture == "" and far < 45.0 and _arms_busy(busy):
-		rig.apply_pose()
 
-## Hands that do the job: carrying, hoeing, cutting, holding the reins.
-func _arms_busy(busy: String) -> bool:
-	var chest: Transform3D = rig.pose[1]
-	var f := chest.basis.z
-	var hands: Array = []
-	if not person.carrying.is_empty():
-		for side in [-1.0, 1.0]:
-			hands.append(chest.origin + Vector3(side * 0.27, 0.0, 0.0) + f * 0.4 - Vector3.UP * 0.02)
-	elif person.moving:
-		return false
-	else:
-		match busy:
-			"lifting", "loading", "stowing":
-				hands = [rig.pose[0].origin + Vector3(-0.28, 0.0, 0.42), rig.pose[0].origin + Vector3(0.28, 0.0, 0.42)]
-			_:
-				return false
-	for j in 2:
-		var side := float(j * 2 - 1)
-		rig._solve(6 + 7 * j, hands[j], Vector3(side * 0.6, -0.8, -0.4), Basis.from_euler(Vector3(-1.2, 0.0, 0.1 * side)))
-		rig.fingers_pose(j, rig.pose[8 + 7 * j].basis, 0.6, 0.0)
-	return true
-
-## Where a crate in these arms sits (world).
+## Carry both crates in the same frame as the hands, including the tilt of the stack.
 func carry_spot(i: int) -> Transform3D:
-	var b := Basis(Vector3.UP, visual.rotation.y)
-	return Transform3D(b, global_position + b * Vector3(0, 0.98 + 0.4 * i, 0.42))
+	var box: Transform3D = work.box if work.action != "" else Transform3D(Basis.IDENTITY, work.REST)
+	return visual.global_transform * box.translated_local(Vector3.UP * (.4*i))
 
 # ---------------------------------------------------------------- guards
 

@@ -45,7 +45,7 @@ func _gui_input(e: InputEvent) -> void:
 func _tip(name: String) -> String:
 	var v: Dictionary = Lab.VARIETIES[name]
 	var lines := ["%s   •   %s" % [name, v.tier], String(v.note)]
-	lines.append("Variety orders • up to $%d per crate%s • Shelf life %+d h" % [preload("res://scripts/town/trade.gd").fruit_limit(name), " and $400 total" if v.row<=1 else "",v.shelf])
+	lines.append("Variety orders • up to $%d per crate%s • Shelf life %+d h" % [preload("res://scripts/town/markets.gd").band(name)[1], " • 500 maximum" if v.row>=3 else "",v.shelf])
 	if not v.needs.is_empty(): lines.append("Needs: " + ", ".join(v.needs))
 	if Lab.known(s, name): lines.append("Bred. Plant its seed or a matching crate.")
 	elif Lab.open(s, name): lines.append("%d / %d research. Click to research toward it." % [Lab.progress(s, name), int(v.cost)])

@@ -102,7 +102,9 @@ func paint() -> void:
 		var left := ceili(game.fruit_left(key))
 		marker(VL.at(tree)+Vector3.UP*3.5,"%d:%02d" % [left/60,left%60],Color.WHITE,"ripe" if left==0 else "")
 	for bag in game.c.drops:
-		marker(VL.at(Vector2(bag.x,bag.z),game.world._terrain.ground_height)+Vector3.UP*.6,"Loot",gold)
+		var spot=VL.at(Vector2(bag.x,bag.z),game.world._terrain.ground_height)
+		if bag.has("deck_height"):spot.y=bag.deck_height
+		marker(spot+Vector3.UP*.6,"Army orders" if bag.has("orders") or bag.has("next_attack") else "Loot",gold)
 	if town.cart.state in ["out","home","unloading"]:
 		var left := float(town.road_length()) - float(town.cart.s) if town.cart.state == "out" else float(town.cart.s) / 1.25
 		var speed: float = float(town.data().cart.speed) * (1.0+.12*(town.level(town.person(town.cart.driver),"shipper")-1)) if town.cart.driver != "" else 0.0

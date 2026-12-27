@@ -9,7 +9,7 @@ var _hover := -1
 var _jungle := true       ## showing the real jungle at full size instead of the republic
 
 const OWNER_INK := [Color("1f5b3d"), Color("a5402d"), Color("2f5d8f"), Color("7d4596")]
-const CORNERS := [Vector2(0.07, 0.11), Vector2(0.93, 0.11), Vector2(0.07, 0.89), Vector2(0.93, 0.89)]
+const CORNERS := [Vector2(0.07, 0.89), Vector2(0.93, 0.89), Vector2(0.07, 0.11), Vector2(0.93, 0.11)]
 const PALACE := Vector2(0.5, 0.5)
 ## Villages: [position, name, what it is in the game]. "north" = San Plátano, "v0"/"v1" = council villages.
 const VILLAGES := [
@@ -22,13 +22,14 @@ const VILLAGES := [
 	[Vector2(.26,.29),"Miraflores","v16"],[Vector2(.74,.29),"El Faro","v17"],
 	[Vector2(.26,.71),"La Isla","v18"],[Vector2(.74,.71),"Santa Rosa","v19"]]
 ## Paths between places: corner c<n> or village index.
-const PATHS := [["c0", 0], [0, 1], [1, 2], [2, "c1"], ["c0", 3], [3, 4], [4, 5], [5, "c2"],
-	["c1", 6], [6, 7], [7, 8], [8, "c3"], ["c2", 9], [9, 10], [10, 11], [11, "c3"],
+const PATHS := [["c2", 0], [0, 1], [1, 2], [2, "c3"], ["c2", 3], [3, 4], [4, 5], [5, "c0"],
+	["c3", 6], [6, 7], [7, 8], [8, "c1"], ["c0", 9], [9, 10], [10, 11], [11, "c1"],
 	[1, 12], [4, 13], [7, 14], [10, 15], [12, 13], [13, 15], [15, 14], [14, 12],
 	[12, "p"], [13, "p"], [14, "p"], [15, "p"],[0,16],[16,13],[2,17],[17,14],[9,18],[18,13],[11,19],[19,14]]
 ## Specialist outposts: one house and a well off the paths. The first three are the north-road posts.
 const OUTPOSTS := [Vector2(0.20, 0.21), Vector2(0.27, 0.36), Vector2(0.39, 0.25),
-	Vector2(0.63, 0.27), Vector2(0.75, 0.39), Vector2(0.26, 0.74), Vector2(0.77, 0.77), Vector2(0.60, 0.74)]
+	Vector2(0.63, 0.27), Vector2(0.75, 0.39), Vector2(0.26, 0.74), Vector2(0.77, 0.77), Vector2(0.60, 0.74),
+	Vector2(.14,.52), Vector2(.57,.87)]
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -48,10 +49,10 @@ func _end(key) -> Vector2:
 func known(k: int) -> bool:
 	if not game.active: return false
 	var v: Dictionary = game.s.villages[int(String(VILLAGES[k][2]).substr(1))]
-	return v.seen[0] or v.owner >= 0
+	return v.seen[0]
 
 func owner(k: int) -> int:
-	if not game.active: return -1
+	if not game.active or not known(k): return -1
 	return int(game.s.villages[int(String(VILLAGES[k][2]).substr(1))].owner)
 
 func _post_known(k: int) -> bool:
@@ -59,6 +60,8 @@ func _post_known(k: int) -> bool:
 
 func _clear_spots() -> Array:
 	var out := [CORNERS[0]]
+	for i in game.posts.places:
+		if game.s.firms[i].get("visited_office",false):out.append(CORNERS[i])
 	for k in VILLAGES.size():
 		if known(k): out.append(VILLAGES[k][0])
 	for k in OUTPOSTS.size():
@@ -74,12 +77,41 @@ func _status(k: int) -> String:
 	if v.owner == 0: return "Your co-operative village"
 	if v.owner > 0: return "Won by " + game.firm(int(v.owner))
 	if v.owner == -2: return "Independent"
+	if v.has("mine"): return game.mine.objective(v)
 	return "Click for requests and defense"
 
 func _corner() -> Rect2:
 	return Rect2(size.x - 190, 10, 180, 30) if _jungle else Rect2(size.x - 167, 8, 158, 197)
 
 ## The jungle around you as it really lies, north up, with the yellow search circles.
+const Track=preload("res://scripts/town/track.gd")
+func _transport(to):
+	var t=game.t
+	var sites=t.civic.get("estates",{})
+	var known=func(k):return k=="" or (sites.has(k) and sites[k].get("public",true))
+	var pos=func(k):return to.call(Vector2(156,66) if k=="bay" else Track.point(t,k))
+	if sites.has("bay"): draw_circle(pos.call("bay"),18.,Color(OWNER_INK[0],.55))
+	for k in t.civic.get("track",{}):
+		var link=t.civic.track[k]
+		if not known.call(k) or not known.call(link.parent): continue
+		var ink=Color.ORANGE_RED if not Track.path(t,k) else OWNER_INK[int(link.owner)]
+		draw_line(pos.call(link.parent),pos.call(k),Color("fff2ce"),6.)
+		draw_dashed_line(pos.call(link.parent),pos.call(k),ink,4.,6.)
+	for r in t.civic.get("routes",{}).values():
+		if not r.driver or not r.stops.all(known): continue
+		var stops=[""]+r.stops+[""]
+		if r.kind!="train":
+			for j in range(1,stops.size()): draw_dashed_line(pos.call(stops[j-1]),pos.call(stops[j]),Color("f6d878"),2.)
+		var a=stops[int(r.step)]
+		var b=stops[int(r.step)+1]
+		var duration=r.get("duration",t.Freight.leg(t,r,r.step))
+		var fraction=clampf(1.-(r.next-r.get("paused",t.trade.now()))/maxf(.1,duration),0.,1.) if is_finite(duration) else 0.
+		var marker=pos.call(a).lerp(pos.call(b),fraction)
+		if r.has("threat"): marker=pos.call(r.threat.site)
+		draw_circle(marker,7.,Paper.INK)
+		draw_circle(marker,5.,Color.RED if r.has("threat") else Color.GOLD)
+		if r.has("threat"): _tag(Paper.plate(),marker,"AMBUSH")
+
 func _draw_jungle() -> void:
 	var font: Font = Paper.plate()
 	var main = game.co.main
@@ -89,19 +121,37 @@ func _draw_jungle() -> void:
 	var rings: Array = ex.rings()
 	var pins=ex.pins()
 	var box := Rect2(home, Vector2.ZERO).expand(here)
+	# A sign gives a bearing before discovery. Its destination must fit on the map.
+	if ex.c.has("waypoint"):
+		var aim=ex.c.waypoint
+		box=box.expand(Vector2(aim[0],aim[1]))
 	for pin in pins: box=box.expand(pin[0])
+	if game.t.civic.get("estates",{}).has("bay"): box=box.expand(Vector2(156,66))
 	var convoy=ex.c.get("convoy",{})
 	var show_route=convoy.get("intel",false) and not convoy.get("done",false)
 	if show_route:
 		box=box.expand(Vector2(-224,-545)).expand(Vector2(224,-250))
 	for ring in rings: box = box.merge(Rect2(ring.at - Vector2.ONE * ring.r, Vector2.ONE * ring.r * 2.0))
 	box = box.grow(45.0)
-	var zoom := clampf(minf(size.x / box.size.x, size.y / box.size.y), 0.3, 1.6)
+	var zoom := clampf(minf(size.x / box.size.x, size.y / box.size.y), 0.05, 1.6)
 	var mid := box.get_center()
 	var to := func(p: Vector2) -> Vector2: return size * 0.5 + (p - mid) * zoom
 	draw_rect(Rect2(Vector2.ZERO, size), Color("5c9a48"))
 	for p in main.hud.minimap._painted:
 		draw_texture_rect(p[0], Rect2(to.call(p[1].position), p[1].size * zoom), false)
+	if game.active:
+		for k in game.s.villages.size():
+			var v=game.s.villages[k]
+			if v.seen[0] and v.owner>=0:
+				var center=to.call(game.place(k+3))
+				draw_circle(center,42.*zoom,Color(OWNER_INK[int(v.owner)],.33))
+				var station=game.t.civic.get("estates",{}).get(v.get("site",""),{}).get("rail_owner",-1)
+				if station>=0: draw_rect(Rect2(center+Vector2(-8,-18),Vector2(16,7)),OWNER_INK[int(station)])
+				draw_arc(center,42.*zoom,0,TAU,36,OWNER_INK[int(v.owner)],2.)
+	draw_circle(to.call(home),45.*zoom,Color(OWNER_INK[0],.35))
+	for i in game.posts.places:
+		if game.s.firms[i].get("visited_office",false):
+			draw_circle(to.call(game.posts.places[i]),45.*zoom,Color(OWNER_INK[i],.35))
 	for ring in rings:
 		var c: Vector2 = to.call(ring.at)
 		draw_circle(c, ring.r * zoom, Color(1, .84, .1, .34))
@@ -124,13 +174,15 @@ func _draw_jungle() -> void:
 		var line=PackedVector2Array()
 		for z in range(-730 if side else -532,-174,5): line.append(to.call(road.flank(z,side) if side else road.trail(z)))
 		draw_polyline(line,Color("99713d"),2.,true)
+	_transport(to)
 	_points.clear()
 	for pin in pins:
 		var marker:Vector2=to.call(pin[0])
 		_points.append([marker,pin])
 		draw_circle(marker,7,Paper.INK)
 		draw_circle(marker,5,Color(pin[2]))
-	var occupied=[_corner(),Rect2(to.call(here)-Vector2(19,24),Vector2(38,34)),Rect2(to.call(home)-Vector2(23,9),Vector2(46,42))]
+	var geo=preload("res://scripts/world/island.gd")
+	var occupied=[Rect2(0,0,245,36),_corner(),Rect2(to.call(here)-Vector2(19,24),Vector2(38,34)),Rect2(to.call(home)-Vector2(23,9),Vector2(46,42))]
 	for row in _points: occupied.append(Rect2(row[0]-Vector2(8,8),Vector2(16,16)))
 	for row in _points:
 		var label:String=row[1][1]
@@ -145,6 +197,12 @@ func _draw_jungle() -> void:
 			break
 	if ex.c.has("waypoint"):
 		var w=ex.c.waypoint
+		var target=Vector2(w[0],w[1])
+		var delta=to.call(target)-to.call(here)
+		var gap=delta.normalized()
+		for i in range(14,int(delta.length())-13,11):
+			var start=to.call(here)+gap*i
+			draw_line(start,start+gap*5.,Color(0.,.96,1.,.7),1.6,true)
 		draw_arc(to.call(Vector2(w[0],w[1])),11,0,TAU,24,Color.CYAN,3.)
 	draw_string(font,Vector2(12,size.y-10),"Click a marker to track it  •  Click again to clear  •  Hover for details",0,-1,13,Color.WHITE)
 	var me: Vector2 = to.call(here)
@@ -152,6 +210,13 @@ func _draw_jungle() -> void:
 	draw_circle(me, 6.0, Color.WHITE)
 	_tag(font, me + Vector2(0, -14), "YOU")
 	draw_string(font, Vector2(14, 26), "N ↑", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color.WHITE)
+	var region_name=geo.LABELS[geo.region(here)]
+	if ex.c.has("waypoint"):
+		var wp=ex.c.waypoint
+		region_name+="   •   %d m"%roundi(here.distance_to(Vector2(wp[0],wp[1])))
+	var lw=font.get_string_size(region_name,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x
+	draw_rect(Rect2(52,7,lw+18,24),Color("173e38"))
+	_tag(font,Vector2(61+lw*.5,19),region_name)
 	draw_rect(_corner(), Color("173e38"))
 	draw_string(font, _corner().position + Vector2(0, 20), "Map of the republic", HORIZONTAL_ALIGNMENT_CENTER, _corner().size.x, 13, Color.WHITE)
 	draw_rect(Rect2(Vector2.ZERO, size), Paper.NAVY, false, 2.0)
@@ -239,6 +304,7 @@ func _draw() -> void:
 	for k in OUTPOSTS.size():
 		_hut(_p(OUTPOSTS[k]), Color("7a5a33"))
 	for k in VILLAGES.size():
+		if not known(k): continue
 		var c := _p(VILLAGES[k][0])
 		var o := owner(k)
 		draw_circle(c, 11.0, Color("f4ecd2"))
@@ -279,7 +345,7 @@ func _draw() -> void:
 		var name := "%d  %s%s" % [c + 1, game.firm(c), "  (YOU)" if c == 0 else ""]
 		var w := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 		var x := at.x - 17 if c % 2 == 0 else at.x + 17 - w
-		var y := at.y + 28 if c < 2 else at.y - 19
+		var y := at.y + 28 if c >= 2 else at.y - 19
 		draw_string(font, Vector2(x, y), name, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, OWNER_INK[c])
 	var pal := _p(PALACE)   # the palace pokes above the clouds
 	draw_rect(Rect2(pal + Vector2(-20, -10), Vector2(40, 20)), Color("c9b48a"))

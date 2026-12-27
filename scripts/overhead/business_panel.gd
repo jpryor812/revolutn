@@ -6,15 +6,38 @@ const Symbols=preload("res://scripts/ui/settlement_bar.gd")
 const GREEN=Color("175446")
 const CREAM=Color("fff7e2")
 const Production=preload("res://scripts/overhead/production.gd")
-const TABS={"Production":"Plants","Hiring":"Crew","Shipping":"Crates","Manifest":"Crates","Ledger":"Money","Settlement":"Shelter","Skills":"Happiness","Lab":"Plants","Tasks in progress":"Crates","Missions":"Defense","Revolution":"Defense","Competition":"Crew"}
+const GROUPS={
+	"Company":["Ledger","Tasks in progress"],
+	"Operations":["Production","Logistics","Lab"],
+	"Commerce":["Shipping","Manifest","Fleet","Markets"],
+	"Settlement":["Hiring","Settlement"],
+	"Republic":["Missions","Specialists","Competition","Revolution"]}
+const CAPTIONS={"Tasks in progress":"Tasks & history","Settlement":"Buildings","Lab":"Research lab","Shipping":"Shipping","Fleet":"Fleet & chart"}
+var sections={}
+var tour=-1
+var expanded_orders={}
+const Options=preload("res://scripts/overhead/order_options.gd")
+
+func show_options(column,i):
+	label(column,"What could change this forecast?",14,GREEN)
+	for line in Options.test(office.town,i.contract,i.active,i.fit):
+		label(column,"•  "+line,13,Paper.INK)
+	var links=HFlowContainer.new()
+	column.add_child(links)
+	for title in ["Fleet","Production","Manifest","Hiring"]:
+		button(links,title,act.bind(Production.go(office.main.campaign,title)))
+
+const TABS={"Specialists":"Crew","Fleet":"Crates","Production":"Plants","Hiring":"Crew","Shipping":"Crates","Manifest":"Crates","Logistics":"Crates","Markets":"Money","Ledger":"Money","Settlement":"Shelter","Skills":"Happiness","Lab":"Plants","Tasks in progress":"Crates","Missions":"Defense","Revolution":"Defense","Competition":"Crew"}
 var office
-var page="Production"
+var page="Ledger"
 var worker=""
 var plot=-1
 var details=[]
 var scroll=ScrollContainer.new()
 var body=VBoxContainer.new()
 var tabs={}
+var navigation=GridContainer.new()
+var revision=0
 var timer=0.
 var signature=0
 var timers=[]
@@ -25,6 +48,7 @@ const ROW_CELL=46
 const ROW_TOTAL=24
 
 func setup(m):
+	mouse_force_pass_scroll_events=false
 	office=m
 	anchor_left=0
 	anchor_right=1
@@ -38,11 +62,23 @@ func setup(m):
 	var top=HBoxContainer.new()
 	stack.add_child(top)
 	label(top,"BUSINESS JOURNAL",16,GREEN,true).add_theme_font_override("font",Paper.stencil())
+	button(top,"Journal guide",start_guide)
+	tabs.Skills=button(top,"Skills   U",open.bind("Skills"))
 	button(top,"Hide   L",hide)
-	var grid=GridContainer.new()
-	grid.columns=6
+	var grid=navigation
+	var main_tabs=GridContainer.new()
+	main_tabs.columns=5
+	stack.add_child(main_tabs)
+	for group in GROUPS:
+		var tab=button(main_tabs,group,open.bind(GROUPS[group][0]))
+		tab.size_flags_horizontal=SIZE_EXPAND_FILL
+		sections[group]=tab
+	grid.columns=4
+	resized.connect(_resize_tabs)
 	stack.add_child(grid)
-	for title in TABS:
+	var ordered=[]
+	for pages in GROUPS.values(): ordered.append_array(pages)
+	for title in ordered:
 		var b=button(grid,title,open.bind(title))
 		b.size_flags_horizontal=SIZE_EXPAND_FILL
 		var icon=Symbols.Icon.new()
@@ -51,11 +87,12 @@ func setup(m):
 		icon.position=Vector2(6,6)
 		b.custom_minimum_size.y=32
 		b.add_theme_constant_override("outline_size",0)
-		b.text="     "+("Tasks / History" if title=="Tasks in progress" else title)
+		b.text="     "+("Tasks" if title=="Tasks in progress" else title)
 		b.add_theme_font_size_override("font_size",12)
 		tabs[title]=b
 	stack.add_child(scroll)
-	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO
+	scroll.follow_focus=true
 	scroll.size_flags_vertical=SIZE_EXPAND_FILL
 	var inset=MarginContainer.new()
 	inset.add_theme_constant_override("margin_right",18)
@@ -84,7 +121,8 @@ const Investment=preload("res://scripts/overhead/investment_preview.gd")
 func button(parent,words,action,selected=false,locked=false,tip="",preview=[]):
 	var b=Button.new() if preview.is_empty() else Investment.new()
 	b.text=words
-	b.focus_mode=FOCUS_NONE
+	b.focus_mode=FOCUS_ALL
+	b.add_theme_stylebox_override("focus",Paper.sheet(Color.TRANSPARENT,Color("c2691a"),2,3,2))
 	b.disabled=locked
 	b.tooltip_text=tip
 	if not preview.is_empty(): b.configure(self,preview)
@@ -97,11 +135,63 @@ func button(parent,words,action,selected=false,locked=false,tip="",preview=[]):
 	parent.add_child(b)
 	return b
 
+func _resize_tabs():
+	navigation.columns=GROUPS[group_of(page)].size() if size.x>=530 else 2
+	for tab in sections.values(): tab.add_theme_font_size_override("font_size",13 if size.x>=580 else 11)
+
+func _input(event):
+	if not is_visible_in_tree() or not office or not office.active or office.building or office.main.story.card.is_open: return
+	if not event is InputEventKey or not event.pressed or event.is_command_or_control_pressed() or event.alt_pressed: return
+	var key=event.keycode if event.keycode else event.physical_keycode
+	var directions={KEY_UP:SIDE_TOP,KEY_DOWN:SIDE_BOTTOM,KEY_LEFT:SIDE_LEFT,KEY_RIGHT:SIDE_RIGHT}
+	var view=get_viewport()
+	var focused=view.gui_get_focus_owner()
+	if key in [KEY_PAGEUP,KEY_PAGEDOWN]:
+		if focused and body.is_ancestor_of(focused): focused.release_focus()
+		scroll.scroll_vertical+=roundi((scroll.size.y-32)*(1 if key==KEY_PAGEDOWN else -1))
+	elif directions.has(key):
+		var next=tabs.get(page)
+		if focused and is_ancestor_of(focused): next=focused.find_valid_focus_neighbor(directions[key])
+		if focused and key in [KEY_LEFT,KEY_RIGHT]:
+			for container in [navigation,sections.Company.get_parent()]:
+				if focused.get_parent()!=container: continue
+				var visible_tabs=container.get_children().filter(func(tab):return tab.visible)
+				var at=visible_tabs.find(focused)
+				next=visible_tabs[posmod(at+(1 if key==KEY_RIGHT else -1),visible_tabs.size())]
+		if next and is_ancestor_of(next):
+			next.grab_focus()
+			if body.is_ancestor_of(next): scroll.ensure_control_visible(next)
+	elif key in [KEY_ENTER,KEY_KP_ENTER] and focused is Button and is_ancestor_of(focused):
+		if not event.echo and not focused.disabled: focused.pressed.emit()
+	else: return
+	view.set_input_as_handled()
+
+# Keep the same action selected during live updates. Only restore an exact
+# match, so Enter cannot suddenly trigger a different action as rows change.
+func restore_focus(version,button_index,caption,x,y):
+	if revision!=version or not is_visible_in_tree(): return
+	if button_index>=0:
+		var buttons=body.find_children("*","Button",true,false)
+		if button_index<buttons.size():
+			var b=buttons[button_index]
+			if b.text==caption and not b.disabled: b.grab_focus()
+	scroll.scroll_horizontal=x
+	scroll.scroll_vertical=y
+
 func open(title):
+	if title=="Overview": title="Ledger"
+	if title in ["Defense","Happiness"]: title="Settlement"
+	if title=="Skills":
+		office.main.story.card.open(office.main.campaign.community.level_card)
+		return
 	if office.building: office.set_build(false)
+	if title!=page:
+		expanded_orders.clear()
+	tour=-1
 	page=title
 	show()
 	scroll.scroll_vertical=0
+	scroll.scroll_horizontal=0
 	if title in TABS: office.main.campaign.switch_tab(title)
 	refresh()
 
@@ -124,13 +214,20 @@ var comparing:Button
 
 func _process(dt):
 	if not visible or not office.active or office.main.story.card.is_open: return
-	timer-=dt
+	timer-=dt/maxf(.01,Engine.time_scale)
 	if timer<=0 and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		timer=.45
-		if not is_instance_valid(comparing): refresh(false)
+		timer=1.5 if office.town.crates.size()>750 and page in ["Shipping","Manifest","Production","Ledger"] else .45
+		if not is_instance_valid(comparing):
+			refresh(false)
+		elif is_instance_valid(comparing.popup) and absf(office.town.trade.now()-comparing.as_of)>=5.:
+			# Let the underlying journal and the preview catch up as time passes.
+			var hovered=comparing
+			hovered.dismiss()
+			refresh(false)
+			if is_instance_valid(hovered) and hovered.is_inside_tree(): hovered.schedule()
 		update_countdowns()
 
-## The journal is a window over the map, about 70% of the screen. What you clicked on the map (a mound,
+## The journal occupies the left 65% of the map. What you clicked on the map (a mound,
 ## a house, the radio) sits beside it instead.
 func wide():
 	return page in TABS
@@ -144,6 +241,9 @@ func refresh(force=true):
 	var t=office.town
 	var items=[]
 	if page=="Property": items=details
+	elif page=="Fleet": items=fleet_page(g,t)
+	elif page=="Specialists": items=specialist_rows(t)
+	elif page in ["Defense","Happiness"]: items=g.settlement_rows(page)
 	elif page=="Field":
 		var field_info=office.desk.field(plot)
 		items=field_info.items
@@ -156,29 +256,53 @@ func refresh(force=true):
 	else:
 		g.section=page
 		match page:
+			"Markets": items=market_rows(t)
+			"Logistics": items=Production.logistics(g,t)
 			"Production": items=Production.overview(g,t)
 			"Manifest": items=Production.manifest(t,Production.forecast(t))
 			"Ledger":
-				items=[yield_plan(t,t.trade.capacity_plan()),ledger(t)]
+				var crop=yield_plan(t,{})
+				items=[ledger(t,crop.plan),crop]
+				if not t.plot_owned: items.push_front({"band":"Meet Remedios in the plaza to open the farm."})
 			"Tasks in progress","Missions","Competition","Revolution": items=extra_page(page)
 			"Settlement": items=g.settlement_rows()
 			"Skills": g.skills(items)
 			"Lab": items=g.lab_rows()
 			"Radio": items=g.community.radio_rows()
 			"Shipping": g.shipping(items)
-	var key=hash(items)
+	if tour>=0: items=guide_rows(t)+items
+	elif page in ["Ledger","Production","Shipping"] and not t.civic.get("journal_guide",false):
+		items.push_front({"buttons":[{"text":"New here? Follow a crate from tree to payday","do":start_guide},{"text":"Dismiss","do":finish_guide}]})
+	var key=hash([items,page,tour,expanded_orders])
+	if page=="Shipping" and expanded_orders:
+		key=hash([key,t.money,t.reserve,t.civic.get("routing",""),t.plants().size(),floori(t.trade.now()/15.)])
 	if not force and signature==key:
 		update_badges()
 		return
 	signature=key
+	revision+=1
+	var focused=get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	var index=-1
+	var caption=""
+	if focused is Button and body.is_ancestor_of(focused):
+		index=body.find_children("*","Button",true,false).find(focused)
+		caption=focused.text
+	var x=scroll.scroll_horizontal
+	var y=scroll.scroll_vertical
 	timers.clear()
-	for title in tabs: paint(tabs[title],page==title)
+	var selected=group_of(page)
+	_resize_tabs()
+	for group in sections: paint(sections[group],group==selected)
+	for title in tabs:
+		tabs[title].visible=title=="Skills" or group_of(title)==selected
+		paint(tabs[title],page==title)
 	update_badges()
 	for child in body.get_children():
 		body.remove_child(child)
 		child.queue_free()
 	for item in items: render(item)
 	update_countdowns()
+	if is_inside_tree() and (x or y or index>=0): restore_focus.call_deferred(revision,index,caption,x,y)
 
 ## Render journal items into a fresh column (for the on-foot journal card, which has no panel).
 func embed(_act,items):
@@ -215,22 +339,24 @@ func roster(items,t):
 	var jobs=story.crew_book.job_list()
 	items.append_array(office.main.campaign.community.caller_rows())
 	items.append({"heading":"Puerto Platanera","note":"%d employed   •   $%d a day"%[t.hired().size(),t.daily_wages()]})
-	# Seven jobs fit across the page. Shops, once you have some, get a chart of their own below.
-	for at in range(0,jobs.size(),COLUMNS):
-		if at>0: items.append({"heading":"Shops","note":"8 am to 8 pm"})
-		items.append({"grid":jobs.slice(at,at+COLUMNS),"people":t.present(),"shift_times":t.present().map(func(p):return t.shift_left(p)),"productivity":t.productivity(),"skills":t.civic.xp,"specialists":t.civic.get("specialists",{}),"radios":t.civic.get("radios",0)})
+	items.append({"say":"Each cell shows output, skill level and daily pay. Hover or focus to compare before assigning.","size":12})
+	# Split the roster before a job cell would overflow the journal.
+	var cols=clampi(floori((size.x-190)/(CELL+3)),2,COLUMNS)
+	for at in range(0,jobs.size(),cols):
+		if at>0: items.append({"heading":"More jobs","note":"Shops open 8 am to 8 pm"})
+		items.append({"grid":jobs.slice(at,at+cols),"people":t.present(),"shift_times":t.present().map(func(p):return t.shift_left(p)),"productivity":t.productivity(),"skills":t.civic.xp,"specialists":t.civic.get("specialists",{}),"radios":t.civic.get("radios",0)})
 	if co.s.signed and not co.front.occupied:
 		var people=[]
 		for k in co.north.people.size():
 			if not co.north.people[k].has("away"): people.append(k)
 		items.append({"heading":"San Plátano","note":"%d of %d jobs filled   •   $%d per worker a day"%[co.north.hired().size(),int(co.s.offer.jobs),int(co.s.offer.wage)]})
 		items.append({"north_grid":people})
-	items.append({"say":"Assignments last 24 hours. Correct mistakes in the first 15 minutes. Sales bonuses start after that window. Each box is what that person would do in the job, their level and their daily wage. Level 1 earns $1 and every level adds 50¢, up to level 10."+(" Your Leader skill adds one level to everyone, at no extra pay." if t.lead()>=3 else "")+" Levels don’t change with work: settlers arrive at 1 to 5, specialists at 4 to 10. Hover for a before-and-after forecast. Click to assign, click again to idle. Click a guard’s name to choose their post.   ★ Talent   •   Green = assigned   •   Gold = suggested","size":12})
+	items.append({"say":"★ Talent   •   Green = current job   •   Select again to idle. Select a guard’s name to choose a post. Shifts last 24 hours with 15 minutes for changes. Sales bonuses start after that window.","size":12})
 	if not worker.is_empty() and t.present().has(t.person(worker)):
 		var p=t.person(worker)
 		items.append({"band":p.name+"   /   "+story._doing(p)})
 		if p.hired and p.job=="guard": items.append(office.main.campaign.posts(p))
-		if p.hired: items.append({"text":"Dismiss "+p.name,"off":p.state=="driving","do":story.crew_book.release.bind(p.id)})
+		if p.hired: items.append({"text":"Dismiss "+p.name,"preview":["dismiss",p.id],"off":p.state=="driving","do":story.crew_book.release.bind(p.id)})
 
 func heading(i):
 	body.add_child(HSeparator.new())
@@ -273,7 +399,7 @@ const MEANS={
 	"guard":"Throws that hit, and village defense.",
 	"logger":"How often 10 wood comes in.",
 	"miner":"How often 2 stone and 4 metal come in.",
-	"botanist":"Research for the Lab each day.",
+	"botanist":"Daily research. Needs bench.",
 	"recruiter":"Settlers come sooner. Needs a radio."}
 
 func staff_grid(i):
@@ -310,6 +436,7 @@ func staff_grid(i):
 	for p in i.people:
 		var role=Town.JOB_NAMES[p.job] if p.hired else "Available"
 		if t.shift_left(p)>0: role+=" • "+Town.span(t.shift_left(p))
+		if t.civic.get("drivers",{}).has(p.id): role="Driving "+t.civic.drivers[p.id]
 		var name_button=button(names,p.name+"\n"+role,select_worker.bind(p.id),worker==p.id)
 		name_button.add_theme_font_size_override("font_size",12)
 		name_button.clip_text=true
@@ -325,9 +452,7 @@ func staff_grid(i):
 			var b=button(grid,title,act.bind(opt),active,why!="",(why+"\n" if why!="" else "")+story._job_tip(p,job)+("" if p.get("special",false) else "\n\nLevel %d   •   %s a day."%[lv,Town.wage_text(pay)]),["job",p.id,job] if why=="" else [])
 			b.add_theme_font_size_override("font_size",12)
 			b.custom_minimum_size=Vector2(CELL,ROW_CELL)
-			if not active and not b.disabled and crew.recommended(p,job):
-				b.add_theme_stylebox_override("normal",Paper.sheet(Color("ffcf55"),Color("986422"),1,6,3))
-			elif not active and not b.disabled:
+			if not active and not b.disabled:
 				b.add_theme_stylebox_override("normal",Paper.sheet(CREAM,Color("ceb98f"),1,6,3))
 			b.size_flags_horizontal=SIZE_EXPAND_FILL
 
@@ -370,11 +495,13 @@ func rates(item):
 	for n in rows.size():
 		for j in headings.size():
 			var words=str(rows[n][j])
-			var strong=n==0 or rows[n][0]=="Total"
+			var strong=n==0 or str(rows[n][0])=="Total"
 			var color=GREEN if strong else Paper.INK
 			if n>0 and (words=="Unstaffed" or words.begins_with("Short ") or words.begins_with("$-") or (headings[j] in ["Spoiled","Overripe"] and words!="0")): color=Paper.LABEL_RED
 			var cell=label(grid,words,13 if n else 12,color)
 			cell.size_flags_stretch_ratio=1.4 if j==0 else 1.
+			cell.tooltip_text=item.get("tips",{}).get(headings[j],str(headings[j]))+("  •  "+words if n else "")
+			cell.mouse_filter=MOUSE_FILTER_PASS
 			cell.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 			cell.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT if j==0 else HORIZONTAL_ALIGNMENT_RIGHT
 			cell.add_theme_stylebox_override("normal",Paper.sheet(Color("dfd2ad") if strong else Color("fff8e6") if n%2 else Color("eee5ce"),Color.TRANSPARENT,0,6,0))
@@ -406,33 +533,8 @@ func production_strip(i):
 		var b=button(line,opt.text,act.bind(opt),false,opt.off,opt.tip,opt.get("preview",[]))
 		b.size_flags_vertical=SIZE_SHRINK_CENTER
 
-func production_flow(entries):
-	var line=HBoxContainer.new()
-	line.add_theme_constant_override("separation",5)
-	body.add_child(line)
-	for j in entries.size():
-		var entry=entries[j]
-		var card=PanelContainer.new()
-		card.size_flags_horizontal=SIZE_EXPAND_FILL
-		card.tooltip_text=entry[3]
-		card.mouse_filter=MOUSE_FILTER_PASS
-		var highlight=j==2 if entries[0][0]=="At pier now" else j==1
-		var warning=entry.size()>4 and entry[4]
-		var ink=Paper.LABEL_RED if warning else GREEN
-		var bg=Color("f8ded0") if warning else (Color("ffdf80") if highlight else Color("fff8e6"))
-		card.add_theme_stylebox_override("panel",Paper.sheet(bg,Color("d4bf90"),1,8,4))
-		line.add_child(card)
-		var col=VBoxContainer.new()
-		col.mouse_filter=MOUSE_FILTER_IGNORE
-		col.add_theme_constant_override("separation",0)
-		card.add_child(col)
-		label(col,entry[0],13,ink)
-		label(col,str(entry[1]),23,ink).add_theme_font_override("font",Paper.stencil())
-		label(col,entry[2],12,Paper.INK)
-
 func render(i):
-	if i.has("production_flow"): production_flow(i.production_flow)
-	elif i.has("production_title") or i.has("production_status"): production_strip(i)
+	if i.has("production_title") or i.has("production_status"): production_strip(i)
 	elif i.has("rates"): rates(i)
 	elif i.has("custom"):
 		var made=i.custom.call(act)
@@ -442,6 +544,7 @@ func render(i):
 		chart.trade=office.town.trade
 		chart.custom_minimum_size=Vector2(0,270)
 		body.add_child(chart)
+	elif i.has("bid_options"): show_options(body,i)
 	elif i.has("days"): days_table(i)
 	elif i.has("yield"): yield_table(i)
 	elif i.has("village"): village_header(i)
@@ -468,21 +571,22 @@ func render(i):
 				line.add_child(cell)
 				if idx==0: label(cell,i.headers[j],12,Color("756343"))
 				label(cell,row[j],13,Paper.LABEL_RED if str(row[j]).begins_with("−") else GREEN)
-	elif i.has("say"): label(body,i.say,14,i.get("color",Paper.INK))
+	elif i.has("say"): label(body,i.say,i.get("size",14),i.get("color",Paper.INK))
 	elif i.has("line"):
 		var line=HBoxContainer.new()
 		body.add_child(line)
 		label(line,i.line,13)
-		var l=label(line,i.get("value",""),13,GREEN)
+		var l=label(line,i.get("value",""),13,i.get("color",GREEN))
 		l.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 		line.tooltip_text=i.get("tip","")
-		line.mouse_filter=MOUSE_FILTER_STOP
+		line.mouse_filter=MOUSE_FILTER_PASS
 	elif i.has("row") or i.has("text") or i.has("buttons"):
 		if i.get("row","")!="": label(body,i.row+"   "+i.get("tag",""),14,GREEN)
 		if i.get("note","")!="": label(body,i.note,13)
 		var flow=HFlowContainer.new()
 		body.add_child(flow)
-		for opt in i.get("buttons",[i]):
+		for opt in i.get("buttons",[i] if i.has("text") else []):
+			if not opt.has("text"): continue
 			var off=opt.get("off",false)
 			var locked=off!="" if off is String else off
 			var b=button(flow,opt.text,act.bind(opt),opt.get("on",false),locked,off if off is String and locked else opt.get("tip",""),opt.get("preview",[]))
@@ -502,8 +606,6 @@ func act(opt):
 	if page in TABS and office.main.campaign.section!=page: open(office.main.campaign.section)
 	else: refresh()
 
-## Shipping, after the notebook sketch: the sea chart, then every contract as a day-by-day table of
-## crates sailing and money arriving, the signed ones totalled, then the offers with a Sign button.
 const DAYS_SHOWN=6
 
 func fleet_row(run,tr,kind):
@@ -524,7 +626,7 @@ func fleet_row(run,tr,kind):
 	if kind=="schooner" and tr.town.civic.get("free_starter",false):
 		label(info,"Your first schooner is free and already in your fleet.",12,GREEN)
 	if live:
-		label(info,"%d crates  •  %s  •  +%d prestige"%[tr.hold_size(kind),"1 day each way" if kind=="schooner" else "2 days to the Gulf, 1 to Havana & Miami",tr.data().fleet[kind].prestige],12)
+		label(info,"%d crates  •  %s  •  +%d prestige"%[tr.hold_size(kind),"$%d/day"%tr.data().fleet[kind].upkeep+(" • cold hold • Liverpool 4 days" if kind=="liner" else ""),tr.data().fleet[kind].prestige],12)
 		var actions=HFlowContainer.new()
 		info.add_child(actions)
 		var price=tr.boat_price(kind)
@@ -535,21 +637,20 @@ func fleet_row(run,tr,kind):
 			var i=tr.fleet().rfind(kind)
 			var reason=tr.sale_problem(i)
 			var sell={"text":"Sell $%d"%tr.resale(i) if tr.resale(i) else "Retire free starter","do":tr.sell_boat.bind(i)}
-			button(actions,sell.text,run.bind(sell),false,reason!="",reason)
+			button(actions,sell.text,run.bind(sell),false,reason!="",reason,["sell",i])
 	return line
 
 func dashboard(g,t):
 	var tr=t.trade
 	var active=tr.open_contracts()
-	var plan=tr.capacity_plan()
-	var rows=[{"sea":true}]
-	rows.append(yield_plan(t,plan))
-	rows.append({"row":"Next load   /   "+Paper.when(tr.next_sailing()),"buttons":[Production.go(g,"Manifest"),Production.go(g,"Production")]})
-	if office.main.company.competition.active: rows.append_array(office.main.company.competition.race.bid_rows())
-	rows.append({"band":"Boats   /   %d of 6   •   %d fleet prestige   •   %d partner slots"%[tr.boats(),tr.prestige(),t.civic.get("partners",0)]})
-	rows.append({"say":"Boats leave at 10 am and land at 10 am. Each takes one order per sailing and adds two contract slots. Spare boats help with larger orders. Partner share %d%%."%(3*tr.sharing())})
-	for kind in tr.CLASSES: rows.append({"custom":fleet_row.bind(tr,kind)})
-	rows.append({"band":"Existing contracts    /    %d of %d slots    •    next sailing %s"%[active.size(),tr.slots(),Paper.when(tr.next_sailing())]})
+	var crop=yield_plan(t,{})
+	var plan=crop.plan
+	var rows=[Production.section("Signed orders   •   %d / %d slots"%[active.size(),tr.slots()],"Next load   "+Paper.when(tr.next_sailing()),Production.go(g,"Manifest"))]
+	var cut=tr.next_sailing()
+	var next_load=0
+	for o in active: next_load+=int(plan[o.id].ships.get(cut,0))
+	var potential=crop.balance[0].picked
+	rows.append(Production.table(["Home crop today","Stored now","Next shipment","Free slots"],[["Up to %d crates"%potential,"%d crates"%t.count("store"),"%d crates"%next_load,str(tr.slots()-active.size())]],{"Next shipment":"Only signed orders due to load next. The manifest shows each hull and its assigned cargo.","Free slots":"How many additional contracts you can hold, regardless of cargo capacity."}))
 	if active.size()>=tr.slots(): rows.append({"say":tr.berth_problem({}),"color":Paper.LABEL_RED})
 	if active.is_empty(): rows.append({"say":"No signed contracts."})
 	var total_ship=[]
@@ -558,31 +659,58 @@ func dashboard(g,t):
 		total_ship.append(0)
 		total_pay.append(0)
 	for o in active:
-		var table=contract_table(o,plan[o.id],true,rows[1])
+		var table=contract_table(o,plan[o.id],true,crop)
 		for k in DAYS_SHOWN:
 			total_ship[k]+=table.ship[k]
 			total_pay[k]+=table.pay[k]
 		rows.append(table)
 	if active.size()>1:
 		rows.append({"days":true,"title":"Total","sub":"All signed contracts","ship":total_ship,"pay":total_pay,"good":true,"total":true})
-	rows.append({"band":"Available contracts   /   %d new tomorrow"%(t.day+1+int(tr.owned.has("wire")))})
+	rows.append({"band":"Open offers   /   Each forecast includes your signed orders"})
+	rows.append({"say":"Offers are tested separately. Red means a requirement or delivery is at risk. Open Details to compare changes."})
 	var lesson=g.c.get("briefed",false) and active.is_empty() and not tr.contracts.any(func(o):return o.state=="done")
 	var offers=tr.offers.filter(func(o):return not o.get("urgent",false))
 	for urgent in tr.offers:
 		if not urgent.get("urgent",false): continue
-		rows.insert(2,contract_table(urgent,tr.capacity_plan(urgent)[urgent.id],false,rows[1]))
-		rows.insert(2,{"band":"Urgent order   /   %d minutes left to sign"%ceili(urgent.expires-tr.now()),"alert":true})
+		rows.append({"band":"Urgent order   /   %d minutes left to sign"%ceili(urgent.expires-tr.now()),"alert":true})
+		rows.append(contract_table(urgent,tr.capacity_plan(urgent)[urgent.id],false,crop))
 	if lesson:
 		offers=offers.filter(func(o):return not o.get("starter",false))
 		offers.push_front(g.starter_preview())
 	for o in offers:
 		var fit=tr.capacity_plan(o)[o.id]
+		if o.id==-1 and g.staffed() and (t.reserve or t.replanting() or not t.auto_cart or t.civic.get("routing","shops")!="shops"):
+			var preview=Investment.snapshot(t)
+			preview.route_harvest(false)
+			fit=preview.trade.capacity_plan(o)[o.id]
 		if o.id==-1 and not g.staffed(): fit.reason="Need a farmer and two guards"
 		if o.id==-1:
-			rows.insert(2,contract_table(o,fit,false,rows[1]))
-			rows.insert(2,{"band":"First export   /   Sign and load four crates"})
-		else: rows.append(contract_table(o,fit,false,rows[1]))
-	if offers.is_empty(): rows.append({"say":"No offers on the board. A new telegram arrives each morning."})
+			rows.append({"band":"First export   /   Four crates to Havana"})
+			rows.append({"say":"Sign and load sends harvests to the dock and clears the reserve. Payment follows delivery. You can explore while the crew works.","size":12})
+			rows.append(contract_table(o,fit,false,crop))
+		else: rows.append(contract_table(o,fit,false,crop))
+	if tr.offers.is_empty() and offers.is_empty(): rows.append({"say":"No offers on the board. A new telegram arrives each morning."})
+	if office.main.company.competition.active:
+		var race=office.main.company.competition.race
+		for row in race.bid_rows():
+			rows.append(row)
+			if not row.has("bid_issue"): continue
+			var o=row.bid_issue
+			var key="bid-"+str(o.id)
+			var selected=expanded_orders.has(key)
+			rows.append({"text":"Hide bid requirements" if selected else "Check bid requirements","do":toggle_order.bind(key)})
+			if selected:
+				rows.append({"bid_options":true,"contract":o,"active":false,"fit":tr.capacity_plan(o)[o.id]})
+	rows.append(crop)
+	return rows
+
+func fleet_page(g,t):
+	var tr=t.trade
+	if not t.civic.get("shipping",false): return [{"say":"Fleet purchases open with shipping."}]
+	var rows=[]
+	rows.append({"band":"Boats   /   %d of 6   •   %d fleet prestige   •   %d partner slots"%[tr.boats(),tr.prestige(),t.civic.get("partners",0)]})
+	rows.append({"say":"Boats leave at midnight and return at 11:59 pm on their arrival day. Orders for the same port can share a sailing. Two slots per hull. Partner share %d%%."%int(t.civic.get("dividend_pct",tr.partner_percent()*tr.sharing()))})
+	for kind in tr.CLASSES: rows.append({"custom":fleet_row.bind(tr,kind)})
 	rows.append({"band":"Improvements"})
 	for u in tr.upgrades():
 		var have=tr.owned.has(u.id)
@@ -591,21 +719,16 @@ func dashboard(g,t):
 			continue
 		var why=tr.upgrade_problem(u.id)
 		rows.append({"row":"%s   $%d"%[u.name,int(u.cost)],"note":String(u.text),"buttons":[{"text":"Owned" if have else "Buy","on":have,"off":why if not have and why!="" else have,"preview":["upgrade",u.id] if not have else [],"do":tr.buy_upgrade.bind(u.id)}]})
+	rows.append({"sea":true})
 	return rows
 
-## Crates you should have each day: what ripens, plus what is left from the day before, less what
-## signed contracts send out.
-func yield_plan(t,plan):
+const CrateBook=preload("res://scripts/overhead/crate_book.gd")
+## Retain the six-day contract outlook. Physical stock is a two-day running balance.
+func yield_plan(t,plan,report=[]):
 	var grown=t.trade.daily_yield(DAYS_SHOWN)
-	var report=[]
 	var tr=t.trade
-	var shift=1 if tr.next_sailing()>=(t.day*1440.) else 0
-	tr.capacity_plan({},tr.fleet(),report,DAYS_SHOWN-shift)
-	var actual=t.civic.get("dispatch",{})
-	if shift:
-		if actual.get("day",-1)==t.day: report.push_front([actual.ready,actual.out,actual.ready-actual.out,0,-1,-1])
-		else: report.push_front([-1,-1,-1,-1,-1,-1])
-	return {"yield":true,"grown":grown,"report":report,"shift":shift,"out":report.map(func(x):return x[1]),"left":report.map(func(x):return x[2]),"carried":report.map(func(x):return x[0])}
+	if not report: plan=tr.capacity_plan({},tr.fleet(),report,DAYS_SHOWN)
+	return {"yield":true,"balance":CrateBook.forecast(t,report,plan,grown),"plan":plan,"grown":grown,"report":report,"out":report.map(func(x):return x[1]),"left":report.map(func(x):return x[2]),"carried":report.map(func(x):return x[0])}
 
 func freshness_note(t):
 	var tr=t.trade
@@ -620,53 +743,82 @@ func freshness_note(t):
 		else: local+=1
 		spoils=minf(spoils,(tr.shelf_for(x)-tr.age(x))/rate)
 	var base=tr.shelf_minutes()/t.storage_rate()
-	var text="New standard crate in storage   •   Export before %s   /   Spoils after %s"%[Production.duration(base*2./3.),Production.duration(base)]
+	var text="New standard crate in storage   •   Export before %s   /   Spoils after %s"%[Production.duration(tr.export_age({})/t.storage_rate()),Production.duration(base)]
 	if not is_inf(spoils):
 		text+="\nIf unmoved   •   %d local only   /   Next export cutoff %s   /   First spoilage in %s"%[local,"in "+Production.duration(ends) if not is_inf(ends) else "—",Production.duration(spoils)]
 	return text
 
-func yield_table(i):
-	var box=PanelContainer.new()
-	box.add_theme_stylebox_override("panel",Paper.sheet(Color("fbf1cf"),Color("b8862b"),2,6,6))
-	body.add_child(box)
-	var column=VBoxContainer.new()
-	box.add_child(column)
-	label(column,"Expected banana crates",15,Color("6b4a0c")).add_theme_font_override("font",Paper.stencil())
-	var t=office.town
-	label(column,"Now   •   %d at pier   /   %d stored   /   %d loose   /   %d in transit"%[t.count("ship"),t.count("store"),t.count("loose"),t.count("hands")+t.count("cart")],12,GREEN)
-	label(column,"10 am forecast   •   Age losses include held stock. Export totals exclude overripe crates. Longer routes may require fresher fruit.",11,Color("756343"))
-	label(column,freshness_note(t),12,GREEN)
-	var grid=GridContainer.new()
-	grid.columns=1+DAYS_SHOWN
-	grid.add_theme_constant_override("h_separation",4)
-	column.add_child(grid)
-	label(grid,"",11,GREEN,false).custom_minimum_size.x=128
-	for k in DAYS_SHOWN:
-		var h=label(grid,("Sailed" if i.shift else "Today") if k==0 else "Day %d"%(office.town.day+k),12,Color("756343"))
-		h.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	var ink=Color("4d4535")
-	var lines=[
-		["Potential harvest",i.grown,"+",ink],
-		["Lose export eligibility",i.report.map(func(x):return x[4]),"",Color("a15412")],
-		["Spoil entirely",i.report.map(func(x):return x[5]),"",Paper.LABEL_RED],
-		["Ready for export",i.carried,"",GREEN],
-		["Shipped",i.out,"−",ink],
-		["Exportable left",i.left,"",GREEN],
-		["Due but short",i.report.map(func(x):return x[3]),"",Paper.LABEL_RED]]
-	for line in lines:
-		var total=line[0]=="Exportable left"
-		label(grid,line[0],13 if total else 12,line[3],false)
-		for v in line[1]:
-			var words="—" if v<0 or (i.shift and line[0] in ["Potential harvest","Due but short"] and grid.get_child_count()%(DAYS_SHOWN+1)==1) else (line[2]+str(int(v)) if v>0 else "0")
-			var cell=label(grid,words,14 if total else 12,(Paper.LABEL_RED if v<0 else line[3]) if total or v>0 else Color("a39577"))
-			cell.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+func crate_line(grid,title,a,b,kind:="",tip:=""):
+	var bold=kind in ["head","sum","end"]
+	var small=kind=="note"
+	var dark=kind in ["head","end"]
+	for j in 3:
+		var ink=CREAM if dark else (GREEN if bold else (Color("655538") if small else Paper.INK))
+		var bg=GREEN if dark else (Color("e0e9ce") if bold else Color("fbf4df"))
+		if kind=="carry" and j==2: bg=Color("fbe69e")
+		if kind=="end" and j>0: ink=Color("ffdf78")
+		var word=str([title,a,b][j])
+		if j>0 and ("short" in word or "full" in word or kind=="loss" and word!="0"): ink=Paper.LABEL_RED
+		var l=label(grid,word,15 if bold else (12 if small else 14),ink)
+		if j==0: l.custom_minimum_size.x=clampf(scroll.size.x*.47,245.,530.)
+		l.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT if j==0 else HORIZONTAL_ALIGNMENT_RIGHT
+		l.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		if bold: l.add_theme_font_override("font",Paper.stencil())
+		l.add_theme_stylebox_override("normal",Paper.sheet(bg,Color.TRANSPARENT,0,22 if j==0 and small else 9,4 if bold else 2))
+		if tip!="":
+			l.mouse_filter=MOUSE_FILTER_PASS
+			l.tooltip_text=tip
 
-## One contract as the notebook's table: crates sailing each day and the payment day.
+func yield_table(i):
+	var t=office.town
+	var grid=GridContainer.new()
+	grid.columns=3
+	grid.add_theme_constant_override("h_separation",1)
+	grid.add_theme_constant_override("v_separation",1)
+	body.add_child(grid)
+	var a=i.balance[0]
+	var b=i.balance[1]
+	crate_line(grid,"Farm to port   •   crates","Today","Tomorrow","head","Full calendar days. The midnight sailing closes each column.")
+	crate_line(grid,"Home harvest   •   %d picked so far"%a.already,"+%d"%a.picked,"+%d"%b.picked,"","Picked so far plus the remaining tended crop that fits in storage or aboard a ship.")
+	if a.blocked or b.blocked: crate_line(grid,"Unpicked   •   warehouse full",a.blocked,b.blocked,"loss","Already excluded from the home harvest.")
+	crate_line(grid,"Delivered from partners","+%d"%a.partners,"+%d"%b.partners,"","Crates unloaded at home. Supplies and fruit waiting at a partner village are excluded.")
+	if a.waiting or b.waiting: crate_line(grid,"Waiting for warehouse space",a.waiting,b.waiting,"loss")
+	crate_line(grid,"Warehouse at start","+"+str(a.opening) if t.civic.has("crate_opening") else "Unknown","+%d"%b.opening,"carry","Tomorrow starts with tonight’s closing balance.")
+	if a.transit or b.transit: crate_line(grid,"Outside storage at start","+%d"%a.transit,"+%d"%b.transit,"","Unshipped fruit already on the pier, carried or waiting on the ground.")
+	if a.adjust or not t.civic.has("crate_opening"):
+		crate_line(grid,"Other stock changes" if t.civic.has("crate_opening") else "Opening stock and other changes","%+d"%a.adjust,"0","","Purchases, finds and returns. For older saves, includes the unrecorded opening balance.")
+	if a.galley or b.galley: crate_line(grid,"Galley sales",debit(a.galley),debit(b.galley),"","Sold locally at the dock, outside export contracts.")
+	crate_line(grid,"Local use and other withdrawals",debit(a.used),debit(b.used),"","Includes food, shops, planted or opened crates and losses. Future use is estimated.")
+	if a.waste or b.waste: crate_line(grid,"Spoilage",debit(a.waste),debit(b.waste),"loss")
+	crate_line(grid,"Available before shipping",a.available,b.available,"sum")
+	if a.aged or b.aged: crate_line(grid,"Becoming local use only",a.aged,b.aged,"note","Overripe fruit stays in inventory until used or spoiled.")
+	crate_line(grid,"Can reach the pier by midnight",a.dock,b.dock,"note","Fresh cargo at the pier plus exportable stock the crew can haul by midnight. Reserves stay at home.")
+	crate_line(grid,"Midnight shipment",debit(a.shipped),debit(b.shipped),"","Only cargo assigned to a boat. The buyer pays after delivery.")
+	var routes={}
+	for k in 2:
+		for route in i.balance[k].loads:
+			var title=route.city+"   •   "+(route.fruit if route.fruit!="" else "any variety")
+			if not routes.has(title): routes[title]=[[0,0],[0,0]]
+			var load_row=routes[title][k]
+			load_row[0]+=route.load
+			load_row[1]+=route.gap
+	for title in routes:
+		var amounts=[]
+		for load_row in routes[title]:
+			amounts.append("%d   •   %d short"%load_row if load_row[1] else str(load_row[0]))
+		crate_line(grid,title,amounts[0],amounts[1],"note","Included in the midnight shipment. Short counts crates missing at their deadline.")
+	if a.outside or b.outside: crate_line(grid,"Still outside the warehouse",debit(a.outside),debit(b.outside))
+	crate_line(grid,"Left in warehouse   •   %d spaces"%a.cap,str(a.closing)+("   FULL" if a.closing==a.cap else ""),str(b.closing)+("   FULL" if b.closing==b.cap else ""),"end")
+	label(body,"Tomorrow starts with %d crates in storage.   •   Ships load from 2 pm to midnight."%a.closing,12,GREEN)
+
+func debit(n):
+	return "−%d"%n if n else "0"
+
 ## The Ledger: a profit-and-loss sheet for today and the next four days. Today mixes what has
 ## happened with what is still due before midnight; later days are the forecast.
 const LEDGER_DAYS=5
 
-func ledger(t):
+func ledger(t,forecast=null):
 	var tr=t.trade
 	var co=office.main.company
 	var league=co.competition
@@ -681,10 +833,11 @@ func ledger(t):
 	var coming_in=0     # still to arrive before midnight
 	var going_out=0     # still to pay before midnight
 	var revenue=[]
+	var rail_fees=zero.call()
 	var landing=zero.call()   # contract money by day, for the partners' 3%
 	var sold=zero.call()
 	sold[0]=int(books.sales)
-	var plan=tr.capacity_plan()
+	var plan=tr.capacity_plan() if forecast==null else forecast
 	var Shops=Town.Shops
 	var tills={}
 	var products={}
@@ -702,6 +855,7 @@ func ledger(t):
 	var stock=t.count("store")
 	var exports=t.civic.get("routing","shops")=="export" and not tr.open_contracts().is_empty()
 	var grown=tr.daily_yield(LEDGER_DAYS)
+	grown[0]=maxi(0,grown[0]-int(t.civic.get("harvest_today",0)))
 	for k in LEDGER_DAYS:
 		if tills.is_empty(): break
 		var food=maxi(0,t.civic.get("ration",0)-(t.civic.get("meals",0) if k==0 else 0))
@@ -731,6 +885,9 @@ func ledger(t):
 			if k>=0 and k<LEDGER_DAYS:
 				cells[k]=tr.total(o)-int(o.get("paid",0))
 				landing[k]+=cells[k]
+				var toll=tr.US.toll(t,o.get("inland",""),0,maxi(0,o.crates-o.get("landed",0)))
+				rail_fees[k]+=toll
+				if k==0: going_out+=toll
 				sold[k]+=cells[k]
 				if k==0: coming_in+=cells[0]
 		# Already counted in the line above: these show where the money comes from.
@@ -741,9 +898,20 @@ func ledger(t):
 	var expenses=[]
 	var fleet_cost=zero.call()
 	fleet_cost[0]=books.fleet_cost
+	for entry in t.ledger:
+		if entry.day==today and entry.kind=="fleet_cost" and entry.label=="US freight tolls":
+			fleet_cost[0]+=entry.amount
+			rail_fees[0]-=entry.amount
+	for rig in t.civic.get("routes",{}).values():
+		for k in LEDGER_DAYS:
+			if today+k<=rig.bought or (k==0): continue
+			var due=t.Freight.upkeep(rig)+3*int(rig.get("escort",false))
+			fleet_cost[k]+=due
+			if k==0: going_out+=due
+	if rail_fees.max()>0: expenses.append(["US freight tolls",rail_fees])
 	for k in LEDGER_DAYS:
 		if k==0 and t.civic.get("fleet_paid",0)==today: continue
-		var rate=tr.daily_cost((today-1+k)*1440.+600.)
+		var rate=tr.daily_cost((today-1+k)*1440.)
 		fleet_cost[k]+=rate
 		if k==0: going_out+=rate
 	for row in plan.values():
@@ -756,7 +924,7 @@ func ledger(t):
 	if t.civic.get("fleet_paid",0)!=today: going_out+=int(t.civic.get("fleet_due",0))
 	expenses.append(["Fleet • crew, upkeep, fuel",fleet_cost])
 	var distributions=0
-	for spec in [["Partner shares","Partner villages",3*tr.sharing()],["Specialist shares","Specialist shares",2*int(t.civic.get("shares",0))],["Export tax","Export tax",10],["Worker dividend","Worker dividends",3 if t.civic.get("union","")=="dividends" else 0]]:
+	for spec in [["Partner shares","Partner villages",int(t.civic.get("dividend_pct",tr.partner_percent()*tr.sharing()))],["Specialist shares","Specialist shares",2*int(t.civic.get("shares",0))],["Export tax","Export tax",10],["Worker dividend","Worker dividends",3 if t.civic.get("union","")=="dividends" else 0]]:
 		var cut=zero.call()
 		for entry in t.ledger:
 			if entry.day==today and entry.kind=="dividends" and entry.label.begins_with(spec[0]):
@@ -862,7 +1030,7 @@ func ledger_table(i):
 	grid.add_theme_constant_override("v_separation",3)
 	body.add_child(grid)
 	var head=label(grid,"",12,GREEN,false)
-	head.custom_minimum_size.x=218
+	head.custom_minimum_size.x=185
 	for k in LEDGER_DAYS:
 		var h=label(grid,("Today" if k==0 else "Day %d"%(i.today+k)),12,GREEN)
 		h.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
@@ -878,8 +1046,8 @@ func ledger_table(i):
 		for row in rows:
 			var part=row.size()>2
 			var name=label(grid,("        " if part else "    ")+row[0],11 if part else 12,Color("84785c") if part else Color("4d4535"),false)
-			name.clip_text=true
-			name.custom_minimum_size.x=218
+			name.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			name.custom_minimum_size.x=185
 			name.tooltip_text=row[0]
 			name.mouse_filter=MOUSE_FILTER_PASS
 			for k in LEDGER_DAYS:
@@ -947,46 +1115,79 @@ func contract_table(o,plan,active,crop={}):
 	if good and plan.eta>0:
 		var k=floori(float(plan.eta)/1440.)+1-today
 		if k>=0 and k<DAYS_SHOWN: pay[k]+=tr.total(o)-int(o.get("paid",0))
-	# Short? On the last sailing, show what's still needed and (in brackets) what you'll have by then.
+	# Use the actual planned allocation for this order, after variety and vessel checks.
 	var short={}
 	var last=floori(tr.last_sailing(o)/1440.)+1-today
 	if not good and last>=0 and last<DAYS_SHOWN and tr.next_sailing()<=tr.last_sailing(o)+1. and not crop.is_empty():
 		var need=tr.still_needed(o) if active else int(o.crates)
 		for k in last: need-=ship[k]
-		var have=int(ship[last]) if active else maxi(0,int(crop.left[last]))
+		var have=int(ship[last])
 		if have<need: short[last]=[need,have]
 	var at_sea=0
 	for v in tr.voyages:
 		if int(v.contract)==int(o.id): at_sea+=int(v.good)
-	var sub=("5 days × 8 crates • Daily quota required\n" if o.has("daily") else "")+tr.requirement(o)+"\n"+"%s   •   %s"%[tr.sum_text(o),tr.terms(o,plan)]
-	if o.get("strain","")!="": sub+="   •   "+o.strain+" only"
+	var sub=("%d crates required each midnight\n"%o.daily if o.has("daily") else "")+tr.sum_text(o)
+	if good: sub+="   •   "+tr.terms(o,plan)
+	else: sub+="\nNo full payment forecast. Partial deliveries may earn salvage."
 	if o.get("standing",false): sub+="   •   %d days to ship, counted from the day you sign"%tr.STANDING_DAYS
-	if o.get("urgent",false) and not active: sub+="\nSign by "+Paper.when(o.expires)+"   •   Must leave today at 10 am"
-	if active: sub+="   •   %d landed, %d at sea"%[o.landed,at_sea]
-	var status=("On track: paid "+Paper.when(plan.eta) if active else "Fits: paid "+Paper.when(plan.eta)) if good and plan.eta>0 else plan.reason+("   •   This contract will fail. Tear it up so the galley can buy again." if active and tr.loading!=0 else "")
+	if o.get("urgent",false) and not active: sub+="\nSign by "+Paper.when(o.expires)+"   •   Must leave at midnight"
+	if o.has("inland"): sub+="\nRail via "+tr.port(o.port).city+" • Allow one day after unloading"
+	if active:
+		var waiting=0
+		for v in tr.receipts:
+			if int(v.contract)==int(o.id): waiting+=int(v.good)
+		sub+="   •   %d landed, %d at sea, %d awaiting receipt"%[o.landed,at_sea,waiting]
+		var dates=office.town.civic.get("orders_booked",{}).get(o.get("booking",""),{}).get("slots",{})
+		var calendar=[]
+		var keys=dates.keys()
+		keys.sort_custom(func(a,b):return int(a.get_slice("/",2))<int(b.get_slice("/",2)))
+		for slot in keys:
+			if dates[slot]: calendar.append("Day %d × %d"%[int(slot.get_slice("/",2)),dates[slot]])
+		if calendar: sub+="\nReserved receipts   •   "+"   /   ".join(calendar)
+	var status=("On track: paid "+Paper.when(plan.eta) if active else "Fits: paid "+Paper.when(plan.eta)) if good and plan.eta>0 else plan.reason
 	var button={}
 	if active:
-		if not good and tr.loading!=0: button={"text":"Tear up","do":tr.cancel.bind(o.id),"tip":"Cancel this contract. The buyer pays for what already landed, and your reputation drops."}
-		elif tr.still_needed(o)>0: button={"text":"Loading" if tr.loading==o.id else "Load first","on":tr.loading==o.id,"do":tr.set_loading.bind(o.id)}
+		if not good and tr.loading!=0: button={"text":"Cancel order","do":tr.cancel.bind(o.id),"preview":["cancel",o.id],"tip":"Cancel this contract. The buyer pays for what already landed, and your reputation drops."}
+		elif tr.still_needed(o)>0: button={"text":"Loading" if tr.loading==o.id else "Load first","on":tr.loading==o.id,"do":tr.set_loading.bind(o.id),"preview":["loading",o.id]}
 	else:
 		var starter=o.id==-1
 		var problem="" if starter else tr.sign_problem(o.id)
 		button={"text":"Sign and load" if starter else "Sign","off":(not office.main.campaign.staffed()) if starter else problem!="","tip":problem,"do":office.main.campaign.sign_lesson if starter else tr.accept.bind(o.id)}
-		if problem!="": status="Can't sign yet: "+problem
+		if problem!="":
+			status="Signing blocked • "+problem
+			good=false
+		elif not starter: button.preview=["sign",o.id]
+		else: button.preview=["starter",-1]
 		if problem.begins_with("Research"): button={"text":"Open the Lab","do":office.main.campaign.switch_tab.bind("Lab")}
 	var gross=tr.total(o)
 	var crew=office.town.with_job("farmer")+office.town.with_job("shipper")
 	var labor=roundi(crew.reduce(func(amount,p):return amount+Production.salary(office.main.campaign,office.town,p),0.)*o.crates/maxf(1.,office.town.forecast()))
 	var fuel=o.get("fuel",0)+plan.get("fuel",0)
 	var upkeep=o.get("overhead",0)+plan.get("overhead",0)
-	var share=roundi(gross*.03*tr.sharing())
+	var share=roundi(gross*.01*int(tr.town.civic.get("dividend_pct",tr.partner_percent()*tr.sharing())))
 	var specialists=ceili(gross*.02*office.town.civic.get("shares",0))
 	var cuts=(roundi(gross*.03) if office.town.civic.get("union","")=="dividends" else 0)+(roundi(.1*gross) if tr.tax(floori(plan.eta/1440.)+1) else 0)
-	var net=gross-labor-fuel-upkeep-share-specialists-cuts
+	var rail_fee=tr.US.toll(office.town,o.get("inland",""),0,o.crates)
+	var net=gross-labor-fuel-upkeep-share-specialists-cuts-rail_fee
 	if good:
 		sub+="\nEst. net $%d   •   $%.2f/crate   •   %.0f%% margin"%[net,float(net)/maxi(1,o.crates),net*100./maxi(1,gross)]
 		sub+="\nLabor $%d   /   Vessel $%d   /   Fuel & rush $%d   /   Villages $%d   /   Specialists $%d   /   Tax & dividends $%d"%[labor,upkeep,fuel,share,specialists,cuts]
-	return {"days":true,"title":("URGENT   /   " if o.get("urgent",false) else "")+("SPECIAL ORDER   /   " if o.get("strain","")!="" else "")+"Platanera → %s   /   %s"%[o.city,o.buyer],"sub":sub,"status":status,"good":good,"ship":ship,"pay":pay,"short":short,"button":button}
+		if rail_fee: sub+="   /   US freight tolls $%d"%rail_fee
+	var strain="Gros Michel or Cavendish" if o.get("bulk",false) else o.get("strain","")
+	if strain=="": strain="Gros Michel" if o.get("market",false) or o.get("competitive",false) else "Any variety"
+	var stats=[["Crates",str(o.crates)],["Covered",str(o.crates-plan.left)],["Gross","$%d"%gross],["Est. net","$%d"%net if good else "—"],["Ship by",Paper.when(tr.last_sailing(o))]]
+	if not active and not good and button.text=="Sign" and not button.off:
+		button.text="Sign at risk"
+	if not active and plan.left>0 and "Your signed" in status:
+		status+="   •   This order is also %d short"%plan.left
+	var caption="%s   •   %s   •   $%.2f / crate"%[strain,tr.requirement(o),float(gross)/maxi(o.crates,1)]
+	if not active and not o.get("standing",false) and is_finite(o.get("expires",INF)): caption+="   •   Sign by "+Paper.when(o.expires)
+	return {"summary":stats,"caption":caption,"contract":o,"active":active,"fit":plan,"days":true,"title":("URGENT   /   " if o.get("urgent",false) else "")+("SPECIAL ORDER   /   " if o.get("strain","")!="" else "")+"Platanera → %s   /   %s"%[o.city,o.buyer],"sub":sub,"status":status,"good":good,"ship":ship,"pay":pay,"short":short,"button":button}
+
+func toggle_order(id):
+	var closing=expanded_orders.has(id)
+	expanded_orders.clear()
+	if not closing: expanded_orders[id]=true
 
 func days_table(i):
 	var box=PanelContainer.new()
@@ -999,10 +1200,31 @@ func days_table(i):
 	var top=HBoxContainer.new()
 	column.add_child(top)
 	label(top,i.title,14,ink)
-	if not i.get("button",{}).is_empty():
+	var expanded=not i.has("contract") or expanded_orders.has(i.contract.id)
+	if i.has("contract"):
+		var toggle={"text":"Less" if expanded else "Details","do":toggle_order.bind(i.contract.id)}
+		button(top,toggle.text,act.bind(toggle),expanded)
+	if not i.get("button",{}).is_empty() and (expanded or i.button.text not in ["Cancel order","Sign at risk"]):
 		var opt=i.button
-		var b=button(top,opt.text,act.bind(opt),opt.get("on",false),opt.get("off",false),opt.get("tip",""))
+		var b=button(top,opt.text,act.bind(opt),opt.get("on",false),opt.get("off",false),opt.get("tip",""),opt.get("preview",[]))
 		b.size_flags_horizontal=SIZE_SHRINK_END
+	if i.has("contract"):
+		label(column,i.caption,12,Paper.INK)
+		var stats=HBoxContainer.new()
+		column.add_child(stats)
+		for pair in i.summary:
+			var cell=VBoxContainer.new()
+			cell.tooltip_text={"Crates":"Total promised to this buyer.","Covered":"Crates delivered, in transit or expected to reach this buyer in time.","Gross":"Full payment before costs, if the entire order arrives.","Est. net":"Gross less estimated wages, vessel time, fuel, dividends, taxes and rail tolls.","Ship by":"Last departure allowed by the order. Daily quotas may come earlier."}.get(pair[0],"")
+			cell.mouse_filter=MOUSE_FILTER_PASS
+			cell.size_flags_horizontal=SIZE_EXPAND_FILL
+			if pair[0]=="Ship by": cell.size_flags_stretch_ratio=1.55
+			cell.add_theme_constant_override("separation",0)
+			stats.add_child(cell)
+			label(cell,pair[0],11,Color("655942")).mouse_filter=MOUSE_FILTER_IGNORE
+			label(cell,pair[1],14,ink).mouse_filter=MOUSE_FILTER_IGNORE
+		label(column,i.status,13,ink)
+		if not expanded: return
+		if not good: show_options(column,i)
 	label(column,i.sub,12,Color("4d4535"))
 	var grid=GridContainer.new()
 	grid.columns=1+DAYS_SHOWN
@@ -1014,19 +1236,20 @@ func days_table(i):
 		var h=label(grid,"Today" if k==0 else "Day %d"%(today+k),12,Color("756343"))
 		h.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	for line in [["Banana shipments\n(crates)",i.ship,false],["Revenue",i.pay,true]]:
-		label(grid,line[0],12,ink,false)
+		var caption="Sailing / needed" if not line[2] and i.get("short",{}) else line[0]
+		label(grid,caption,12,ink,false)
 		for k in line[1].size():
 			var v=line[1][k]
 			var words=("$%d"%v if line[2] else str(v)) if v>0 else "0"
 			var lack=[] if line[2] else i.get("short",{}).get(k,[])
-			if not lack.is_empty(): words="%d (%d)"%lack
+			if not lack.is_empty(): words="%d / %d"%[lack[1],lack[0]]
 			var loud=v>0 or not lack.is_empty()
 			var cell=label(grid,words,13 if loud else 12,ink if loud else Color("a39577"))
 			cell.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 			if not lack.is_empty():
 				cell.tooltip_text="%d crates still needed. You should have %d by then."%lack
 				cell.mouse_filter=MOUSE_FILTER_STOP
-	if i.has("status"): label(column,i.status,12,ink)
+	if i.has("status") and not i.has("contract"): label(column,i.status,12,ink)
 
 func order_card(i):
 	var o=i.order
@@ -1139,6 +1362,13 @@ func extra_page(title):
 				if v.owner==0 and v.get("trouble","")!="":
 					items.append({"line":v.name,"value":v.trouble+" • M to help"})
 				if v.owner!=-1 or v.get("paid",false): continue
+				if v.has("mine"):
+					items.append({"band":"Piedra Alta   /   The Missing Shift   /   M → View"})
+					items.append({"line":league.mine.objective(v),"value":league.mine.deadline(v)})
+					continue
+				if v.get("entry","")=="economic":
+					items.append({"line":v.name+"   /   M → View","value":"Fund irrigation   $%d"%league.Councils.irrigation_price(league,v)})
+					continue
 				items.append({"band":"%s   /   %d of %d completed   /   M → View"%[v.name,league.completed(v),v.get("tasks",[]).size()]})
 				for q in v.get("tasks",[]):
 					if not q.done:
@@ -1186,6 +1416,9 @@ func update_badges():
 	if c.get("union","")=="pending": alerts.Missions.append("Union vote")
 	for timer in com.timers(): alerts.Missions.append(timer.title+timer.get("why",""))
 	if office.main.campaign.current()!="": alerts.Missions.append(office.main.campaign.current())
+	alerts.Markets=c.get("us_links",{}).keys()
+	alerts.Logistics=c.get("routes",{}).values().filter(func(r):return r.driver=="").map(func(r):return r.kind)
+	if c.get("routes",{}).values().any(func(r):return r.has("threat")): alerts.Logistics.append("Ambush")
 	alerts.Competition=[]
 	alerts.Revolution=[]
 	if league.active:
@@ -1197,10 +1430,68 @@ func update_badges():
 		for v in league.s.villages:
 			if v.seen[0] and (v.owner==-1 or v.get("trouble","")!=""): alerts.Missions.append(str(v.name,v.get("paid",false),v.get("trouble","")))
 	if not c.has("read_tabs"): c.read_tabs={}
+	var marked={}
 	for title in tabs:
+		if not alerts.has(title): alerts[title]=[]
 		var signature_now=JSON.stringify(alerts[title])
 		if page==title or alerts[title].is_empty(): c.read_tabs[title]=signature_now
 		var unread=c.read_tabs.get(title,"")!=signature_now
-		tabs[title].text="     "+("Tasks / History" if title=="Tasks in progress" else title)+("  ●" if unread else "")
+		if unread: marked[group_of(title)]=true
+		tabs[title].text=("Skills   U" if title=="Skills" else "     "+CAPTIONS.get(title,title))+("  ●" if unread else "")
 		tabs[title].tooltip_text="New activity • Open to review" if unread else ""
 		tabs[title].add_theme_color_override("font_color",Paper.LABEL_RED if unread else (CREAM if page==title else Paper.INK))
+
+	for group in sections: sections[group].text=group+("  ●" if marked.has(group) else "")
+
+func group_of(title):
+	for group in GROUPS:
+		if title in GROUPS[group]: return group
+	return "Company"
+
+func start_guide():
+	guide_step(0)
+
+func finish_guide():
+	office.town.civic.journal_guide=true
+	tour=-1
+	refresh()
+
+const TOUR=["Hiring","Production","Logistics","Shipping","Ledger"]
+func guide_step(n):
+	# Touring the shipping screen must never start a story event or accept a job.
+	tour=n
+	page=TOUR[n]
+	if page=="Hiring": office.main.campaign.switch_tab(page)
+	else: office.main.campaign.section=page
+	expanded_orders.clear()
+	scroll.scroll_vertical=0
+	scroll.scroll_horizontal=0
+	refresh()
+
+func guide_rows(t):
+	var steps=[
+		["Meet the crew","Read across one resident’s row. Green shows their job. Hover or focus a different job to compare output and daily wages before assigning."],
+		["Count the crop","Read down each day. Add harvest, deliveries and opening stock. Subtract local use, spoilage and the midnight load. What stays in storage starts the next day."],
+		["Bring fruit home","A partner’s harvest waits at their warehouse. A driver leaves field work to collect it. Round trip includes the ride back. A crate still on the road cannot ship."],
+		["Read an order","Each offer is tested separately alongside signed orders. Open Details to check the last sailing, possible changes and estimated net. Signing commits crates. Payment waits for delivery."],
+		["Follow the money","Cash is spendable now. Profit subtracts expenses from revenue. The ledger mixes recorded sales with estimates for signed orders. Payroll and fleet bills continue between deliveries."]]
+	if not t.plot_owned: steps[0][1]="Hiring opens after meeting Remedios. Each row is a resident. Each column shows their potential output and daily pay in a different job."
+	if not t.civic.get("shipping",false): steps[3][1]="When the dock opens, each offer shows the buyer’s full price and what remains after costs. Signing commits crates. The buyer pays after delivery."
+	var buttons=[]
+	if tour>0: buttons.append({"text":"Previous","do":guide_step.bind(tour-1)})
+	if tour+1<TOUR.size(): buttons.append({"text":"Next   ›   "+TOUR[tour+1],"do":guide_step.bind(tour+1)})
+	buttons.append({"text":"Finish" if tour==TOUR.size()-1 else "End guide","do":finish_guide})
+	return [{"band":"Journal guide   /   %d of %d     %s   •   %s"%[tour+1,TOUR.size(),steps[tour][0],"Paused" if get_tree().paused or Engine.time_scale==0 else "Use Pause to stop time"]},{"note":steps[tour][1],"buttons":buttons}]
+
+func market_rows(t):
+	var rows=[]
+	preload("res://scripts/town/us_network.gd").rows(t,rows)
+	return rows
+
+func specialist_rows(t):
+	var items=[]
+	var league=office.main.company.competition
+	if league.active:
+		items=[{"band":"Specialist recruiting"},{"row":"%d deciding   •   %d employed"%[league.s.heroes.filter(league.open).size(),t.present().filter(func(p):return p.get("special",false)).size()],"buttons":[{"text":"View candidates & results   K","do":league.ui.show.bind("Specialists")}]}]
+	else: items=[{"say":"Specialist recruiting opens with company competition."}]
+	return items

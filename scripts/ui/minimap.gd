@@ -22,7 +22,10 @@ const HIGH := Color("9cc06a")
 const ROCK := Color("4f7a44")
 const PATH := Color("cf7d4a")
 const MAP_STEP := 4.0          # metres per pixel for the whole map
-const RANCH_STEP := 2.0        # and around the ranch
+const Geo=preload("res://scripts/world/island.gd")
+# Muted washes, so the survey and tactical markers stay legible.
+const TINTS=[Color("d4be79"),Color("95ad4d"),Color("276846"),Color("978575"),Color("4d926c"),Color("b18b46"),Color("588075")]
+const RANCH_STEP := 4.0        # and around the ranch
 
 var player: Node3D
 var director: Node
@@ -159,7 +162,10 @@ func _paint_area(area: Rect2, step: float, height: Callable, ranch: bool) -> Ima
 				var x := area.position.x + (i + 0.5) * step
 				var z := area.position.y + (j + 0.5) * step
 				var at := Vector2(x,z)
-				var road := z < -174. and minf(North.paths(at),North.track(at)) < 2.8
+				var wash:Color=TINTS[Geo.region(at)]
+				color=color.lerp(wash,.48)
+				var road := North.paths(at)<2.8 or (z< -174. and z> -545. and North.track(at)<2.8)
+				if _terrain.Island.river_distance(at)<7.:color=WATER
 				if road or (absf(x)<180 and z > -220 and _terrain._track_distance(at)<3.):
 					color = PATH
 				elif ground[k] < -0.3:   # the sea and the creek share one level

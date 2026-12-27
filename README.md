@@ -14,26 +14,23 @@ Double-click **Play Banana Company.command** in Finder. The launcher uses the Go
 
 Enter your founder and company names, pick a difficulty and choose **Step Ashore** or press Enter for a fresh start. **Resume Saved Game** appears after your first manual save. Esc opens the pause menu on foot. The manual save uses a single slot under `user://saves/banana_company.json` in the Banana Company user data directory. Use F5 to save and F9 to load during play. On Macs with media keys, use fn with the function keys.
 
-Choose **Graphics** on the title screen or press **Esc** on foot. Balanced defaults to 30 FPS with reduced shadows and 85% 3D resolution. Low power caps at 24 FPS with 70% resolution and no directional shadows. High restores full resolution, longer shadows and a 60 FPS cap. Menus and text stay at native resolution. The preference is saved separately from your company. Unfocused windows are limited to 10 FPS. Time still runs in the background unless you pause.
+Choose **Graphics** on the title screen or press **Esc** on foot. Balanced targets 30 FPS with reduced shadows and 85% 3D resolution (70% in crowded raids). Low power caps at 24 FPS with 70% resolution and no directional shadows. High restores full resolution, longer shadows and a 60 FPS cap. Menus and text stay at native resolution. The preference is saved separately from your company. Unfocused windows are limited to 10 FPS. Time still runs in the background unless you pause.
 
 For a short recruiting tryout, double-click **Preview Recruiting.command**. This starts a separate staged scenario with $180 and a final-round decision in 20 game minutes (20 seconds of unpaused play). Make a few pitches and promises, close the menu and check **K** when the decision comes through. Preview saves are temporary and separate from the campaign.
 
 ## Current campaign
 
 1. Press E to accept Remedios’s offer. Make the revolver and hire Lupe and Beto as guards. After the opening skirmish, eight return at 11 pm on Day 2. The garrisons start with 24 troops on Day 4 and 40 on Day 7, then attack every third day. Watch for a separate weekly river attack.
-2. Meet Chencho. In L → Hiring make him a picker and Tomás a hauler. They replant two crates. Buy the missing cottage materials at the dock, build near the green plot and welcome Nico and Nena as salespeople.
-3. Open L → Shipping. Sign the first order, check the departure and arrival days and leave enough cash for wages. One game hour takes a minute at normal speed. Z at a bed or the plaza opens the sleep picker.
-4. Use M to find your way, clear camps and help village councils. Every village uses two requests and a defense. Press B near its flag to put up barricades, stone walls, guard towers and two turrets the villagers work themselves, before or after you commit. Each partner offers volunteers, a flexible slot and a unique benefit. Welcoming volunteers starts a 3% share of completed orders.
+2. Meet Chencho, plant two trees and assign two farmers. Head down the beach to Bahía Bonita. Defend its dock, choose two volunteers and build their cottage.
+3. In **L → Shipping**, sign and load the first order. Check production, wages, departure and payment at 10 am. Visit **Logistics** to buy a donkey and assign a farmer. Keep another farmer working at home.
+4. Use **M** to check discovered councils, territory, roads and rail. Expand production through partnerships, use **Markets** to open inland destinations, and check **Revolution** for progress. See the [industrial guide](docs/INTERACTION_GUIDE.md) and [verification status](docs/INDUSTRIAL_PROGRESS.md).
 
 ## Campaign checks
 
-From this directory run these Godot integration and rules checks.
+Run the checks in a temporary project with isolated saves. With no arguments the macOS helper runs the complete active suite. For a short smoke test use the selection below.
 
 ```sh
-for suite in labor rhythm frontier partners fleet shops campaign_cycle
-do
-  zsh "Play Banana Company.command" --headless --fixed-fps 30 -s "res://tests/test_${suite}.gd" || break
-done
+zsh tools/check_industrial.zsh industrial_save industrial_export industrial_network industrial_inland industrial_victory
 ```
 
 <details>
@@ -50,9 +47,9 @@ The controls, timings, expansion and raid rules below describe the earlier versi
 | E | Talk or interact. Hold when a progress bar appears. |
 | Tab | Open management where you stand |
 | J | Hire and assign the local crew |
-| K | Company overview, supplies, village council, San Plátano crew and freight |
+| K | Specialists |
 | G | Ride or dismount Canela after buying her from Remedios for $12 |
-| L | Business journal with Overview, Hiring, Shipping, Settlement and Recruiting |
+| L | Open the production journal and management tabs |
 | O | Cable Office: buyers' telegrams, your contracts, the pier and sea chart, improvements |
 | H | Eat one banana to restore 10 health, up to 100 |
 | P | Inventory and current objective |
@@ -62,7 +59,11 @@ The controls, timings, expansion and raid rules below describe the earlier versi
 | Esc | Close a card or open the pause menu |
 | F | Hold to run at 4× while exploring |
 
-## First morning
+## Earlier campaign notes
+
+The following notes describe the pre-industrial prototypes. Their prices, charter, controls and schedules are historical. Use the current guide above for play.
+
+### First morning
 
 1. Follow the gold diamond up the road. Press **E** at Doña Remedios in the plaza. Accepting the $50 field and defense deal means soldiers reach the village **one game hour later** (30 real seconds). Menus pause the clock.
 2. Go to the workbench in the old house. Use her reserved kit for the Banana Revolver. She gives you 20 bananas: six loaded and 14 spare.

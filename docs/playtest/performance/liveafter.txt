@@ -1,0 +1,23 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Metal 4.0 - Forward+ - Using Device #0: Apple - Apple M3 Pro (Apple9)
+PROFILE macOS max 10 size (1280, 800) fleet ["schooner", "coaster", "freighter", "liner", "coaster", "freighter"]
+STATE harbor stopped 0 scale 0.85000002384186 minute 363.953325000002 soldiers 0
+COST harbor GPU 0.0 CPU render 2.76944444179535 physics 5.09063333333333 primitives 4024755.0 slow 1
+FRAME harbor fps 29.882482158498 median 33.284ms p95 34.239ms static MiB 398.023195266724 draw calls 3415.0
+STATE home stopped 0 scale 0.85000002384186 minute 367.630060888893 soldiers 0
+COST home GPU 0.0 CPU render 2.44625555674235 physics 3.0598 primitives 3924028.0 slow 2
+FRAME home fps 29.8972729700748 median 33.395ms p95 34.914ms static MiB 398.289108276367 draw calls 2699.0
+STATE remote service stopped 0 scale 0.85000002384186 minute 373.689503666674 soldiers 0
+COST remote service GPU 0.0 CPU render 1.48305554853545 physics 4.44670000000001 primitives 1932465.0 slow 4
+FRAME remote service fps 30.0135961590601 median 33.363ms p95 35.374ms static MiB 408.822244644165 draw calls 1431.0
+IN VIEW 12
+COMBAT 24
+STATE combat stopped 0 scale 0.77999997138977 minute 377.49519000001 soldiers 24
+COST combat GPU 0.0 CPU render 1.96519999636544 physics 7.70706666666666 primitives 4240702.0 slow 2
+FRAME combat fps 29.9702395521247 median 33.231ms p95 35.541ms static MiB 414.669308662415 draw calls 2436.0
+STATE advance stopped 0 scale 0.77999997138977 minute 381.161808666679 soldiers 24
+COST advance GPU 0.0 CPU render 2.02940000693003 physics 5.65953333333333 primitives 4189518.0 slow 1
+FRAME advance fps 30.009302883894 median 33.358ms p95 35.009ms static MiB 414.731881141663 draw calls 2424.0
+STATE night stopped 0 scale 0.77999997138977 minute 1323.63294333333 soldiers 24
+COST night GPU 0.0 CPU render 2.02076667149862 physics 5.74555555555556 primitives 4018852.0 slow 1
+FRAME night fps 29.9635942330069 median 33.148ms p95 35.119ms static MiB 416.571255683899 draw calls 2466.0

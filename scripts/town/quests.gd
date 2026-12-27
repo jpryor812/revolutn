@@ -56,7 +56,7 @@ func heard(id: String) -> bool:
 func current() -> String:
 	if not game.main.story.has("raid_1"):
 		return ""
-	for id in ORDER:
+	for id in (["chencho","alcazar"] if c.has("bay") else ORDER):
 		if not done(id):
 			return id
 	return ""
@@ -73,6 +73,7 @@ func has_water() -> bool:
 
 ## "Don Chencho needs your help with the banana grove. Go talk to him and see how you could help."
 func nudge(id: String) -> String:
+	if id=="alcazar" and c.has("bay"):return "Meet your fishing crew by the plaza bench • E to discuss housing"
 	var verb := "need" if id == "alcazar" else "needs"
 	return "%s %s your help with %s. Go talk to %s and see how you could help." % [GIVERS[id], verb, ABOUT[id], THEM[id]]
 
@@ -87,6 +88,7 @@ func giver_at(id: String) -> Vector2:
 # ---------------------------------------------------------------- the conversation
 
 func talk(id: String) -> void:
+	if id=="alcazar" and c.get("bay","home")!="home":return
 	game.main.day.stop_waiting()
 	game.main.story.card.open(card.bind(id))
 
@@ -101,13 +103,13 @@ func card(id: String) -> Dictionary:
 					agree(id)
 					game.main.story.card.close()})
 		else: items.append({"text": "I'll do it", "note": "Adds the request to your journal (L).", "do": func(): agree(id)})
-		return {"title": GIVERS[id], "who": "A REQUEST  ·  " + String(TITLES[id]).to_upper(), "corner": "$%d" % town.money,
+		return {"title": "Fishing crew" if id=="alcazar" and c.has("bay") else GIVERS[id], "who": "A REQUEST  ·  " + String(TITLES[id]).to_upper(), "corner": "$%d" % town.money,
 			"text": _ask(id), "items": items, "close": "Not now", "width": 760.0}
 	items.append_array(steps(id))
 	items.append({"say": _reward(id), "pencil": true})
 	if id == "alcazar" and _house_ready():
-		items.push_front({"text": "Your house is ready", "note": "Nico and Nena move in and start shipping for you.", "do": func(): finish("alcazar")})
-	return {"title": GIVERS[id], "who": String(TITLES[id]).to_upper(), "corner": "$%d" % town.money,
+		items.push_front({"text": "Your house is ready", "note": "Your new hires can start work.", "do": func(): finish("alcazar")})
+	return {"title": "Fishing crew" if id=="alcazar" and c.has("bay") else GIVERS[id], "who": String(TITLES[id]).to_upper(), "corner": "$%d" % town.money,
 		"text": _ask(id), "items": items, "close": "Back to work", "width": 760.0}
 
 func agree(id: String) -> void:
@@ -134,12 +136,16 @@ func _ask(id: String) -> String:
 		"remedios":
 			return "“The back room behind the chapel is yours.”"
 		"alcazar":
+			if c.has("bay"): return "“Emilio sent us from Bahía Bonita. Build us a cottage on the open plot and we’ll get to work. Captain Hale sells supplies at your dock.”"
 			return "NICO   “The General took our village. We fled with two bags and one good shoe. Could you give us a home and work here?”\n\nNENA   “Find our village and free it before asking our neighbors to join. Families stay where they have jobs, safe homes and a good life. Other companies are hiring too.”"
 		"lupe":
 			return "“The soldiers dropped the bucket chain down the well and cracked the wall. Nobody has had clean water since. Captain Hale sells stone at the dock. Bring six and we’ll have water again.”"
 	return ""
 
 func _reward(id: String) -> String:
+	if c.has("bay"):
+		if id=="chencho":return "Next • Follow the beach east to the fishing village."
+		if id=="alcazar":return "Your two new hires join the workforce."
 	return "Reward:  " + String({"chencho": "Captain Hale docks at the pier. You can sell harvests and sign contracts (L → Shipping).",
 		"remedios": "The chapel’s back room becomes your home. Press Z beside the bed to sleep.",
 		"alcazar": "Nico and Nena move in and work for you, selling your bananas to buyers overseas.",
@@ -173,7 +179,7 @@ func steps(id: String) -> Array:
 		"alcazar":
 			tick.call(_house_ready() or bill()==0,"Supplies from Hale   •   "+Inventory.format_cost(HOUSE))
 			tick.call(_house_ready(),"B at green plot   •   Village Cottage   •   Left click to build")
-			tick.call(false,"Tell Nico and Nena in the square")
+			tick.call(false,"Meet your hires in the square")
 	return out
 
 func _hire(id: String, job: String) -> void:
@@ -202,19 +208,23 @@ func finish(id: String) -> void:
 	match id:
 		"chencho":
 			c.restore_grove=false
+			if c.has("bay"):
+				c.bay="fish"
+				game.main.story.say("CHENCHO   /   See the red roofs east of our dock? Follow the beach to Emilio. The General has taken his catch again.",8.)
+				return
 			c["shipping"] = true
 			game.main.hud.toast("The grove is restored  •  Captain Hale has docked")
-			game.main.story.say("CHENCHO   /   Our first four trees can earn wages for the village. Open L → Shipping. Sign the Havana order and get four crates to the pier by 10 am.", 8.0)
+			game.main.story.say("CHENCHO   /   Our first four trees can earn wages for the village. Open L → Shipping. Sign the Havana order and get four crates to the pier by midnight.", 8.0)
 		"remedios":
 			game.main.hud.toast("The chapel is mended  •  The back room is yours")
 			game.main.story.say("REMEDIOS   /   Your room is behind the chapel. Press Z beside the bed to sleep. Try not to snore during Mass.", 8.0)
 		"alcazar":
 			for pid in SHIPPERS:
-				_hire(pid, "shipper")
+				_hire(pid, town.person(pid).talent if c.has("bay") else "shipper")
 			game.main.story.card.close()
 			game.community.earn("family",2)
 			c.needs_lesson=true
-			game.main.story.say("NENA   /   Two more mouths to feed! Check Food and Defense in L → Settlement. Build a chicken coop and barricades with B, then meet Chencho to grow our exports.", 9.0)
+			game.main.story.say("Two more mouths to feed! Check Food and Defense in L → Settlement. Build a chicken coop and barricades with B, then open Shipping to start exporting.", 9.0)
 		"lupe":
 			game.main.hud.toast("The well is working  •  The village has water")
 			game.main.story.say("LUPE   /   Clean water! I’ll stop pretending I like coconut milk.", 7.0)
@@ -233,7 +243,7 @@ func _move_in() -> void:
 	game.world.sync()
 	game.works.refresh()
 	game.world.nav.rescan()
-	game.main.hud.toast("Nico and Nena joined as salespeople. Contracts pay more. Check daily wages in L → Hiring.")
+	game.main.hud.toast("Two new residents. Check daily wages in L → Hiring.")
 
 const HOUSE={"wood":8,"scrap_metal":2,"cloth":2,"stone":2}
 
@@ -253,8 +263,8 @@ func buy_kit() -> void:
 	game.main.story.say("Supplies ready. Press B and aim Village Cottage at the green plot. Left click to build.",6.)
 
 func interactions(add:Callable) -> void:
-	if current()=="alcazar":
-		add.call("alcazar","Talk to Nico and Nena",VL.FAMILY,3.,0.,talk.bind("alcazar"),-3.)
+	if current()=="alcazar" and c.get("bay","home")=="home":
+		add.call("alcazar","Talk to your new hires",VL.FAMILY,3.,0.,talk.bind("alcazar"),-3.)
 ## True when you're standing by your own bed in the chapel's back room.
 func by_own_bed(at: Vector3) -> bool:
 	return done("remedios") and at.distance_to(VL.at(ROOM_BED)) < 2.6

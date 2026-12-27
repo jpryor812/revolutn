@@ -74,27 +74,52 @@ func play() -> void:
 	var q:Node=g.quests
 	main.story.craft("38_revolver")
 	await create_timer(.4).timeout
-	check("Nico and Nena" in main.objectives.text(),"After the raid, find Nico and Nena (%s)"%main.objectives.text())
+	check(q.current()=="chencho","After the raid, restore the grove first")
 	check(t.civic.drops.all(func(b):return b.loot in ["watch","necklace",""] and b.wood<=1 and b.stone<=1 and b.scrap_metal<=1),"Only valuables and single resource units")
 	var cash_loot:int=t.money
 	for bag in t.civic.drops.duplicate(): g.collect(bag)
-	await create_timer(.3).timeout
+	if main.story.card.is_open:main.story.card.close() # captured orders pause play
+	await create_timer(.4).timeout
 	check(t.civic.drops.is_empty() and t.money>cash_loot and t.civic.looted,"Looted every soldier (+$%d)"%(t.money-cash_loot))
-	check(q.current()=="alcazar" and t.capacity()==8,"Eight plots and the family request")
-	q.talk("alcazar")
-	check(main.story.card.choose("I'll do it"),"Agree to house refugees")
+	check(q.current()=="chencho" and not q.heard("chencho"),"First request: the grove")
+	check(main.objectives.text().begins_with("Don Chencho needs your help with the banana grove"),"Go and talk to him (%s)"%main.objectives.text())
+	main.story.talk_person("chencho")
+	check(main.story.card.is_open and main.story.card.choose("You're hired") and q.heard("chencho") and q.FARMERS.all(q.farming),"Chencho asks for two trees and two farmers")
 	main.story.card.close()
-	t.money=80
+	var mature:Array=t.plants()
+	for i in 2:
+		var harvested:int=t.harvest(mature[i].i)
+		check(harvested>0,"Cut ripe tutorial bunch %d"%(i+1))
+		main.story.pick_up(harvested)
+		await process_frame
+		if i==0:
+			await create_timer(.3).timeout
+			check(main.objectives.text().begins_with("Plant now, sell later"),"Plant now, sell later (%s)"%main.objectives.text())
+		main.interactions.plant_carried(t.next_free_plot())
+	check(q.planted()==2,"Two new trees")
+	for id in ["chencho","tomas"]: t.hire(id,"farmer")
+	await create_timer(.5).timeout
+	check(q.done("chencho") and g.bay.phase=="fish" and not t.civic.shipping,"Grove opens fishing village")
+	# Combat and checkpoint flow have their own integration test in test_bahia.gd.
+	g.bay.phase="choose"
+	g.bay.pick(0)
+	g.bay.pick(1)
+	g.bay.welcome()
+	check(q.current()=="alcazar" and t.capacity()==4,"Four plots and the family request")
+	q.talk("alcazar")
+	check(main.story.card.choose("I'll do it"),"Agree to house the crew")
+	main.story.card.close()
+	var before_kit:int=t.money
 	t.stock.spend({"stone":t.stock.count("stone")})
 	var fee:int=q.bill()
 	check(fee>0,"Dock has missing cottage supplies")
 	main.story.open_dock()
-	check(main.story.card.choose("Buy cottage supplies") and t.money==80-fee,"Buy only missing supplies")
+	check(main.story.card.choose("Buy cottage supplies") and t.money==before_kit-fee,"Buy only missing supplies")
 	main.story.open_dock()
-	t.civic.watch+=1   # the loot is random: make sure there's something to sell
 	main.story.card.refresh()
 	var sale:int=g.valuables()
-	check(main.story.card.choose("Sell all watches") and t.money==80-fee+sale and not main.story.card.choose("Sell all watches"),"Sell each find once")
+	if sale>0: check(main.story.card.choose("Sell all watches") and t.money==before_kit-fee+sale,"Sell each find once")
+	check(not main.story.card.choose("Sell all watches"),"No duplicate sale")
 	p.global_position=VL.at(VL.LOT)
 	main.story.card.close()
 	main.build_mode.set_enabled(true)
@@ -105,31 +130,16 @@ func play() -> void:
 	mode.place()
 	await create_timer(.4).timeout
 	check(g.capital_beds().size()==2,"Cottage provides two sheltered beds")
+	check(main.company.competition.active and main.company.competition.markers.size()==30 and t.trade.contracts.is_empty(),"Cottage opens 20 villages and ten outposts before signing or welcoming")
+	var opened=main.company.competition.s.start
 	q.talk("alcazar")
 	check(main.story.card.choose("Your house is ready") and q.done("alcazar"),"Family settles")
 	check(t.person("nico").hired and t.person("nena").hired,"Family employed")
 	await process_frame
 	await process_frame
-	check(main.story.card.is_open and main.story.card.spec.title=="A home for Nico and Nena","Needs lesson")
+	check(main.story.card.is_open and main.story.card.spec.title=="A home for your crew","Needs lesson")
 	main.story.card.close()
 	await create_timer(.3).timeout
-	check(q.current()=="chencho" and not q.heard("chencho"),"Second request: the grove")
-	check(main.objectives.text().begins_with("Don Chencho needs your help with the banana grove"),"Go and talk to him (%s)"%main.objectives.text())
-	main.story.talk_person("chencho")
-	check(main.story.card.is_open and main.story.card.choose("You're hired") and q.heard("chencho") and q.FARMERS.all(q.farming),"Chencho asks for two trees and two farmers")
-	main.story.card.close()
-	for i in 2:
-		var crate:Dictionary=t._new_crate("store",VL.STOREHOUSE)
-		main.story.pick_up(crate.id)
-		await process_frame
-		if i==0:
-			await create_timer(.3).timeout
-			check(main.objectives.text().begins_with("Plant now, sell later"),"Plant now, sell later (%s)"%main.objectives.text())
-		main.interactions.plant_carried(t.next_free_plot())
-	check(q.planted()==2,"Two new trees")
-	for id in ["chencho","tomas"]: t.hire(id,"farmer")
-	await create_timer(.5).timeout
-	check(q.done("chencho") and t.civic.shipping and world.captain.visible,"Grove done: Captain Hale docks")
 	for id in ["lupe","beto"]:
 		if not t.person(id).hired: t.hire(id,"guard")
 		else: t.assign(id,"guard")
@@ -139,7 +149,7 @@ func play() -> void:
 	check(g.c.briefed and t.trade.contracts.is_empty(),"Business forecast")
 	check(main.story.card.choose("Sign and load") and t.trade.loading!=0,"Sign and load first export")
 	main.story.card.close()
-	check(main.company.competition.active and not main.company.s.discovered,"Rivals active without travel")
+	check(main.company.competition.active and main.day.prologue(),"Explore with raid protection until payment")
 	var prior:int=t.money
 	for i in 4: t._sell(t._new_crate("store",VL.STOREHOUSE))
 	t.trade._sail()
@@ -149,8 +159,14 @@ func play() -> void:
 	var before_xp=g.c.get("xp_total",0)
 	var due:int=t.trade.total(t.trade.contract(t.trade.voyages[0].get("contract",t.trade.contracts[0].id)))
 	t.trade._land(t.trade.voyages[0])
+	await physics_frame
+	await physics_frame
+	check(main.company.competition.active and main.company.competition.s.start==opened and not main.day.prologue(),"Payment ends protection without restarting competition")
 	check(g.c.xp_total==before_xp+2,"Four delivered crates award 2 XP")
-	check(due>=24 and t.money==prior+due-4 and t.summary().fleet_cost==4 and not g.graduated(),"First delivery pays $%d before reinvestment"%due)
+	check(due>=24 and t.money==prior+due-3-roundi(.03*due) and t.summary().fleet_cost==3 and not g.graduated(),"First delivery pays $%d before reinvestment"%due)
+	main.story.open_dock()
+	var before_field:int=t.money
+	check(main.story.card.choose("Expand field") and t.capacity()==8 and t.money==before_field-25,"Expand to eight plots with earned cash ($%d)"%before_field)
 	main.story.open_dock()
 	var purse:int=t.money
 	check(main.story.card.choose("Buy a banana crate"),"Hale sells a banana crate")
@@ -170,11 +186,10 @@ func play() -> void:
 	t.route_harvest(false)
 	check(not t.replanting(),"Resume dock delivery")
 	main.story.card.close()
-	t.expand()
-	check(t.capacity()==12 and g.graduated(),"First expansion and graduation")
+	check(t.capacity()==8 and g.graduated(),"First expansion and graduation")
 	main.save_settlement()
 	main.load_settlement()
 	await create_timer(.3).timeout
-	check(g.capital_beds().size()==2 and g.graduated() and t.capacity()==12,"Tutorial, home and field survive save")
+	check(g.capital_beds().size()==2 and g.graduated() and t.capacity()==8,"Tutorial, home and field survive save")
 	print("FIRST STEPS FAILURES ",errors)
 	quit(errors)

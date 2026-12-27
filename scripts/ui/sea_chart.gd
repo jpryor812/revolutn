@@ -107,7 +107,7 @@ func _draw() -> void:
 	var level: int = trade.sales_level()
 	for p in trade.ports():
 		var id := String(p.id)
-		var locked: bool = int(p.get("level", 1)) > level or trade.tier(id)>1 or (trade.tier(id)==1 and "coaster" not in trade.fleet())
+		var locked: bool = int(p.get("level", 1)) > level or not trade.supports(id)
 		var lit: bool = busy.has(id)
 		var col := Paper.LABEL_GREEN if lit else (Color(Paper.NAVY, 0.28) if locked else Color(Paper.NAVY, 0.75))
 		var lane := _lane(id)
@@ -132,7 +132,11 @@ func _draw() -> void:
 	draw_circle(home, 4.0, Color("f3c623"))
 	draw_arc(home, 13.0, 0, TAU, 24, Paper.INK, 1.5)
 	draw_string(font, home + Vector2(-38, 28), "PLATANERA", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Paper.INK)
-	for v in trade.voyages:   # steamers at sea
+	var drawn:={}
+	for v in trade.voyages:
+		var hull:int=v.get("hull",-1)
+		if hull>=0 and drawn.has(hull): continue
+		drawn[hull]=true
 		var c: Dictionary = trade.contract(int(v.contract))
 		var lane := _lane(String(c.get("port", "")))
 		var f: float = clampf((trade.now() - float(v.sail)) / maxf(1.0, float(v.arrive) - float(v.sail)), 0.0, 1.0)

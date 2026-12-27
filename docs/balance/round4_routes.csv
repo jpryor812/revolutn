@@ -1,0 +1,11 @@
+case,vehicle,companies,trips,additionalPickupsCrates,waitingPct,stolenPct
+original,pack,0,0,0,1.107,4.152
+original,small,0,0,0,1.107,4.152
+original,large,0,0,0,1.107,4.152
+original,truck,0,0,0,1.107,4.152
+original,train,0,0,0,1.107,4.152
+multi,pack,0,0,0,1.035,4.192
+multi,small,52.83,7676,42248,1.035,4.192
+multi,large,56.95,10176,103484,1.035,4.192
+multi,truck,91.5,58648,1779456,1.035,4.192
+multi,train,19.02,10332,1843750,1.035,4.192

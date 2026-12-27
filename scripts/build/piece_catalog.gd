@@ -32,6 +32,7 @@ static func _load() -> void:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		push_error("Could not parse %s" % DATA_PATH)
 		return
+	parsed.pieces.append({"id":"balcony","name":"Balcony with rail","category":"Floors","slot":"cell","shape":"balcony","role":"floor","cost":{"wood":4},"health":240,"color":"99714c"})
 	for raw in parsed.get("pieces", []):
 		var d: Dictionary = raw
 		d["color"] = Color(String(d.get("color", "888888")))
@@ -104,20 +105,23 @@ static func row_of(d: Dictionary) -> int:
 	if id in STORAGE: return 6
 	if id in preload("res://scripts/town/shops.gd").LIST: return 7
 	if id in ["cottage","bed","workbench"]: return 1
-	if id in ["barricade","stone_wall","guard_tower","hand_peel","auto_peel"]: return 2
+	if id in ["barricade","stone_wall","guard_tower","hand_peel","auto_peel","mortar"]: return 2
 	if id in ["coop","dairy","butcher","peeler"]: return 3
 	if id in ["well_house","water_pump","purifier"]: return 4
 	if id in ["park","pitch"]: return 5
 	if id in ["generator","radio_post","road"]: return 6
 	return 0
 
-const STORAGE=["warehouse","extension","depot","vents","icehouse","ice_hold","compost"]
+const STORAGE=["rack","industrial","warehouse","extension","depot","vents","icehouse","ice_hold","compost","research_bench"]
 const Services={
+	"rack":["Freight racks",6,4,1,"+250 slots per rack • needs a warehouse",0,250],
+	"industrial":["Industrial refrigeration",8,12,3,"3 power • Icehouse required • 144 h export window",0,900],
+	"research_bench":["Research bench",4,2,0,"Lets hired botanists research new varieties",0,15],
 	"warehouse":["Warehouse",8,3,0,"40 crate capacity • replaces the 16-crate shed",0,25],
 	"extension":["Warehouse annex",12,6,1,"Raises total capacity to 80 crates",0,50],
 	"depot":["Freight depot",16,9,1,"Raises total capacity to 120 crates",0,75],
 	"vents":["Ventilation",4,3,1,"Storehouse fruit ages 25% slower",0,25],
-	"icehouse":["Icehouse",8,8,2,"Storehouse fruit ages 50% slower • replaces ventilation",0,65],
+	"icehouse":["Icehouse",8,8,2,"1 power • 96 h export window • replaces ventilation",0,65],
 	"ice_hold":["Ice dock",6,5,1,"Outfits every ship with an ice hold • half aging at sea",0,90],
 	"compost":["Compost yard",5,1,0,"4 spoiled crates feed 8 trees • 15% faster for 24h",0,15],
 	"bakery":["Village bakery",6,2,1,"Lv 3 • Bread from ripe fruit • +3 food on sales days",0,25],
@@ -135,16 +139,18 @@ const Services={
 	"park":["Park",6,2,0,"+3 happiness",0],
 	"pitch":["Soccer field",9,5,2,"+7 happiness",0],
 	"road":["Paved path",0,0,0,"Flat walkable path",0],
-	"generator":["Generator",0,4,0,"Powers up to 4 machines within 14 m by wire. Gears come from watches, crystals from necklaces (workbench).",0,0,{"gear":3,"crystal":2}],
+	"generator":["Generator",0,4,0,"4 power within 14 m. Gears come from watches, crystals from necklaces (workbench).",0,0,{"gear":3,"crystal":2}],
 	"radio_post":["Radio tower",6,4,0,"Needs power. Assign a recruiter to attract citizens",0],
-	"hand_peel":["Peel turret",5,4,1,"+4 defense, +6 staffed. Holds 120 rounds.",4],
-	"auto_peel":["Auto turret",8,7,3,"+10 defense. Needs power. Fires during raids using stored bananas.",10]}
+	"hand_peel":["Banana Gatling Gun",5,4,1,"45 m • 1 banana per shot • +4 defense, +6 staffed",4,60],
+	"auto_peel":["Auto turret",8,7,3,"35 m • 3 power • 1 banana per shot from storage • +10 defense",10,150],
+	"mortar":["Banana mortar",8,10,2,"12–80 m • 5 bananas per shell • +6 defense, +8 staffed",6,200]}
 static func menu(row: int) -> Array:
 	if row == 0: return pieces()
 	var result := []
 	for base in pieces():
 		if base.id == "cottage" or Services.has(base.id): continue
 		var alt:Dictionary=get_def(base.id+"__"+RESOURCES[row])
+		if alt.is_empty(): continue
 		alt["row"]=row_of(alt)
 		result.append(alt)
 	return result
@@ -168,6 +174,8 @@ static func parse_amounts(text: String) -> Dictionary:
 ## Each entry: [centre, size, shade]. Used for both visuals and collision.
 static func boxes_for(shape: String) -> Array:
 	if shape in ["road","pitch"]: return [[Vector3(0,.03,0),Vector3(1.98,.06,1.98),1.,false]]
+	if shape in STORAGE: return [[Vector3(0,1.12,0),Vector3(1.94,2.24,1.9),1.]]
+	if shape in ["hand_peel","auto_peel","mortar"]: return [[Vector3(0,.85,0),Vector3(1.4,1.7,1.4),1.]]
 	if Services.has(shape): return [[Vector3(0,.72,0),Vector3(1.75,1.4,1.75),1.]]
 	match shape:
 		"cottage":
@@ -191,6 +199,8 @@ static func boxes_for(shape: String) -> Array:
 			return [[Vector3(0, 0.6, 0), Vector3(2.0, 1.2, 0.3), 1.0]]
 		"slab":
 			return [[Vector3(0,-0.065,0),Vector3(2.0,0.20,2.0),1.0]]
+		"balcony":
+			return boxes_for("slab")+[[Vector3(0,.5,-.94),Vector3(2.,1.,.12),.82]]
 		"stairs":
 			var steps := []
 			for i in 16:
@@ -282,10 +292,15 @@ static func build_meshes(parent: Node3D, def: Dictionary, override: Material = n
 		hut.set_instance_shader_parameter("tint",Color("ffcf87"))
 		return [hut]
 	var scene := model_for(String(def.get("id", "")))
-	if scene:
+	# The original neutral timber kit has a painted counterpart. Keep authored
+	# Meshy overrides and the separate masonry and metal models intact.
+	var painted: bool = def.get("id","") in ["bed","workbench","wood_wall","wood_doorway","wood_window","wood_floor"]
+	if scene and (not painted or scene.resource_path.begins_with(MODEL_DIRS[0])):
 		var fitted := _build_model(parent, scene, shape_bounds(String(def.get("shape", "box"))), override)
 		if not fitted.is_empty():
 			return fitted
+	if def.get("shape","") in ["wall","half_wall","window","doorway","slab","balcony","pump","tower","stairs","bed","bench"] and def.has("material"):
+		return preload("res://scripts/build/joinery.gd").make(parent,def,boxes_for(def.shape),override)
 	var made: Array = []
 	var base: Color = def.get("color", Color("888888"))
 	for box in boxes_for(String(def.get("shape", "box"))):

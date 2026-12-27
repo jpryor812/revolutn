@@ -55,7 +55,9 @@ func steps() -> Array:
 		return out
 	if not s.has("raid_1"):
 		return out
+	if t.civic.has("guidance"):return [["export_hint",false,main.campaign.export_hint(),Vector3.INF]]
 	if main.company and main.company.s.invited and (main.company.s.discovered or main.campaign.graduated()): return [main.company.objective()]
+	if main.campaign.bay.busy(): return [main.campaign.bay.step()]
 	var request: String = main.campaign.current()
 	var loose: Array = t.crates_at("loose")
 	var q: Node = main.campaign.quests
@@ -75,7 +77,7 @@ func steps() -> Array:
 	elif t.count("cart") > 0 and t.cart.state == "parked" and not t.auto_cart:
 		out.append(["send",false,"Send the loaded cart or turn on auto delivery in L",VL.at(VL.CART_YARD)])
 	elif request=="alcazar":
-		if q._house_ready(): out.append(["house",false,"E • Tell Nico and Nena their home is ready",VL.at(VL.FAMILY)])
+		if q._house_ready(): out.append(["house",false,"E • Tell your new hires their home is ready",VL.at(VL.FAMILY)])
 		elif q.bill()>0: out.append(["house",false,"Visit Hale at the dock • Buy missing cottage supplies for $%d"%q.bill(),VL.at(VL.DOCK)])
 		else: out.append(["house",false,"B near the green plot • Aim Village Cottage at it and left click",VL.at(VL.LOT)])
 	elif request=="":

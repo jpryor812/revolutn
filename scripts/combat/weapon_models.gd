@@ -16,7 +16,7 @@ static func make(weapon_id: String) -> Node3D:
 	if kind_of(weapon_id) == "rifle":
 		return rifle()
 	if ResourceLoader.exists(REVOLVER_PATH):
-		return (load(REVOLVER_PATH) as PackedScene).instantiate()
+		return _finish((load(REVOLVER_PATH) as PackedScene).instantiate(),false)
 	return _placeholder_revolver()
 
 ## A bolt-action hunting rifle, about 1.1 m long. Origin at the trigger grip.
@@ -28,7 +28,7 @@ static func rifle() -> Node3D:
 			m.name = "muzzle"
 			m.position = Vector3(0, 0.05, -0.8)
 			model.add_child(m)
-		return model
+		return _finish(model,true)
 	var root := Node3D.new()
 	root.name = "HuntingRifle"
 	var wood := StandardMaterial3D.new()
@@ -138,3 +138,24 @@ static func _walnut() -> ArrayMesh:
 	st.generate_normals()
 	_walnut_mesh = st.commit()
 	return _walnut_mesh
+
+
+## Recessed bore and front bead follow the imported muzzle socket. Keep the
+## cylinder, grip origin and firing marker intact on every held instance.
+static func _finish(model:Node3D,long_gun:bool)->Node3D:
+	var socket=model.find_child("muzzle",true,false)
+	if not socket: return model
+	var Batch=preload("res://scripts/build/component_mesh.gd")
+	var id="longSight" if long_gun else "shortSight"
+	if not Batch.cache.has(id):
+		var parts=Node3D.new()
+		var art=preload("res://scripts/town/town_art.gd")
+		var radius=.021 if long_gun else .026
+		art._tube(parts,radius*.82,radius*.82,.002,"181b20",Vector3(0,0,-.001),Vector3(PI/2,0,0),18)
+		art._tube(parts,radius*.45,radius*.45,.003,"090f15",Vector3(0,0,-.002),Vector3(PI/2,0,0),16)
+		art._box(parts,Vector3(.007,.011,.019),"293b45",Vector3(0,radius+.005,.016))
+		art._box(parts,Vector3(.008,.005,.007),"ffab31",Vector3(0,radius+.012,.019))
+		Batch.store(id,parts)
+	var details=Batch.install(model,id,null)
+	details[0].position=socket.position
+	return model

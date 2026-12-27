@@ -175,6 +175,9 @@ func options(at: Vector2) -> Array:
 	var add := func(key: String, text: String, spot: Vector2, reach: float, hold: float, action: Callable, later := 0.0) -> void:
 		if at.distance_to(spot) <= reach:
 			out.append({"key": key, "text": text, "at": spot, "reach": reach, "hold": hold, "do": action, "later": later})
+	if main.company.competition.mine.inside:
+		main.company.competition.mine.actions(add)
+		return out
 	var y := player.global_position.y
 	var turrets: Node = main.campaign.turrets
 	if turrets.gun:
@@ -183,7 +186,7 @@ func options(at: Vector2) -> Array:
 		turrets.interactions(add)
 		if town.plot_owned and VL.FIELD.grow(2).has_point(at) and town.plants().size()+town.suckers < town.capacity():
 			for q in town.plots:
-				if town.available(q.i) and at.distance_to(q.pos) < 1.9:
+				if town.available(q.i,town.crate(world.carried).get("strain","")) and at.distance_to(q.pos) < 1.9:
 					add.call("replant_"+str(q.i),"Plant this whole crate",q.pos,1.9,1.1,plant_carried.bind(int(q.i)),-2.7)
 		var where := "Put the crate down"
 		if main.company.s.horse and not main.expedition.at_home() and not town.civic.has("pack_eta"):
@@ -196,6 +199,7 @@ func options(at: Vector2) -> Array:
 			where = story.dock_action()
 		out.append({"key": "down", "text": where, "at": at, "reach": 1.0, "hold": 0.0, "do": story.put_down, "alt": _open_alt(world.carried)})
 		return out
+	main.campaign.bay.interactions(add)
 	main.expedition.interactions(add)
 	for fruit in town.civic.get("seed_packages",{}):
 		if town.civic.seed_packages[fruit]:
@@ -234,7 +238,7 @@ func options(at: Vector2) -> Array:
 	var waiting: Array = town.crates_at("ship")
 	if not waiting.is_empty():
 		var top: int = int(waiting[-1].id)
-		add.call("pier", "Take a crate back  (%d sail at 10 am)" % waiting.size(), world.SHIPPED, 2.6, 0.0, story.pick_up.bind(top), -1.2)
+		add.call("pier", "Take a crate back  (%d sail at midnight)" % waiting.size(), world.SHIPPED, 2.6, 0.0, story.pick_up.bind(top), -1.2)
 		if not out.is_empty() and out[-1].key == "pier": out[-1]["alt"] = _open_alt(top)
 	if town.count("store") > 0 or town.plot_owned:
 		var pickup=VL.STOREHOUSE
@@ -260,24 +264,26 @@ func _field(at: Vector2, add: Callable) -> void:
 			continue
 		var i := int(q.i)
 		if not q.planted:
-			if not town.available(q.i): continue
+			if not town.available(q.i,town.queued_strain()): continue
 			if town.suckers > 0:
 				add.call("plot_%d" % i, "Plant one crate  (%d left)" % town.suckers, q.pos, 2.0, 1.1, func():
 					story.beats["planted_self"] = true
 					town.plant_at(i))
 		elif int(q.stage) == 3:
-			add.call("plot_%d" % i, "Cut the bunch", q.pos, 2.2, 1.0, func():
+			var blocked:bool=town.harvest_plan(q,town.yield_size()).is_empty()
+			add.call("plot_%d" % i, "Full • make room for %d crates"%town.yield_size() if blocked else "Cut • %d crate(s)"%town.yield_size(), q.pos, 2.2, 1.0, func():
 				var id: int = town.harvest(i, at)
 				if id > 0:
-					story.pick_up(id), -0.8)
+					story.pick_up(id)
+				else: story.say("Free a storage slot or load a signed order at the pier."), -0.8)
 		elif q.care < float(town.data().growth.care_wanted):
 			add.call("plot_%d" % i, "Tend the plant  (it's sulking)" if q.care <= 0.0 else "Tend the plant", q.pos, 1.9, 1.4, town.tend.bind(i), 0.5)
 
 
 func collect_seed(fruit):
-	if not town.civic.seed_packages.get(fruit,false): return
-	if town.plants().size()+town.suckers>=town.capacity():
-		story.say("Expand the field before collecting this seed.")
+	if not town.civic.get("seed_packages",{}).get(fruit,false): return
+	if not town.seed_room(fruit):
+		story.say("Free a plot before collecting this seed.")
 		return
 	town.civic.seed_packages[fruit]=false
 	town.civic.seed.push_front({"strain":fruit,"gold":false})

@@ -107,6 +107,10 @@ func refresh() -> void:
 
 func bag(row: Dictionary, flying: bool) -> void:
 	var n := site(Vector2(row.x,row.z))
+	if row.has("deck_height"):n.global_position.y=row.deck_height
+	dress_bag(n,flying,row)
+
+func dress_bag(n:Node3D,flying:bool,row:Dictionary={}) -> void:
 	var cap := Node3D.new()
 	n.add_child(cap)
 	Art._tube(cap,.19,.16,.25,"334665",Vector3.UP*.16)

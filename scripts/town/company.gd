@@ -155,6 +155,7 @@ func restore(save: Dictionary, defer_league:=false) -> void:
 	loaded = true
 
 func unlocked() -> bool:
+	if home.civic.has("bay"): return competition.active or home.civic.bay=="race"
 	if main.story.has("raid_1") and home.civic.get("first_signed",false): return true   # your first contract opens the road
 	for k in ["grove","church","home","pump"]:
 		if not home.civic.projects.has(k): return false
@@ -192,6 +193,7 @@ func invite() -> void:
 	main.story.say("EXPLORE   /   Discover other villages\nG calls Canela. Ride north to the gold flags. K opens specialists, M the map, L → Lab the banana lab.",8.)
 
 func mount(on: bool) -> void:
+	if on and competition.mine.inside: return
 	if on and world.town.civic.has("pack_eta"):
 		note("Canela is delivering crates. Meet her back in town." if world.town.trade.now()<world.town.civic.pack_eta else "Canela is waiting at home.")
 		return
@@ -419,6 +421,10 @@ func morning(_d: int) -> void:
 				stock.add("scrap_metal",n)
 
 func _event(kind: String,info: Dictionary) -> void:
+	if kind=="freight":
+		if competition.active: competition.print_news(info.line,true)
+		else: note(info.line)
+		return
 	if not s.signed or kind not in ["sold","red_contract"] or not info.get("red",false) or int(info.price)<=0: return
 	s.revenue+=int(info.price)
 	s.today+=int(info.price)

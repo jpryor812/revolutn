@@ -5,6 +5,7 @@ const Art=preload("res://scripts/town/town_art.gd")
 const Lab=preload("res://scripts/town/lab_tree.gd")
 const VL=preload("res://scripts/world/village_layout.gd")
 const Rules=preload("res://scripts/town/recruiting.gd")
+const Councils=preload("res://scripts/town/councils.gd")
 const DAY=1440
 const RIVALS=["Imperial Fruit","El Dorado","Paradise Produce"]
 const ROLES={
@@ -20,7 +21,7 @@ const ROLES={
 	"Scientist":["Expert botanist • research points match their level","Eva Luna","Otto Rojo","Vera Paz"],
 	"Chef":["Up to $3 extra on new hotel variety orders","Coco Gil","Marta Dulce","Pablo Sal"]}
 const WORKS=[["Pump",14,14],["Tower",22,22],["School",30,29]]
-## Rival pressure is private. The player completes two requests and a defense.
+## Rival pressure is private. Each council sets its own terms.
 const WIN_FAVOR:=150
 const PROTECT_FAVOR:=20
 const PROTECT_COST:=2   # dollars a day for the guards you promise
@@ -35,13 +36,31 @@ func village_price() -> int:
 	return roundi(VILLAGE_PRICE*pow(1.5,taken))
 
 func buy_village(v:Dictionary) -> bool:
+	if v.has("mine"): return false
 	if not open(v) or not v.seen[0] or v.get("paid",false): return false
-	if completed(v)<2: return false
+	if not requests_done(v): return false
 	v.paid=true
 	v.defense_at=now()+MUSTER_MINUTES
-	print_news("Troops reach %s in 30 minutes, from the north. Press B to build defenses."%v.name,true)
+	var approach=raid_approach(v)
+	print_news("Troops reach %s in 30 minutes, from the %s. Press B to build defenses."%[v.name,bearing(approach).to_lower()],true)
 	refresh()
 	return true
+
+# Keep the expected northern approach unless it would put the column on
+# a cliff or in the river. The briefing, saved raid and spawn share one bearing.
+func raid_approach(v:Dictionary)->Vector2:
+	if v.has("column_offset"):return Vector2(v.column_offset[0],v.column_offset[1])
+	var flag=place(3+s.villages.find(v))
+	var land=co.main.world.terrain
+	for r in [105.,90.,75.,60.]:
+		for sector in [0,1,-1,2,-2,3,-3,4]:
+			var offset=Vector2.UP.rotated(PI*.25*sector)*r
+			var start=flag+offset
+			if not land.REGION.grow(-18.).has_point(start) or land.near_water(start.x,start.y,11.):continue
+			if not _walkable(flag,start,true):continue
+			v.column_offset=[offset.x,offset.y]
+			return offset
+	return Vector2(0,-75)
 
 func defending(k:int) -> Array:
 	return _fights.get(k,[]).filter(func(a): return is_instance_valid(a) and a.is_alive())
@@ -54,19 +73,33 @@ func _village_fights() -> void:
 		if v.owner!=-1 or not v.get("paid",false): continue
 		if not _fights.has(k):
 			if now()<float(v.defense_at): continue
-			v.erase("contested")
+			if v.get("contested",false) and not v.get("checked_in",false):
+				if not v.has("public_at"):
+					v.public_at=now()
+					v.claim=-1
+					for i in 4: find_village(v,i)
+					co.main.story.wire.notice("OPEN DEFENSE",v.name+" is under attack! First knockout claims the defense. Win to become partners.")
+			else: v.claim=0
 			var at:Vector2=place(3+k)
-			var n:int=maxi(1,int(v.get("defenders",force_size())))
-			_fights[k]=co.world.raid.director.start_party(n,co.scene.point(at+Vector2(0,-45)),[],co.scene.point(at),true)
+			var n:int=maxi(1,int(v.get("defenders",defense_size(v))))
+			_fights[k]=co.world.raid.director.start_party(n,co.scene.point(at+raid_approach(v)),[],co.scene.point(at),true)
 			for a in _fights[k]:
 				co.main.nights.lantern(a)
 				a.died.connect(fallen.bind(v,n))
 			v.fight_started=now()
 			print_news("Troops are attacking %s. Defend them!"%v.name,true)
 			continue
+		if v.get("claim",-1)==-1 and v.has("public_at") and now()>=v.public_at+30:
+			relief(v)
+			if v.owner!=-1 or not v.has("public_at"):
+				for enemy in defending(k): co.world.raid.director.despawn(enemy)
+				_fights.erase(k)
+				continue
 		_chase_strays(k)
 		var left:=defending(k)
-		if left.is_empty():
+		if left.is_empty() and v.get("claim",0)==0 and not co.main.survivor.dead:
+			v.erase("contested")
+			v.erase("public_at")
 			_fights.erase(k)
 			v.owner=0
 			v.hired=co.clock.day
@@ -76,14 +109,30 @@ func _village_fights() -> void:
 			v.reserve=0
 			partner(v)
 			refresh()
-		elif co.main.survivor.dead or now()-float(v.get("fight_started",now()))>240.:
+		elif (co.main.survivor.dead and v.get("claim",0)==0) or now()-float(v.get("fight_started",now()))>240.:
 			for a in left: co.world.raid.director.despawn(a)
 			_fights.erase(k)
-			v.erase("defenders")
-			v.defense_at=now()+1440.
-			v.contested=true
-			v.attempts=[]
-			print_news("The troops drove you off from %s. Rivals can take over until tomorrow’s rematch."%v.name,true)
+			rematch(v,0)
+
+func rematch(v,loser):
+	for key in ["defenders","public_at","claim","checked_in","column_offset","fight_started"]: v.erase(key)
+	v.paid=true
+	v.defense_at=now()+1440.
+	v.contested=true
+	v.attempts=[]
+	v.failed_company=loser
+	if not v.seen[0]:
+		v.seen[0]=true
+		draw_tasks(v)
+	co.main.story.wire.notice("24 HOURS TO DEFEND",firm(loser)+" lost at "+v.name+". Check in at the flag before the next attack or the defense opens to everyone.")
+
+func check_in(v):
+	if v.owner!=-1 or not v.get("contested",false) or now()>=v.defense_at: return
+	if not co.near(place(3+s.villages.find(v)),14.): return
+	v.checked_in=true
+	print_news("Your company will defend "+v.name+". Stay near the flag.",true)
+	refresh()
+
 const LOST:=12              # game minutes without getting anywhere, out of your sight: he's gone home
 const LOST_NEAR:=40         # the same, wedged somewhere close by
 const LAST:=3               # this many left get a label over their heads
@@ -121,6 +170,9 @@ func fight_status() -> Array:
 
 ## A soldier down in a village fight leaves a bag to loot, like the ones at home.
 func fallen(who:Node,v:Dictionary,n:int) -> void:
+	if v.get("claim",0)==-1:
+		v.claim=0
+		print_news("First knockout! Finish defending "+v.name+" to secure the partnership.",true)
 	if is_instance_valid(who) and who.get_meta("defender_ko",false): s.guard_kos=int(s.get("guard_kos",0))+1
 	v.defenders=maxi(0,int(v.get("defenders",n))-1)
 	s.kos+=1
@@ -134,8 +186,27 @@ const GIFTS={
 	"festival":"+5 happiness","clinic":"25% faster recovery","intel":"Bandit treasure lead every third day","transport":"10% faster donkey",
 	"talent":"+5 specialist points","port":"+3 crates per sailing","jeweler":"Watch or necklace every other day","resist":"3 fewer garrison troops"}
 
+# Stable village indices, independent of the physical site drawn for this company.
+const STORIES={4:["metal","engineer","Mine"],7:["grow","lab","Irrigation"],8:["resist","talent","Radio ridge"]}
+
+func benefit_text(v)->String:
+	var label=GIFTS[v.gift]
+	if v.has("bonus"):label+="   •   "+GIFTS[v.bonus]
+	return label
+
 func benefits(i:int) -> Array:
-	return s.villages.filter(func(v):return v.owner==i and v.get("trouble","")=="" and not v.has("picks")).map(func(v):return v.get("gift",""))
+	var perks=[]
+	for v in s.villages:
+		if v.owner!=i or v.get("trouble","")!="" or v.has("picks"):continue
+		perks.append(v.get("gift",""))
+		if v.has("bonus"):perks.append(v.bonus)
+	return perks
+
+func requests_done(v)->bool:
+	return not v.get("tasks",[]).is_empty() and completed(v)==v.tasks.size()
+
+func defense_size(v)->int:
+	return mini(12,force_size()) if v.get("short_entry",false) else force_size()
 
 func force_size() -> int:
 	return battle_size(territories(0)-1)
@@ -143,7 +214,7 @@ func force_size() -> int:
 static func battle_size(n:int) -> int:
 	return 8+3*n+2*maxi(0,n-4)
 
-const POSTS=["South bend","Hunter's camp","Old quarry","Cacao junction","East landing","Ridge station"]
+const POSTS=["South bend","Hunter's camp","Old quarry","Cacao junction","East landing","Ridge station","Salt flats","Orchid bend","West lookout","Palm cove"]
 # Preserve keys 3–6 in existing saves. Extra post markers follow the villages.
 func post_key(i:int) -> int:
 	return i if i<3 else i+VILLAGES.size()
@@ -151,15 +222,26 @@ func post_key(i:int) -> int:
 func post_index(k:int) -> int:
 	return k if k<3 else (k-VILLAGES.size() if k>=3+VILLAGES.size() else -1)
 
-## Off-road anchors use world x/z. Existing locations keep their saved coordinates.
-const OFF_ROAD:={1:Vector2(235,-185),2:Vector2(-235,-455),3:Vector2(-205,-300),4:Vector2(195,-385),
-	7:Vector2(95,-515),8:Vector2(202,-294),9:Vector2(-219,-388),
-	23:Vector2(-103,-296),24:Vector2(208,-503),25:Vector2(70,-377),
-	10:Vector2(-386,-478),11:Vector2(105,-206),12:Vector2(-120,-198),13:Vector2(410,-355),
-	14:Vector2(-404,-260),15:Vector2(397,-233),16:Vector2(-356,-665),17:Vector2(140,-318),
-	18:Vector2(-405,-365),19:Vector2(395,-548),20:Vector2(-150,-747),21:Vector2(254,-667),22:Vector2(-145,-255)}
-const Z=[-238.,-305.,-413.,-277.,-371.,-476.,-531.]
+# Old campaign coordinates are authoritative. On a fresh island each
+# district has room for one flag, plus the terrain's special landmarks.
+const Island=preload("res://scripts/world/island.gd")
+const OFF_ROAD={
+	# Council districts along the lowland forks, river, passes and coasts.
+	3:Vector2(-325,-312),4:Vector2(335,-490),6:Vector2(-790,-1548),
+	8:Vector2(250,-180),9:Vector2(-615,-326),12:Vector2(-939,105),
+	13:Vector2(968,-536),14:Vector2(-988,-347),15:Vector2(496,-836),
+	16:Vector2(-394,-1711),17:Vector2(668,-1625),18:Vector2(-482,-934),
+	19:Vector2(-36,-1593),20:Vector2(803,24),21:Vector2(61,-752),22:Vector2(-71,-1290),
+	# Specialist stops fill the stretches between councils.
+	1:Vector2(675,-302),2:Vector2(-968,-697),23:Vector2(-219,-873),
+	24:Vector2(990,-1376),25:Vector2(317,-1550),
+	26:Vector2(-355,53),27:Vector2(848,-866),28:Vector2(-684,-1235),29:Vector2(401,103)}
+const STORY_ANCHORS={7:Island.MINES,10:Island.FARMLAND,11:Island.RIDGES}
+const SOUTH_BEND_Z=-238.
+const LEGACY_TRES_PALMAS_Z=-531.
 var race=preload("res://scripts/town/revolution.gd").new()
+var posts=preload("res://scripts/town/company_posts.gd").new()
+var mine=preload("res://scripts/town/missing_shift.gd").new()
 var co:Node
 var t:RefCounted
 var ui:=preload("res://scripts/town/competition_cards.gd").new()
@@ -179,6 +261,9 @@ func setup(owner_company:Node) -> void:
 	co=owner_company
 	t=co.home
 	ui.game=self
+	add_child(posts)
+	add_child(mine)
+	mine.g=self
 	co.clock.advanced.connect(tick)
 	co.main.survivor.fired.connect(shot)
 	co.main.day.payday.connect(payday)
@@ -188,12 +273,19 @@ func setup(owner_company:Node) -> void:
 	restore()
 
 func restore() -> void:
+	if co.main.campaign and co.main.campaign.community:
+		var cm=co.main.campaign.community
+		cm.progress_before.clear()
+		cm.progress_queue.clear()
+		cm.shipment_key=""
+	mine.reset()
 	notices.clear()
 	last_tick=-1
 	_works_drawn=-1
 	ui.reset()
 	if not co.s.has("league"):
 		co.s.league={"start":-1,"won":false,"news":[],"heroes":[],"villages":[],"firms":[],"strain":"","back":0,"orders":0,"record":0,"kos":0,"sales":0,"paid":-1,"round":0}
+	posts.reset(self)
 	if co.s.invited and not active: launch()
 	if active:
 		race.init(self)
@@ -202,6 +294,10 @@ func restore() -> void:
 			if fruit!="Gros Michel": unlock_seeds(fruit)
 	for h in s.heroes:
 		profile(h)
+		if h.has("uid"):
+			var resident=t.person(h.uid)
+			if resident and resident.get("about","").begins_with(h.role+"."):
+				resident.about=profession(h)+resident.about.trim_prefix(h.role)
 	for group in _fights.values():
 		for a in group:
 			if is_instance_valid(a): co.main.director.despawn(a)
@@ -239,6 +335,7 @@ func print_news(line:String,notify:=false) -> void:
 func launch() -> void:
 	if active or not co.s.invited: return
 	s.start=now()
+	s.post_count=POSTS.size()
 	s.rotation=randi_range(0,2)
 	for i in 4:
 		s.firms.append({"cash":[0,135,100,95][i],"happy":[0,64,48,80][i],"kos":0,"orders":0,"record":0,"earn":0})
@@ -274,7 +371,7 @@ func gone(h:Dictionary) -> bool:
 	return p.is_empty() or p.has("away")
 
 func territories(i:int) -> int:
-	var n:=1
+	var n:=2 if t.civic.get("bay","")=="race" or ((i==0 or active) and t.civic.get("bay","")=="home") else 1
 
 	for v in s.villages:
 		if v.owner==i: n+=1
@@ -398,7 +495,7 @@ func promise_total(h:Dictionary,i:int) -> int:
 
 ## Your Recruiting skill adds three points a rank with everyone.
 func skill_points(i:int) -> int:
-	return (3*int(t.civic.get("skills",{}).get("Recruiting",0)) if i==0 else 0)+5*int("talent" in benefits(i))
+	return (3*int(t.civic.get("skills",{}).get("Recruiting",0))+5*int(t.learned(20))+(int(t.civic.get("civic_parks",0)) if t.learned(22) else 0) if i==0 else 0)+5*benefits(i).count("talent")
 
 ## A company counts once it has offered a salary.
 func score(h:Dictionary,i:int) -> float:
@@ -420,6 +517,10 @@ func least(h:Dictionary) -> int:
 	return Rules.least(int(h.rate))
 
 ## Their own job, and what they'd be promised if you promise only that.
+## Legacy role keys identify perk packs, never job titles.
+func profession(h:Dictionary) -> String:
+	return t.JOB_NAMES[wants(h)]
+
 func wants(h:Dictionary) -> String:
 	return Rules.WANTS[h.role]
 
@@ -582,7 +683,7 @@ func move_in(h:Dictionary) -> void:
 	p.special=true
 	p.talent=job
 	p.only=job if not promised(h,"job").is_empty() else ""
-	p.about="%s. %s."%[h.role,Rules.BONUS[h.bonus]]
+	p.about="%s. %s."%[profession(h),Rules.BONUS[h.bonus]]
 	for each in h.levels: t.civic.xp[p.id+each]=16*maxi(0,int(h.levels[each])-(2 if each==job else 1))
 	h.uid=p.id
 	if not t.hire(p.id,job): t.hire(p.id)   # no radio tower yet: put them on something else meanwhile
@@ -607,7 +708,7 @@ func _newcomer(who:String) -> Dictionary:
 	return p
 
 func find_village(v:Dictionary,i:int) -> void:
-	if v.seen[i] or (i!=0 and v.owner!=-1): return
+	if v.seen[i]: return
 	var first=v.found<0
 	if v.found<0: v.found=now()
 	v.seen[i]=true
@@ -654,26 +755,25 @@ func favor(v:Dictionary,i:int) -> int:
 		for k in v.pledged: points+=int(WORKS[k][2]) * 2 / 3
 	return points
 
-# During a rematch wait, each visiting rival can mount one relief attempt.
+# A rival's first knockout is simulated after their travel time. No instant claim during the grace period.
 func relief(v:Dictionary) -> void:
-	if now()<float(v.defense_at)-720.: return
-	if not v.has("attempts"): v.attempts=[]
-	for i in range(1,4):
-		if not v.seen[i] or favor(v,i)<=0 or i in v.attempts: continue
-		v.attempts.append(i)
-		var power=int(s.firms[i].get("defense",8))+(4 if protects(v,i) else 0)
-		var allies=territories(i)-1
-		if power+randi_range(-4,4)>=battle_size(allies):
-			settle_village(v,i)
-			return
-		co.main.story.wire.notice("RELIEF FAILED",firm(i)+" could not defend "+v.name+". Your rematch still stands.")
+	if not v.has("public_at") or now()<v.public_at+30 or v.get("claim",-1)!=-1: return
+	var contenders=[1,2,3]
+	contenders.shuffle()
+	contenders.erase(int(v.get("failed_company",-1)))
+	var i=contenders[0]
+	var strength=int(s.firms[i].get("defense",8))+(4 if protects(v,i) else 0)
+	v.claim=i
+	if strength+randi_range(-4,4)>=battle_size(territories(i)-1):
+		settle_village(v,i)
+	else: rematch(v,i)
 
 func settle_village(v:Dictionary,best:=-1) -> void:
 	if best<0:
 		for i in range(1,4):
 			if favor(v,i)>0 and (best<0 or favor(v,i)>favor(v,best)): best=i
 	if best<0: return
-	co.main.story.wire.notice("NEW PARTNERSHIP",firm(best)+" secured "+v.name+".")
+	if v.seen[0]: co.main.story.wire.notice("NEW PARTNERSHIP",firm(best)+" secured "+v.name+".")
 	v.owner=best
 	v.hired=co.clock.day
 	if best==0: v.built.append_array(v.pledged)
@@ -684,7 +784,7 @@ func settle_village(v:Dictionary,best:=-1) -> void:
 		v.erase("paid")
 	v.reserve=0
 	v.pledged=[]
-	print_news(v.name+(" stays independent." if best<0 else " sides with "+firm(best)+"."),true)
+	if v.seen[0]: print_news(v.name+(" stays independent." if best<0 else " sides with "+firm(best)+"."),true)
 	refresh()
 
 ## Rounded up to the dollar, like the village wages.
@@ -702,6 +802,7 @@ func due() -> int:
 
 func payday() -> void:
 	if not active or s.paid==co.clock.day: return
+	race.morning(co.clock.day)
 	var bill:=due()
 	var paid:=mini(bill,maxi(0,t.money))
 	if paid>0: t.book(-paid,"wages","Specialists")
@@ -720,7 +821,7 @@ func release(h:Dictionary) -> void:
 	if h.owner!=0: return
 	if s.paid!=co.clock.day and h.hired<co.clock.day:
 		var last:=ceili(salary(h)-.001)
-		var paid:=mini(t.money,last)
+		var paid:=mini(maxi(0,t.money),last)
 		if paid>0: t.book(-paid,"wages","Final specialist wage")
 		s.back+=last-paid
 	h.owner=-2
@@ -775,13 +876,14 @@ func morning(day:int) -> void:
 	var pts=research_points()
 	var base=3*t.perk("lab")
 	for p in t.with_job("botanist"): base+=t.level(p,"botanist")
-	t.civic.lab_fraction=fposmod(float(t.civic.get("lab_fraction",0))+base*t.productivity()/100.,1.)
+	t.civic.lab_fraction=fposmod(float(t.civic.get("lab_fraction",0))+base*(t.productivity()+15*int(t.learned(26)))/100.,1.)
 	var bred:String=Lab.advance(s,pts)
 	if bred!="":
 		unlock_seeds(bred)
 		race.discovered(bred,0,day)
-	race.morning(day)
+	race.trade_day(day)
 	partner_day(day)
+	Councils.day(self,day)
 	for h in s.heroes:   # what the arrows on the Specialists page compare with
 		if open(h) and int(h.bids[0])>0: h.was=standing(h)
 	var unseen:Array=[]
@@ -861,17 +963,17 @@ func tick() -> void:
 	for k in s.villages.size():
 		var v:Dictionary=s.villages[k]
 		if not v.seen[0] and co.near(place(3+k),14.): find_village(v,0)
+		if v.has("vote"): Councils.settle(self,v)
 		if v.owner!=-1: continue
-		if v.get("paid",false) and (not v.get("contested",false) or now()>=v.defense_at): continue
-		if v.get("contested",false):
-			relief(v)
-			if v.owner!=-1: continue
+		if v.get("paid",false): continue
 		elif v.found>=0 and not _fights.has(k):
 			var leader:=-1
 			for i in range(1,4):   # rivals win by favor; you win by paying and defending
 				if favor(v,i)>=WIN_FAVOR and (leader<0 or favor(v,i)>favor(v,leader)): leader=i
-			if leader>=0:
-				settle_village(v)
+			if leader>=0 and (not v.has("mine") or mine.rival_rescue(v,leader)):
+				if v.get("entry","")=="military" and not v.has("mine") and int(s.firms[leader].get("defense",8))+randi_range(-4,4)<battle_size(territories(leader)-1):
+					rematch(v,leader)
+				else: settle_village(v,leader)
 				continue
 		for i in range(1,4):
 			# Imperial scouts favor expansion, while the other firms get a head start in their regions.
@@ -902,59 +1004,100 @@ func barrier() -> String:
 func liberate() -> void:
 	race.launch(0)
 
-func place(k:int) -> Vector2:
-	if k==5: return Road.CENTER+Road.LEADER
-	if OFF_ROAD.has(k): return off_road(k)
-	return Road.trail(Z[k])+Vector2(4.5 if k%2==0 else -4.5,0)
+func bearing(delta:Vector2)->String:
+	return ["East","Southeast","South","Southwest","West","Northwest","North","Northeast"][posmod(roundi(delta.angle()*4./PI),8)]
 
-## A dry, fairly flat spot near the anchor, chosen once and saved with the game.
-func off_road(k:int) -> Vector2:
-	var spots:Dictionary=co.s.get("spots",{})
+func place(k:int) -> Vector2:
+	if k==5:return Road.CENTER+Road.LEADER
+	if k==0:return Road.trail(SOUTH_BEND_Z)+Vector2(4.5,0)
 	if not co.s.has("expanded_map"):
+		var legacy:Dictionary=co.s.get("spots",{})
 		for j in range(10,13):
-			if spots.has(str(j)):
-				spots[str(j+13)]=spots[str(j)]
-				spots.erase(str(j))
+			if legacy.has(str(j)):
+				legacy[str(j+13)]=legacy[str(j)]
+				legacy.erase(str(j))
 		co.s.expanded_map=true
-	if spots.has(str(k)): return Vector2(spots[str(k)][0],spots[str(k)][1])
-	var anchor:Vector2=OFF_ROAD[k]
-	if k>=10 and k<=22:
-		# Reserve the older councils and posts first, regardless of map query order.
-		co.s.spots=spots
-		for j in [1,2,3,4,7,8,9,23,24,25]: off_road(j)
-		anchor+=Vector2.from_angle(randf()*TAU)*randf_range(2,13)
-	var found:=anchor
-	var terrain=co.main.world.terrain
-	for r in range(0,270 if k>=10 and k<=22 else 130,6):
-		var hit:=false
-		for a in 16:
-			var p:=anchor+Vector2.from_angle(TAU*a/16.)*r
-			if terrain.water_depth(p.x,p.y)>.05 or Road.paths(p)<6.: continue
-			if k>=10 and k<=22:
-				if not terrain.REGION.grow(-70.).has_point(p) or p.distance_to(Road.CENTER)<50: continue
-				if [0,5,6].any(func(j):return p.distance_to(place(j))<50): continue
-				if spots.values().any(func(a):return p.distance_squared_to(Vector2(a[0],a[1]))<54*54): continue
-				if t.civic.get("camps",[]).any(func(b):return p.distance_to(Vector2(b.x,b.z))<42): continue
-				if co.main.expedition and co.main.expedition.obstructed(p,2.): continue
-			var h:float=terrain.ground_height(p.x,p.y)
-			var flat:=true
-			for d in [Vector2(9,0),Vector2(-9,0),Vector2(0,9),Vector2(0,-9)]:
-				if absf(terrain.ground_height(p.x+d.x,p.y+d.y)-h)>2.: flat=false
-			if flat:
-				found=p
-				hit=true
-				break
-		if hit: break
-	spots[str(k)]=[found.x,found.y]
+	if not co.s.get("spots",{}).has(str(k)): _place_island()
+	var xy=co.s.spots[str(k)]
+	return Vector2(xy[0],xy[1])
+
+# Build the whole set before a camp, sign or scout queries a single flag.
+func _place_island():
+	var spots:Dictionary=co.s.get("spots",{})
+	if not spots.is_empty() and not spots.has("6"):
+		# Tres Palmas used the old highway position without a saved coordinate.
+		var old=Road.trail(LEGACY_TRES_PALMAS_Z)+Vector2(4.5,0)
+		spots["6"]=[old.x,old.y]
+	var occupied:Array=[place(0),place(5),Road.branch(0,Road.FORKS.min())+Vector2(0,-11)]
+	occupied.append_array(co.main.world.terrain.Sites.ORIGINS)
+	for xy in spots.values():occupied.append(Vector2(xy[0],xy[1]))
+	var camps=t.civic.get("camps",[])
+	if not co.s.has("story_sites"):co.s.story_sites={}
+	for k in STORY_ANCHORS:
+		if spots.has(str(k)):continue
+		var options=STORY_ANCHORS[k]
+		var order=range(options.size())
+		order.shuffle()
+		var choice=order[0]
+		for j in order:
+			var pos=options[j]
+			if occupied.any(func(other):return other.distance_to(pos)<145.):continue
+			if camps.any(func(b):return pos.distance_to(Vector2(b.x,b.z))<55.):continue
+			choice=j
+			break
+		var at=options[choice]
+		co.s.story_sites[str(k)]=choice
+		spots[str(k)]=[at.x,at.y]
+		occupied.append(at)
+	for k in OFF_ROAD:
+		if spots.has(str(k)):continue
+		var at=_site_near(OFF_ROAD[k],occupied,camps,post_index(k)>=0)
+		spots[str(k)]=[at.x,at.y]
+		occupied.append(at)
 	co.s.spots=spots
-	return found
+
+func _site_near(anchor:Vector2,occupied:Array,camps:Array,booth:bool)->Vector2:
+	var land=co.main.world.terrain
+	var origin=anchor+Vector2.from_angle(TAU*randf())*randf_range(4.,36.)
+	var turn=TAU*randf()
+	var best=Vector2.INF
+	var score=INF
+	for n in 1600:
+		# Golden angle spiral. Widen the footprint only if the anchor is steep.
+		var p=origin+Vector2.from_angle(turn+n*2.399963)*sqrt(float(n))*8.
+		if not land.REGION.grow(-72.).has_point(p) or land.Sites.reserved(p,36.):continue
+		if p.distance_to(VL.RL.CENTER)<190 or p.distance_to(Vector2(142,62))<124:continue
+		var spacing=230. if n<400 else (195. if n<1000 else 160.)
+		if occupied.any(func(other):return other.distance_squared_to(p)<spacing*spacing):continue
+		if camps.any(func(b):return p.distance_squared_to(Vector2(b.x,b.z))<55.*55.):continue
+		if t.civic.get("trails",[]).any(func(q):return p.distance_squared_to(Vector2(q.x,q.z))<42.*42.):continue
+		var verge=minf(Road.paths(p),Road.track(p))
+		if verge<9.:continue
+		if land.near_water(p.x,p.y,10. if booth else 18.) or land.water_depth(p.x,p.y)>.05 or land.obstructed(p,3.6):continue
+		var h=land.ground_height(p.x,p.y)
+		var spread=0.
+		for offset in [Vector2(9,0),Vector2(-9,0),Vector2(0,9),Vector2(0,-9)]:
+			var xy=p+offset
+			spread=maxf(spread,absf(land.ground_height(xy.x,xy.y)-h))
+		if spread>2.:continue
+		# Favor a visible turnoff on the road, while allowing remote coves.
+		var cost=spread+minf(verge,90.)*(.022 if booth else .012)
+		if cost<score:
+			best=p
+			score=cost
+		if score<.72 or (n>75 and score<2.4):break
+	if best.is_finite():return best
+	push_warning("No clear ground around "+str(anchor))
+	return anchor
 
 ## Has the player been to specialist outpost k? The map keeps it under cloud until then.
 func visited(k:int) -> bool:
 	return k in s.get("visited",[]).map(func(x):return int(x))
 
 func at_post(k:int) -> Dictionary:
-	for i in range(k,s.heroes.size(),POSTS.size()):
+	var stride:=int(s.get("post_count",6))
+	if k>=stride:return {}
+	for i in range(k,s.heroes.size(),stride):
 		if int(s.heroes[i].found)/DAY==co.clock.day: return {}
 		if s.heroes[i].found<0: return s.heroes[i]
 	return {}
@@ -967,9 +1110,14 @@ func house_site(wanted:Vector2,flag:Vector2,others:Array) -> Vector2:
 			var p=wanted+Vector2.from_angle(TAU*step/12.)*radius
 			if Road.paths(p)<5.8 or Road.track(p)<5.8 or p.distance_to(flag)<5.5: continue
 			if others.any(func(q):return p.distance_to(q)<6.2): continue
-			if land.water_depth(p.x,p.y)>.05 or co.main.expedition.obstructed(p,3.): continue
+			if land.near_water(p.x,p.y,3.) or land.water_depth(p.x,p.y)>.05 or land.obstructed(p,3.): continue
+			var h=land.ground_height(p.x,p.y)
+			if absf(land.ground_height(p.x-2.3,p.y)-h)>.56 or absf(land.ground_height(p.x+2.3,p.y)-h)>.56:continue
+			if absf(land.ground_height(p.x,p.y-2.3)-h)>.56 or absf(land.ground_height(p.x,p.y+2.3)-h)>.56:continue
 			return p
-	return wanted
+	return Vector2.INF
+
+const Square=preload("res://scripts/town/council_square.gd")
 
 func build_world() -> void:
 	for k in POSTS.size()+VILLAGES.size():
@@ -977,9 +1125,10 @@ func build_world() -> void:
 		var n:Node3D=co.scene.node(co.scene.point(at))
 		markers.append(n)
 		var side:=1. if k%2==0 else -1.
-		var host:=preload("res://scripts/town/bystander.gd").new()
-		n.add_child(host)
-		host.setup("",["villager_a","villager_b","villager_c"][k%3],"ffd049",Vector3.ZERO,-side*1.2,co.main.survivor)
+		if k!=5: # Doña Luz already stands at the San Plátano flag.
+			var host:=preload("res://scripts/town/bystander.gd").new()
+			n.add_child(host)
+			host.setup("",["villager_a","villager_b","villager_c"][k%3],"ffd049",Vector3.ZERO,-side*1.2,co.main.survivor)
 		Art._tube(n,.07,.05,3.3,"764531",Vector3(side,1.65,0))
 		Art._box(n,Vector3(1.1,.7,.05),"ffbe27",Vector3(1.55*side,2.85,0))
 		labels.append(co.scene.words(n,"",3.8,46.))
@@ -991,15 +1140,22 @@ func build_world() -> void:
 		else:
 			var lots=[]
 			for offset in ([] if k==5 else ([-12.,-5.,5.,12.] if k>=7 else [-6.,6.])):
-				var pos:=(at+Vector2(5.8*side,offset)) if OFF_ROAD.has(k) else Road.trail(at.y+offset)+Vector2(5.8*side,0)
-				if OFF_ROAD.has(k): pos=house_site(pos,at,lots)
+				var pos:Vector2=at+Square.plot(k,side,[-12.,-5.,5.,12.].find(offset) if k>=7 else (0 if offset<0 else 1))
+				# Piedra Alta opens south. Leave the train apron and ramp to the
+				# headframe accessible and keep the cottages off the rock face.
+				if k==7:
+					pos=at+{-12.:Vector2(-13,0),-5.:Vector2(-13,8),5.:Vector2(-5,11),12.:Vector2(3,12)}[offset]
+					pos=house_site(pos,at,lots+[at+Vector2(10,2)])
+				else:pos=house_site(pos,at,lots)
+				if not pos.is_finite():continue
 				lots.append(pos)
-				var hut:Node3D=co.scene.village._place("hut_a" if offset<0 else "hut_b",co.scene.point(pos),-side*PI*.5,130.,.88)
+				var hut:Node3D=co.scene.village._place("hut_a" if offset<0 else "hut_b",co.scene.point(pos),atan2(at.x-pos.x,at.y-pos.y),130.,.88)
 				hut.set_instance_shader_parameter("tint",Color(["f7ac66","62c3ab","ffffee","ffa992","9dbada","b7da74","f8c43a"][ (k-3)%7]))
 				co.scene.village._solid(hut,Vector3(0,1.6,-.45),Vector3(4.9,3.2,4.2))
 				huts.append(hut.get_node("Solid"))
 				hut.reparent(n,true)
-			if k>=7:
+			Square.dress(n,at,lots,co.scene,k)
+			if k>7:
 				var details=[["cart","lamp","bench"],["bench","pot","stall_b"],["stall_a","pot","pot"]][(k-7)%3]
 				for j in details.size():
 					var offset=Vector2(-side*4.5,(j-1)*6.)
@@ -1022,12 +1178,16 @@ func build_world() -> void:
 			displays.append(pieces)
 
 func refresh() -> void:
+	Councils.sync(self)
 	var buffs:={}
 	# A partner adds one contract slot and takes 3% of completed contracts. Both stop while it's in trouble.
 	t.civic.partners=s.villages.filter(func(v):return v.owner==0 and v.get("trouble","")=="").size() if active else 0
 	# The 3% starts once you've agreed to it and their people have come.
 	t.civic.sharing=s.villages.filter(func(v):return v.owner==0 and v.get("trouble","")=="" and not v.has("picks")).size() if active else 0
 	t.civic.benefits=benefits(0) if active else []
+	if t.civic.get("bay","") in ["home","race"]:
+		t.civic.partners+=1
+		t.civic.sharing+=1
 	co.main.survivor.set_meta("fast_mount",t.perk("transport")==1)
 	t.civic.varieties=Lab.state(s).known.duplicate()
 	t.civic.erase("supply")
@@ -1036,7 +1196,19 @@ func refresh() -> void:
 		for role in ROLES: buffs[role]=count_role(role)
 	t.civic["specialists"]=buffs
 	t._assign_dirty=true
+	if active and not markers.is_empty() and _works_drawn==-1:
+		for k in markers.size():
+			if markers[k].position.distance_to(co.scene.point(place(k)))<.1:continue
+			for marker in markers:
+				marker.get_parent().remove_child(marker)
+				marker.queue_free()
+			markers.clear()
+			labels.clear()
+			huts.clear()
+			displays.clear()
+			break
 	if active and markers.is_empty(): build_world()
+	if active and posts.places.is_empty(): posts.reset(self)
 	if active: draw_works()
 	if active and co.scene.signboard: co.scene.signboard.text="SAN PLÁTANO   /   "+(firm(s.villages[2].owner) if s.villages[2].owner>=0 else "Visit the gold flag")
 	for solid in huts: solid.collision_layer=1 if active else 0
@@ -1046,10 +1218,10 @@ func refresh() -> void:
 		if post_index(k)>=0:
 			var h:=at_post(post_index(k))
 			markers[k].visible=not h.is_empty()
-			labels[k].text=POSTS[post_index(k)]+"  •  E to meet "+h.get("role","")
+			labels[k].text=POSTS[post_index(k)]+"  •  E to meet "+(profession(h) if h else "")
 		else:
 			var v:Dictionary=s.villages[k-3]
-			labels[k].text=v.name+"   •   "+(firm(v.owner) if v.owner>=0 else "Village  E")
+			labels[k].text=v.name+"   •   "+(firm(v.owner) if v.owner>=0 else ("Marisol Vega  E" if v.has("mine") else "Village  E"))
 			for j in 3: displays[k-3][j].visible=j in v.built
 
 func interact(k:int) -> void:
@@ -1063,8 +1235,24 @@ func interact(k:int) -> void:
 		find_village(s.villages[k-3],0)
 		ui.show("Council",k-3)
 
+func meet_luz() -> void:
+	if active:
+		interact(5)
+		return
+	co.main.day.stop_waiting()
+	co.card.open(func():
+		var next="Help Doña Remedios at the plaza, then follow the beach east to Bahía Bonita."
+		if co.main.campaign.bay.busy():
+			next=co.main.campaign.bay.step()[2]
+		elif t.civic.get("bay","")=="home":
+			next="Build the fishing crew’s cottage on the marked plot at home, then return to San Plátano."
+		return {"title":"San Plátano","who":"DOÑA LUZ   /   COUNCIL CHAIR","text":"“The general promises us a good price every season. We’re still waiting for last season’s money. Protect the fishing folk and build their crew a cottage. Then come back and we’ll talk terms.”","items":[{"say":next}],"close":"Back to the village"})
+
 func interactions(add:Callable) -> void:
+	add.call("luz","Talk to Doña Luz • San Plátano council",place(5)-VL.RL.CENTER,4.6,0.,meet_luz,-2.)
 	if not active: return
+	posts.interactions(add)
+	mine.surface_actions(add)
 	for k in POSTS.size()+VILLAGES.size():
 		if post_index(k)<0:
 			for q in s.villages[k-3].get("tasks",[]):
@@ -1075,12 +1263,12 @@ func interactions(add:Callable) -> void:
 				if props.has(key) and BUILDS.has(q.key) and not q.done:
 					var pos=props[key].position
 					add.call(key,"%s   (%s)"%[REQUESTS[q.key],cost_text(BUILDS[q.key].cost)],Vector2(pos.x,pos.z)-VL.RL.CENTER,7.,0.,start_job.bind(k-3,q))
-		if not markers[k].visible: continue
-		add.call("league"+str(k),"Meet a specialist" if post_index(k)>=0 else "Visit "+VILLAGES[k-3],place(k)-VL.RL.CENTER,4.6,0.,interact.bind(k),-2.)
+		if k==5 or not markers[k].visible: continue
+		add.call("league"+str(k),"Meet a specialist" if post_index(k)>=0 else ("Talk to Marisol Vega" if k==7 and s.villages[4].has("mine") else "Visit "+VILLAGES[k-3]),place(k)-VL.RL.CENTER,4.6,0.,interact.bind(k),-2.)
 
 
 const REQUESTS={
-	"bandits":"Clear the banana thieves","beds":"Build three beds","turret":"Build a turret",
+	"bandits":"Clear the banana thieves","beds":"Build a furnished three-bed house","turret":"Build a turret",
 	"rescue":"Free a prisoner at the checkpoint","jaguar":"Hunt the goat thief","blight":"Blight relief • 3 crates",
 	"medicine":"Smuggle medicine","wedding":"Wedding feast • 2 crates","pump":"Repair the pump",
 	"bell":"Repair the bell tower","mule":"Find the mayor’s mule","statue":"Recover the saint’s statue",
@@ -1088,7 +1276,7 @@ const REQUESTS={
 ## Requests you carry out in build mode, at a yellow marker near the village flag. `cost` is for one
 ## piece (15-25 materials for the whole job). Repairs snap onto the broken thing.
 const BUILDS={
-	"beds":{"piece":"bed","name":"Bed","count":3,"cost":{"wood":4,"scrap_metal":1,"cloth":2}},
+	"beds":{"piece":"cottage","name":"Three-bed house","count":1,"cost":{"wood":20,"scrap_metal":5,"cloth":8,"stone":2}},
 	"turret":{"piece":"hand_peel","name":"Village turret","count":1,"cost":{"scrap_metal":8,"wood":6,"stone":4}},
 	"pump":{"piece":"water_pump","name":"Pump repair","count":1,"repair":true,"cost":{"scrap_metal":8,"stone":4,"wood":4,"cloth":2}},
 	"bell":{"piece":"guard_tower","name":"Bell tower repair","count":1,"repair":true,"cost":{"wood":10,"stone":8,"scrap_metal":4}}}
@@ -1110,11 +1298,22 @@ func ensure_villages():
 	patrols.clear()
 	while s.villages.size()<VILLAGES.size():
 		s.villages.append({"name":VILLAGES[s.villages.size()],"found":-1,"seen":[false,false,false,false],"owner":-1,"bids":[0,0,0,0],"built":[],"pledged":[],"aid":[0,0,0,0],"ai_day":[-1,-1,-1,-1],"reserve":0,"hired":-1})
+	# Preserve existing agreements, promises and missions on load.
+	for idx in STORIES:
+		var story=s.villages[idx]
+		if not story.has("gift"):
+			story.gift=STORIES[idx][0]
+			story.bonus=STORIES[idx][1]
+			if idx==7:story.entry="service"
+			if idx==8:story.entry="military"
+	mine.prepare(s.villages[4])
 	var gifts=GIFTS.keys()
 	for v in s.villages: gifts.erase(v.get("gift",""))
 	gifts.shuffle()
 	for v in s.villages:
 		if not v.has("gift"): v.gift=gifts.pop_back()
+		if not v.seen[0] and v.owner==-1 and not v.has("tasks") and not STORIES.has(s.villages.find(v)):
+			v.short_entry=true
 		if not v.has("lead"): v.lead=1+(s.villages.find(v)+int(s.get("rotation",0)))%3
 	if co.s.signed or co.s.discovered:
 		var ridge=s.villages[2]
@@ -1142,9 +1341,17 @@ func ensure_villages():
 			if v.get("returned",false) and not t.person(id).is_empty() and not co.front.state.held.has(id): co.front.status("port",t.person(id),"returned")
 
 func draw_tasks(v):
-	# Each council pairs a field trip with a local investment.
+	if v.has("mine"):
+		v.tasks=[]
+		return
+	# Ordinary councils ask one favor. The two future story sites use themed jobs for now.
 	var pool=[["bandits","rescue","statue","medicine","mule","fiesta","jaguar"].pick_random(),
 		["beds","bell","turret","pump","blight","wedding","jobs"].pick_random()]
+	if v.get("short_entry",false):
+		Councils.initialize(self,v)
+		pool=[] if v.entry=="economic" else [pool.pick_random()]
+	elif v.has("bonus"):
+		pool=["pump","blight"] if v.gift=="grow" else ["rescue","turret"]
 	v.tasks=[]
 	for key in pool:
 		var q={"key":key,"done":false}
@@ -1405,6 +1612,12 @@ func draw_works() -> void:
 		var n:Node3D=co.scene.node(co.scene.point(Vector2(row.x,row.z)))
 		n.rotation.y=float(row.turn)
 		var parts:=Catalog.build_meshes(n,def)
+		if row.piece=="cottage":
+			for bed_x in [-1.4,0.,1.4]:
+				var bed=Node3D.new()
+				n.add_child(bed)
+				bed.position=Vector3(bed_x,.09,-.65)
+				Catalog.build_meshes(bed,Catalog.get_def("bed"))
 		var solid:=StaticBody3D.new()
 		solid.set_meta("work",row)
 		n.add_child(solid)
@@ -1468,7 +1681,7 @@ func partner(v):
 	v.problems=randi_range(2,3)
 	v.trouble=""
 	v.next=co.clock.day+6
-	v.seats=mini(7,3+int(v.rank))
+	v.seats=mini(5 if v.has("mine") else 7,3+int(v.rank))
 	v.picks=volunteers(v)
 	print_news("%s is your partner • one extra contract slot. E at their flag (or M) to choose up to %d new citizens."%[v.name,v.seats],true)
 
@@ -1483,12 +1696,15 @@ func volunteers(v:Dictionary) -> Array:
 	trades.shuffle()
 	for i in int(v.seats)+3:
 		var first:String=trades[i%trades.size()]
-		if i==0: first=["farmer","shipper","guard","recruiter","miner","logger","botanist"][s.villages.find(v)%7]
+		if i==0:
+			first=["farmer","shipper","guard","recruiter","miner","logger","botanist"][s.villages.find(v)%7]
+			if s.villages.find(v)==8 and v.has("bonus"):first="recruiter"
 		var second:String=trades[(i+3)%trades.size()]
 		if second==first: second=trades[(i+4)%trades.size()]
 		var star:=i<2
 		out.append({"name":VOLUNTEERS[i%VOLUNTEERS.size()]+" "+["Sol","Mar","Reyes","Cruz","Peña","Ríos","Oro"][s.villages.find(v)%7],"talent":first,"star":star,"on":false,
 			"levels":{first:mini(5,randi_range(4,5)+int(v.rank)/2) if star else randi_range(2,3),second:randi_range(1,2)}})
+	if v.has("mine"): mine.match_crew(out)
 	return out
 
 func picked(v:Dictionary) -> int:
@@ -1531,21 +1747,15 @@ func welcome(v:Dictionary) -> void:
 func delivery(v,day):
 	if v.has("picks") or v.trouble!="" or day<=v.hired: return
 	var age=int(day-v.hired)
+	if v.gift!="intel":
+		var gifts={"fruit":["fruit",2],"wood":["wood",5],"hide":["leather",2],"stone":["stone",3],"metal":["scrap_metal",3],"armory":["38_revolver",1],"jeweler":[["watch","necklace"].pick_random(),1]}
+		if not gifts.has(v.gift) or not v.has("site"): return
+		if v.gift in ["stone","metal","armory","jeweler"] and age%2!=0: return
+		var pair=gifts[v.gift]
+		var ok=preload("res://scripts/town/supply.gd").queue(t,v.site,pair[0],pair[1])
+		print_news(v.name+(" • supplies ready for collection" if ok else " • no warehouse space for supplies"))
+		return
 	match v.gift:
-		"fruit":
-			t.civic.grown=t.crates_grown()
-			for j in 2: t._new_crate("store",VL.STOREHOUSE)
-		"wood": t.stock.add("wood",5)
-		"hide": t.stock.add("leather",2)
-		"stone","metal","armory","jeweler":
-			if age%2!=0: return
-			match v.gift:
-				"stone": t.stock.add("stone",3)
-				"metal": t.stock.add("scrap_metal",3)
-				"armory": t._add_spare("38_revolver",1)
-				"jeweler":
-					var key=["watch","necklace"].pick_random()
-					t.civic[key]=int(t.civic.get(key,0))+1
 		"intel":
 			if age%3!=0: return
 			for b in t.civic.get("camps",[]):
@@ -1559,7 +1769,7 @@ func delivery(v,day):
 					return
 			return
 		_: return
-	print_news(v.name+" sent supplies • "+GIFTS[v.gift])
+
 
 func partner_day(day):
 	for v in s.villages:
@@ -1586,6 +1796,7 @@ func resolve(v):
 	if v.trouble=="" or not spend(35,v.trouble): return
 	v.trouble=""
 	v.problems-=1
+	if v.has("site"): Councils.Safety.support(t.civic.estates[v.site],10)
 	v.next=maxi(co.clock.day,int(v.delivered))+6
 	print_news(v.name+" is back on its feet. Their contract slot is open again.",true)
 	refresh()
@@ -1635,6 +1846,8 @@ func quest_rings() -> Array:
 	for k in s.villages.size():
 		var v:Dictionary=s.villages[k]
 		if v.owner!=-1 or not v.seen[0]: continue
+		if v.has("mine") and mine.tracked(v):
+			return [{"at":mine.target(v),"r":9.,"short":"The Missing Shift","for":v.name}]
 		for q in v.get("tasks",[]):
 			if not tracking(v,q): continue
 			if not q.key in HIDDEN:

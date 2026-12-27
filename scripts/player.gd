@@ -150,6 +150,8 @@ var stamina_locked := false
 var sprinting := false
 var crouching := false
 var cover: CoverSpot
+var _cover_slide := 0.0
+var _cover_sprint_latch := false
 var peeking := false
 var _tap_cover := false
 var _cover_press := false
@@ -567,6 +569,10 @@ func _flash_damage(_amount: float, info: Dictionary) -> void:
 			_damage_edges.set_shader_parameter("direction",bearing)
 	hud.damage_flash()
 
+func founder_skill(i:int)->bool:
+	var game=get_parent()
+	return game!=null and game.get("campaign")!=null and game.campaign.town!=null and game.campaign.town.learned(i)
+
 func take_damage(amount: float, point: Vector3 = Vector3.ZERO, _normal: Vector3 = Vector3.ZERO, info: Dictionary = {}) -> void:
 	if dead:
 		return
@@ -574,6 +580,7 @@ func take_damage(amount: float, point: Vector3 = Vector3.ZERO, _normal: Vector3 
 		info["head"] = point.y - global_position.y >= (CROUCH_HEAD if crouching else STAND_HEAD)
 	if get_parent().get("campaign"):
 		amount*=1.-.08*get_parent().campaign.community.rank("Strength")
+	if health.health<25 and founder_skill(8):amount*=.6
 	health.apply(amount, info)
 	_push_hud()
 	if amount > 0.0 and String(info.get("kind", "")) != "need":
@@ -798,7 +805,7 @@ func _physics_process(delta: float) -> void:
 		if aiming:
 			speed = WALK_SPEED
 		if crouching:
-			speed = CROUCH_SPEED
+			speed = CROUCH_SPEED*(1.3 if founder_skill(15) else 1.)
 		if move.y > 0.1:
 			speed *= BACKPEDAL_SCALE
 		if riding: speed = (15. if sprinting else 12.)*(1.1 if get_meta("fast_mount",false) else 1.)
@@ -824,7 +831,7 @@ func _physics_process(delta: float) -> void:
 		velocity.z = horizontal.y
 
 	if cover:
-		var snap := cover.motion(global_position,peeking,5.8)
+		var snap := cover.motion(global_position,peeking,9.5 if _cover_slide>0 else 5.8)
 		velocity.x = snap.x
 		velocity.z = snap.z
 	# Gravity, jump, mantle.
@@ -874,6 +881,8 @@ func _leave_cover() -> void:
 	if cover and crouching:
 		_set_crouched(true, CROUCH_HEIGHT)
 	cover = null
+	_cover_slide = 0.
+	_cover_sprint_latch = false
 	peeking = false
 	_cover_press = false
 	_cover_stall = 0.
@@ -886,12 +895,16 @@ func _enter_cover() -> void:
 	var space := get_world_3d().direct_space_state
 	var start := global_position + Vector3.UP*.88
 	var forward := _aim_forward()
+	var rush := sprinting and not riding and is_on_floor() and Vector2(velocity.x,velocity.z).length()>=SLIDE_MIN_SPEED
 	for angle in [0.,.52,-.52,1.05,-1.05,1.57,-1.57]:
-		var hit := CoverSpot.ray(space,start,start+forward.rotated(Vector3.UP,angle)*1.85)
+		var hit := CoverSpot.ray(space,start,start+forward.rotated(Vector3.UP,angle)*(3.4 if rush and absf(angle)<.6 else 1.85))
 		var spot := CoverSpot.new()
 		if not spot.configure(space,hit,global_position.y):
 			continue
 		cover = spot
+		if rush:
+			_cover_slide = clampf(spot.distance_to(global_position,false)/8.5+.12,.23,.48)
+			_cover_sprint_latch = true
 		crouch_toggled = false
 		sprinting = false
 		_pad_sprint = false
@@ -914,11 +927,13 @@ func _update_cover(move: Vector2, dt: float) -> void:
 			_enter_cover()
 		if not cover:
 			return
-	elif toggle or intent.crouch_toggle or move.y>.65 or (intent.sprint and move.y<-.5):
+	elif toggle or intent.crouch_toggle or move.y>.65 or (intent.sprint and move.y<-.5 and not _cover_sprint_latch):
 		_leave_cover()
 		return
 	var space := get_world_3d().direct_space_state
-	if not cover.intact(space) or absf(cover.anchor.y-global_position.y)>.65 or cover.distance_to(global_position,false)>3.:
+	if not intent.sprint or move.y>-.5:_cover_sprint_latch=false
+	_cover_slide=maxf(0.,_cover_slide-dt)
+	if not cover.intact(space) or absf(cover.anchor.y-global_position.y)>.65 or cover.distance_to(global_position,false)>(3.5 if _cover_slide>0 else 3.):
 		_leave_cover()
 		return
 	# Stay on a continuous face while shuffling, including across panel seams.
@@ -928,7 +943,7 @@ func _update_cover(move: Vector2, dt: float) -> void:
 		var candidate := CoverSpot.new()
 		if candidate.configure(space,CoverSpot.ray(space,a,a-cover.normal*1.05),next.y) and candidate.normal.dot(cover.normal)>.92:
 			cover = candidate
-	peeking = intent.aim and not cover.blocked and not reloading()
+	peeking = _cover_slide<=.0 and intent.aim and not cover.blocked and not reloading()
 	if not peeking:
 		_cover_press = false
 	# A moving anchor leads the shuffling body by about 19 cm.
@@ -1019,7 +1034,7 @@ func _wade_factor() -> float:
 		_terrain = get_tree().get_first_node_in_group("ranch_terrain")
 	if _terrain == null or not is_on_floor():
 		return 1.0
-	return RanchLayout.WADE_SPEED if _terrain.water_depth(global_position.x, global_position.z) > 0.25 else 1.0
+	return RanchLayout.WADE_SPEED if _terrain.wading_at(global_position) else 1.0
 
 func _set_crouched(on: bool, low_height := CROUCH_HEIGHT) -> void:
 	crouching = on
@@ -1404,7 +1419,7 @@ func start_reload() -> void:
 	if weapon.is_empty() or reloading() or mag >= int(weapon.magazine) or reserve <= 0:
 		return
 	_press_left = 0.0
-	_reload_left = float(weapon.reload)
+	_reload_left = float(weapon.reload)*(.75 if founder_skill(5) else 1.)*(.5 if health.health<25 and founder_skill(8) else 1.)
 	Sfx.play(self, "reload", global_position + Vector3.UP, -6.0, 0.03, 30.0)
 	if hud and hud.has_method("toast"):
 		hud.toast("Reloading")
@@ -1564,7 +1579,17 @@ func fire(mark := {}) -> Dictionary:
 			if target is WallDamage.Buildable:
 				WallDamage.strike(target, float(weapon.damage), shot.position, shot.normal, info)
 			else:
-				target.take_damage(float(weapon.damage)*(1.+.15*get_parent().campaign.community.rank("Gunsmith") if get_parent().get("campaign") else 1.), shot.position, shot.normal, info)
+				var amount=float(weapon.damage)*(1.+.3*int(founder_skill(9)))
+				if get_parent().get("campaign"):amount+=float(weapon.damage)*.15*get_parent().campaign.community.rank("Gunsmith")
+				if enemy and was_alive and not target.has_meta("opening_hit"):
+					target.set_meta("opening_hit",true)
+					if founder_skill(30) and target.get("target")==null:amount*=2
+					if founder_skill(7) and target.is_physics_processing():target.set_meta("trip",2.)
+					if founder_skill(36):
+						for other in get_tree().get_nodes_in_group("aliens"):
+							if other!=target and other.is_alive() and other.global_position.distance_to(target.global_position)<3.:
+								other.take_damage(amount*.5,other.global_position,Vector3.UP,{"source":self,"kind":"splash"})
+				target.take_damage(amount, shot.position, shot.normal, info)
 			hit_target.emit(target, float(weapon.damage))
 			if enemy and was_alive and hud and hud.has_method("hitmarker"):
 				var killed: bool = not is_instance_valid(target) or (target.has_method("is_alive") and not target.is_alive())
@@ -1640,7 +1665,7 @@ func _animate(delta: float) -> void:
 			"draw": _draw_left/DRAW_TIME,
 			"mantle_phase": _mantle_t,
 			"aim_point": _crosshair_point() if aiming or _since_shot<.67 else global_position+_aim_forward()*50.+Vector3.UP*1.5,
-			"sprint": sprinting,
+			"sprint": sprinting and not riding,
 			"land": _land_impact,
 			"yaw_rate": yaw_rate,
 			"reaction": -.54*_hurt_side*_hurt_pose(),
@@ -1649,8 +1674,8 @@ func _animate(delta: float) -> void:
 			"crouch": crouch_amount, "cover": _cover_pose,
 			"wall": 0.0 if not cover else (1.0 if cover.side >= 0 else -1.0),
 			"ladder": _rungs, "ledge": _ledge,
-			"slide": 1.0 if sliding else 0.0,
-			"air": 1.0 if airborne else 0.0,
+			"slide": 1.0 if sliding else smoothstep(0.,.14,_cover_slide),
+			"air": 1.0 if airborne and not riding else 0.0,
 			"recoil": smoothstep(-.014,.023,_since_shot)*(1.-smoothstep(.028,.207,_since_shot)),
 			"reload": 1.0 - _reload_left / float(weapon.get("reload", 1.8)) if _reload_left > 0.0 else -1.0,
 			"mantle": 1.0 if mantling else 0.0,

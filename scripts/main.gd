@@ -351,14 +351,15 @@ func _update_frame_limit() -> void:
 	Engine.max_fps=10 if background else cap
 
 func apply_graphics(index:int,remember:=true) -> void:
+	_busy_render=false
 	graphics_profile=clampi(index,0,2)
 	graphics_picker.select(graphics_profile)
 	var high:=graphics_profile==2
 	var low:=graphics_profile==0
 	var viewport:=get_viewport()
 	viewport.scaling_3d_scale=[.70,.85,1.][graphics_profile]
-	viewport.use_taa=not low
-	viewport.screen_space_aa=Viewport.SCREEN_SPACE_AA_FXAA if low else Viewport.SCREEN_SPACE_AA_DISABLED
+	viewport.use_taa=high
+	viewport.screen_space_aa=Viewport.SCREEN_SPACE_AA_FXAA if not high else Viewport.SCREEN_SPACE_AA_DISABLED
 	world_environment.environment.ssao_enabled=high
 	sun.shadow_enabled=not low
 	shadow_range_scale=1.0 if high else .65
@@ -401,7 +402,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				if not exploring:
 					_enter_settlement()
 			JOY_BUTTON_Y:
-				if exploring and build_mode:
+				if exploring and build_mode and not company.competition.mine.inside:
 					build_mode.set_enabled(not build_mode.enabled)
 			JOY_BUTTON_BACK:
 				_show_overview()
@@ -434,7 +435,7 @@ func _unhandled_input(event: InputEvent) -> void:
 						expedition.dispatch_pack()
 					else: company.mount(not company.riding)
 			KEY_B:
-				if exploring and build_mode:
+				if exploring and build_mode and not company.competition.mine.inside:
 					build_mode.set_enabled(not build_mode.enabled)
 			KEY_Z:
 				if exploring and survivor.active and not survivor.dead and not build_mode.enabled: story.offer_sleep()
@@ -490,7 +491,7 @@ func _open_map() -> void:
 		story.card.open(func():
 			var items: Array = [{"custom":company.competition.ui.map_view}]
 			campaign.travel_rows(items)
-			return {"title": "Fast travel", "who": "Search the yellow circle for prisoners. Red dots mark camps.", "items": items})
+			return {"title": "Fast travel", "map_toggle":true, "close":"Back to town   •   M / Esc", "who": "Search the yellow circle for prisoners. Red dots mark camps.", "items": items})
 
 func _show_overview() -> void:
 	if management and exploring:
@@ -523,7 +524,18 @@ func _physics_process(_dt: float) -> void:
 
 var _boundary_notice := 0
 
+var _busy_render:=false
 func _process(delta: float) -> void:
+	# Reserve GPU time for dense attacks on Balanced. UI remains at native resolution.
+	var crowded:=false
+	if graphics_profile==1 and exploring:
+		crowded=town_world.raid.active and town_world.raid.soldiers.size()>=10
+		if campaign and campaign.bay and campaign.bay.phase=="fight":
+			crowded=crowded or campaign.bay.fleet.crew.size()>=10
+	if crowded!=_busy_render:
+		_busy_render=crowded
+		if graphics_profile==1:
+			get_viewport().scaling_3d_scale=.78 if crowded else .85
 	elapsed += delta
 	# Time keeps running in the build menu, at normal speed even if you were waiting.
 	var building: bool = build_mode != null and build_mode.enabled
@@ -716,7 +728,16 @@ func _wait_for_horde() -> void:
 		hud.toast(story.hold_reason() if story.hold_reason() != "" else "Nothing to wait for just now")
 
 ## Blends Astra's daytime look toward the night look as the clock runs.
+var _last_light_minute:=-100.
 func _apply_daylight(f: float) -> void:
+	# A single sky writer. Updating a ProceduralSkyMaterial can regenerate
+	# environment lighting even when the second writer puts the colour back.
+	if world and world.get("evening") and world.evening.clock:
+		var minute:float=day.clock.minute
+		if absf(minute-_last_light_minute)<.1: return
+		_last_light_minute=minute
+		world.set_daylight(f)
+		return
 	var env := world_environment.environment
 	var sky_mat: ProceduralSkyMaterial = env.sky.sky_material
 	if _day_look.is_empty():
@@ -885,5 +906,6 @@ func load_settlement(quiet := false) -> void:
 	if spot != null:
 		survivor.global_position = spot
 		survivor.velocity = Vector3.ZERO
+	company.competition.mine.resume()
 	if not quiet:
 		hud.toast("Loaded save from %s" % String(data.get("saved_at", "?")).replace("T", " "))

@@ -20,7 +20,7 @@ static func lock_reason(id,level,rank):
 static func visitors(t,id:="rum",level:=0):
 	var workers=t.with_job(id)
 	if level==0:
-		if workers.is_empty(): return 0
+		if workers.is_empty() or workers[0].state in ["bonked","driving"]: return 0
 		level=t.level(workers[0],id)
 	var partners=2*int(t.civic.get("partners",0))
 	var row=t.civic.get("shop_sales",{}).get(id,{})
@@ -44,7 +44,7 @@ static func crate_budget(t,id,remaining=true):
 static func stand_income(t,crates:int) -> int:
 	var who=t.with_job("stand")
 	if who.is_empty() or not t.civic.get("shops",{}).has("stand"): return 0
-	return mini(crowd(t,who[0]).x+SPREAD/2+2*int(t.civic.get("partners",0)),crates*5)
+	return roundi(mini(crowd(t,who[0]).x+SPREAD/2+2*int(t.civic.get("partners",0)),crates*5)*(1.3 if t.learned(31) else 1.))
 
 ## What it has taken today, and what today's last customers should still bring.
 static func stand_today(t) -> int:
@@ -55,7 +55,7 @@ static func stand_rest(t,crates:int) -> int:
 	if t.minute>=CLOSE or t.with_job("stand").is_empty() or not t.civic.get("shops",{}).has("stand"): return 0
 	var row=t.civic.get("shop_sales",{}).get("stand",{})
 	if row.get("day",0)!=t.day: row={"left":row.get("left",0)}
-	return clampi(visitors(t,"stand")-int(row.get("sales",0)),0,crates*5+int(row.get("left",0))/2)
+	return roundi(clampi(visitors(t,"stand")-int(row.get("sales",0)),0,crates*5+int(row.get("left",0))/2)*(1.3 if t.learned(31) else 1.))
 
 const SPREAD:=5
 static func crowd(t,p) -> Vector2i:
@@ -85,7 +85,7 @@ static func run(t):
 	var c=t.civic
 	for id in c.get("shops",{}):
 		var workers=t.with_job(id)
-		if workers.is_empty() or workers[0].state=="bonked": continue
+		if workers.is_empty() or workers[0].state in ["bonked","driving"]: continue
 		if not c.has("shop_sales"): c.shop_sales={}
 		if c.shop_sales.get(id,{}).get("day",0)!=t.day:
 			c.shop_sales[id]={"day":t.day,"sales":0,"income":0,"left":int(c.shop_sales.get(id,{}).get("left",0)),"baked":c.shop_sales.get(id,{}).get("baked",false),"luck":randi_range(0,SPREAD)}
@@ -111,7 +111,9 @@ static func run(t):
 		row.left-=units
 		row.sales+=1
 		if id=="bakery": c.bread_day=t.day
-		var half=spec[3]*units+int(c.get("half",0))
+		var premium=spec[3]*units*3*int(t.learned(31))+int(c.get("shop_fraction",0))
+		c.shop_fraction=premium%10
+		var half=spec[3]*units+int(premium/10)+int(c.get("half",0))
 		var product=GOODS[LIST.keys().find(id)]
 		if row.baked:
 			product="banana bread" if row.sales%2 else "banana chips"

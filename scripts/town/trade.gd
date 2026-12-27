@@ -1,12 +1,16 @@
 extends RefCounted
 ## Contracts, sailings and rot. A crate starts ageing the minute it's cut. Crates taken to the
-## dock wait on the pier until the fleet sails at 10 am, starting with the priority contract. Trips
-## take whole days, so boats leave at 10 am and land (and pay) at 10 am.
+## dock wait on the pier until the fleet sails at midnight, starting with the priority contract. Trips
+## depart at midnight and settle at 11:59 pm on the final voyage day.
 ## They count towards it only if they land in that city before they turn and before the
 ## deadline. A contract met in full pays its price for every crate landed; a missed one pays a
 ## quarter. With nothing loading, the captain buys a few crates for his galley at $2.
 ## Numbers live in data/trade.json.
 
+const US=preload("res://scripts/town/us_network.gd")
+const Markets=preload("res://scripts/town/markets.gd")
+const Industrial=preload("res://scripts/town/industrial.gd")
+const Freight=preload("res://scripts/town/freight.gd")
 const DATA_PATH := "res://data/trade.json"
 static var _data := {}
 
@@ -19,6 +23,7 @@ var town: RefCounted:
 var rep := 0
 var offers: Array = []        ## {id, port, city, buyer, crates, price, hours, due, note, expires}
 var contracts: Array = []     ## the same plus {landed, late, state: open|done|failed, paid}
+var receipts: Array = []  ## Gateway cargo on rail or waiting for its customer date.
 var voyages: Array = []       ## {contract, city, sail, arrive, good, bad}
 var loading := 0              ## contract id the pier is loading for; 0 = none
 var owned := {}
@@ -42,6 +47,7 @@ func reset(seed_value := 1910) -> void:
 	rep = 0
 	offers = []
 	contracts = []
+	receipts = []
 	voyages = []
 	loading = 0
 	owned = {}
@@ -65,7 +71,7 @@ func shelf_minutes() -> float:
 			h += float(u.get("shelf", 0))
 	return h * 60.0
 
-## Whole days, at least one: out at 10 am, in at 10 am. `crewed` is left from when shippers sped ships up.
+## Whole days, at least one: out at midnight, in at 11:59 pm. `crewed` is left from when shippers sped ships up.
 func voyage_minutes(port: Dictionary, _crewed := true, kind := "") -> float:
 	var m := float(port.hours) * 60.0
 	for u in upgrades():
@@ -76,12 +82,12 @@ func voyage_minutes(port: Dictionary, _crewed := true, kind := "") -> float:
 	return maxf(1.0, roundf(m / 1440.0)) * 1440.0
 
 ## How much faster than on land a crate ages in the hold (1 = the same).
-func sea_ageing() -> float:
+func sea_ageing(kind:="") -> float:
 	var f := .5 if town and town.facility("ice_hold") and not owned.has("ice") else 1.0
 	for u in upgrades():
 		if owned.has(u.id) and u.has("voyage_age"):
 			f *= float(u.voyage_age)
-	return f
+	return minf(f,.5) if kind=="liner" else f
 
 func hold_size(kind:="") -> int:
 	if kind=="": kind="coaster" if town and "coaster" in fleet() else "schooner"
@@ -108,7 +114,7 @@ func assign_load(i:int,id:int,amount:int=0,express:=false) -> void:
 	else:
 		var kind:String=fleet()[i]
 		var o:=contract(id)
-		if id>0 and (o.get("state","")!="open" or (kind=="schooner" and tier(o.port)>0)): return
+		if id>0 and (o.get("state","")!="open" or not can_serve(kind,o)): return
 		var fast:=express and id>0 and kind=="coaster" and voyage_minutes(port(o.port),true,kind)>1440.
 		town.civic.manifest[str(i)]={"id":id,"amount":clampi(amount,0,hold_size(kind)),"fast":fast}
 		if id>0 and loading==0: loading=id
@@ -133,13 +139,13 @@ func toggle_layup(i:int) -> void:
 
 func hull_cost(i:int,at:float) -> int:
 	if i==0 and town.civic.get("free_starter",false) and contracts.is_empty(): return 0
-	var steam:bool=fleet()[i]=="coaster"
-	if not in_service(i,at): return 2 if steam else 1
-	return 6 if steam else 4
+	var upkeep:=int(data().fleet[fleet()[i]].upkeep)
+	return upkeep if in_service(i,at) else maxi(1,ceili(upkeep*.1))
 
 func daily_cost(at:float) -> int:
 	var cost:=0
 	for i in boats(): cost+=hull_cost(i,at)
+	if town.civic.get("bay","") in ["home","race"]:cost=roundi(cost*.85)
 	return cost
 
 func fleet_bill(amount:int,label:String) -> void:
@@ -169,12 +175,34 @@ func tier(id:String) -> int:
 		"liverpool": return 3
 	return 0
 
+func can_serve(kind:String,o:Dictionary) -> bool:
+	return CLASSES.find(kind)>=tier(o.port) or (kind=="coaster" and o.get("legacy_route",false))
+
+func supports(port_id:String) -> bool:
+	return fleet().any(func(k):return CLASSES.find(k)>=tier(port_id))
+
 func default_boat(p:Dictionary) -> String:
-	return "schooner" if tier(p.id)==0 and "schooner" in fleet() else "coaster"
+	for kind in CLASSES:
+		if kind in fleet() and CLASSES.find(kind)>=tier(p.id): return kind
+	return CLASSES[tier(p.id)]
+
+# New receipts record the paid amount. Legacy boats are conservatively
+# valued using the old shop prices, never the much higher industrial price.
+func fleet_costs() -> Array:
+	var costs:Array=town.civic.get("hull_receipts",[])
+	while costs.size()>boats(): costs.pop_back()
+	while costs.size()<boats():
+		var i:=costs.size()
+		costs.append(0 if i==0 and town.civic.get("free_starter",false) else {"schooner":75,"coaster":150}.get(fleet()[i],0))
+	town.civic.hull_receipts=costs
+	return costs
+
+func fleet_value() -> int:
+	return fleet_costs().reduce(func(n,cost):return n+int(cost),0)
 
 func requirement(o:Dictionary) -> String:
 	var k=tier(o.port)
-	if k>1 and o in contracts: return "Coaster • legacy route"
+	if o.get("legacy_route",false): return "Coaster • legacy route"
 	var need:=int(port(o.port).get("level",1))
 	return CLASSES[k].capitalize()+(" or better" if k<3 else "")+("" if need<=sales_level() else " • Salesperson level %d"%need)
 
@@ -184,20 +212,21 @@ func boat_price(kind:="coaster") -> int:
 func buy_boat(kind:="coaster") -> void:
 	var cost:=boat_price(kind)
 	if cost==0 or town.money<cost or not town.wage_ok(cost,"boat"): return
+	fleet_costs().append(cost)
 	fleet().append(kind)
 	town.book(-cost,"civic",kind.capitalize())
 	changed.emit()
 
 func resale(i:int) -> int:
 	if i==0 and town.civic.get("free_starter",false): return 0
-	return int(data().fleet[fleet()[i]].price)/2
+	return int(fleet_costs()[i])/2
 
 func potential_load(o:Dictionary,hulls:Array) -> int:
 	var total=0
 	for kind in hulls:
-		if kind=="schooner" and tier(o.port)>0: continue
+		if not can_serve(kind,o): continue
 		var last=minf(last_sailing(o),float(o.due)-voyage_minutes(port(o.port),true,kind))
-		var nights=maxi(0,1+floori((last-next_sailing())/1440.))
+		var nights=maxi(0,1+floori((last-next_sailing())/voyage_minutes(port(o.port),true,kind)))
 		total+=hold_size(kind)*nights
 	return mini(total,still_needed(o))
 
@@ -210,7 +239,7 @@ func sale_problem(i:int) -> String:
 	if active.size()>remaining.size()*2+int(town.civic.get("partners",0)): return "Signed orders need these slots."
 	if deadline_overflow(active,remaining)>int(town.civic.get("partners",0)): return "Signed deadlines need this boat."
 	for o in active:
-		if tier(o.port)>0 and "coaster" not in remaining: return "Keep a coaster for "+o.city
+		if not remaining.any(func(k): return can_serve(k,o)): return "Keep a suitable ship for "+o.city
 		if potential_load(o,remaining)<potential_load(o,fleet()): return "Keep enough hold space for "+o.city
 	var before=capacity_plan()
 	var after=capacity_plan({},remaining)
@@ -228,27 +257,40 @@ func sell_boat(i:int) -> void:
 		town.civic[field]=shifted
 	for v in voyages:
 		if v.get("hull",-1)>i: v.hull-=1
+	fleet_costs().remove_at(i)
 	var kind=fleet().pop_at(i)
 	if i==0: town.civic.free_starter=false
 	if price: town.book(price,"civic","Sold "+kind)
 	changed.emit()
 
 func deadline_overflow(orders:Array,hulls:Array) -> int:
-	var days={}
+	# Same-port orders can share a hull. Only incompatible destinations
+	# competing for the same final departure need separate hulls.
+	var dates:={}
 	for o in orders:
-		var day=floori(o.due/1440.)
-		if not days.has(day): days[day]=[0,0]
-		days[day][0]+=1
-		if tier(o.port)>0: days[day][1]+=1
-	var extra=0
-	for counts in days.values():
-		extra+=maxi(0,maxi(counts[0]-hulls.size(),counts[1]-hulls.count("coaster")))
+		if o.has("landed") and still_needed(o)==0: continue
+		var day:=floori(last_sailing(o)/1440.)
+		if not dates.has(day): dates[day]={}
+		dates[day][o.port]=o
+	var extra:=0
+	for ports_due in dates.values():
+		var free:=hulls.duplicate()
+		free.sort_custom(func(a,b): return CLASSES.find(a)<CLASSES.find(b))
+		var jobs:Array=ports_due.values()
+		jobs.sort_custom(func(a,b):return tier(a.port)>tier(b.port))
+		for order in jobs:
+			var i:=free.find_custom(func(kind):return can_serve(kind,order))
+			if i<0: extra+=1
+			else: free.remove_at(i)
 	return extra
 
 ## Partner villages taking 3%: the ones that have sent you people (competition.gd `welcome`).
+func partner_percent()->int:
+	return 2 if town and town.learned(32) else 3
+
 func sharing() -> int:
 	var partners:=int(town.civic.get("partners",0))
-	return mini(partners,int(town.civic.get("sharing",partners)))
+	return maxi(1 if town.civic.get("bay","") in ["home","race"] else 0,mini(partners,int(town.civic.get("sharing",partners))))
 
 func slots() -> int:
 	return boats()*2+int(town.civic.get("partners",0))
@@ -256,7 +298,7 @@ func slots() -> int:
 func berth_problem(o:Dictionary) -> String:
 	var orders=open_contracts()
 	if orders.size()>=slots(): return "All %d slots full. "%slots()+("Buy another boat or earn a partner." if boats()<MAX_BOATS else "Finish an order or earn a partner.")
-	if tier(o.port)>1 or (tier(o.port)==1 and "coaster" not in fleet()) or sales_level()<int(port(o.port).get("level",1)):
+	if not fleet().any(func(k):return can_serve(k,o)) or sales_level()<int(port(o.port).get("level",1)):
 		return "Requires "+requirement(o)
 	var excess=deadline_overflow(orders+[o],fleet())
 	if excess>int(town.civic.get("partners",0)):
@@ -278,26 +320,17 @@ func tax(day:int)->int:
 
 func hold_room(o:Dictionary) -> int:
 	var queue:=open_contracts()
-	queue.sort_custom(func(a,b): return last_sailing(a)<last_sailing(b))
+	queue.sort_custom(func(a,b):return last_sailing(a)<last_sailing(b))
 	queue.append(o)
-	var left:={}
-	for c in queue: left[c.id]=int(c.crates) if is_same(c,o) else still_needed(c)
+	var rows:={}
+	for c in queue: rows[c.id]={"left":int(c.crates) if is_same(c,o) else still_needed(c)}
 	var sail:=next_sailing()
-	while sail<=last_sailing(o)+1.:
-		var free:Array=[]
-		for i in boats():
-			if in_service(i,sail) and not afloat(i,sail): free.append(fleet()[i])
-		while not free.is_empty():
-			var before:=free.size()
-			for c in queue:
-				if sail<float(c.get("award_time",0)) or embargo(c,sail) or left[c.id]<=0 or sail>last_sailing(c)+1.: continue
-				var kind:="coaster" if tier(c.port)>0 else ("schooner" if "schooner" in free else "coaster")
-				if kind not in free: continue
-				free.erase(kind)
-				left[c.id]=maxi(0,left[c.id]-hold_size(kind))
-			if free.size()==before: break
+	var busy:={}
+	while sail<=last_sailing(o)+1. and rows[o.id].left>0:
+		for batch in manifests(queue,[],sail,rows,fleet(),busy,true):
+			busy[batch.hull]=batch.arrive
 		sail+=1440.
-	return int(o.crates)-int(left[o.id])
+	return int(o.crates)-int(rows[o.id].left)
 
 ## Shelf life for one crate: the base, the upgrades, and its variety (scripts/town/lab_tree.gd).
 func shelf_for(c: Dictionary) -> float:
@@ -312,10 +345,19 @@ func age(c: Dictionary) -> float:
 # Export eligibility ends before fruit becomes unusable locally. Cooling only
 # slows time spent inside storage. At sea each route has a separate arrival test.
 func export_age(c:Dictionary) -> float:
-	return shelf_for(c)*2./3.
+	var local_buffer:=(float(data().shelf_hours)-Industrial.EXPORT_HOURS)*60.
+	return minf(shelf_for(c),shelf_for(c)-local_buffer+(720. if town and town.learned(29) else 0.))
+
+func age_at(c:Dictionary,at:float) -> float:
+	if not c.has("at"): return at-float(c.get("born",now()))
+	var rate:float=town.storage_rate() if c.at=="store" else 1.
+	return age(c)+(at-now())*rate
+
+func expiry(c:Dictionary) -> float:
+	return now()+export_age(c)-age_at(c,now())
 
 func exportable(c:Dictionary,at:float) -> bool:
-	return not c.get("rot",false) and at-float(c.born)<export_age(c)
+	return not c.get("rot",false) and age_at(c,at)<export_age(c)
 
 func stage(c:Dictionary) -> int:
 	if rotten(c): return 3
@@ -373,9 +415,10 @@ func hours_left(c: Dictionary) -> int:
 func would_land(c: Dictionary, port: Dictionary, sail := -1.0, kind := "", fast:=false) -> bool:
 	if c.get("rot",false): return false
 	var leave := next_sailing() if sail < 0.0 else sail
-	var at_sea := (1440. if fast else voyage_minutes(port,true,kind)) * sea_ageing()
-	var elapsed:=age(c)+leave-now() if c.has("at") else leave-float(c.get("born",now()))
-	return elapsed<export_age(c) and elapsed+at_sea<maxf(shelf_for(c),5760. if tier(port.id)>1 else 0.)
+	if kind=="": kind=default_boat(port)
+	var at_sea := (1440. if fast else voyage_minutes(port,true,kind)) * sea_ageing(kind)
+	var elapsed:=age_at(c,leave)
+	return elapsed<export_age(c) and elapsed+at_sea<shelf_for(c)
 
 func next_sailing() -> float:
 	var today := float(town.day - 1) * 1440.0 + float(data().sail_hour) * 60.0
@@ -422,7 +465,7 @@ func sales_level() -> int:
 
 func open_ports() -> Array:
 	var lv := sales_level()
-	return ports().filter(func(p): return tier(p.id)<=1 and int(p.get("level", 1)) <= lv)
+	return ports().filter(func(p): return supports(p.id) and int(p.get("level", 1)) <= lv)
 
 # ---------------------------------------------------------------- salespeople
 
@@ -444,7 +487,10 @@ func with_bonus(c: Dictionary, crates: int) -> int:
 	return pay
 
 func bonus(c: Dictionary) -> int:
-	return int(c.get("bonus", 0 if c.has("signed") else (town.sales_bonus() if town else 0)))
+	if c.has("bonus"):return int(c.bonus)
+	if c.has("signed") or not town:return 0
+	var rare:bool=town.learned(33) and c.get("strain","")!="" and fruit_limit(c.strain)>6
+	return town.sales_bonus()+(20 if rare else 0)
 
 ## "35 crates × $4 + 8% = $151"
 func sum_text(c: Dictionary) -> String:
@@ -459,7 +505,7 @@ const EASY_DAYS := 5
 
 func _roll_offers(fresh := -1) -> void:
 	offers = offers.filter(func(o): return float(o.expires) > now())
-	var new_ones:int = town.day if fresh < 0 else fresh
+	var new_ones:int = town.day+int(town.learned(3)) if fresh < 0 else fresh
 	for u in upgrades():
 		if owned.has(u.id):
 			new_ones += int(u.get("offers", 0))
@@ -467,32 +513,53 @@ func _roll_offers(fresh := -1) -> void:
 	if open.is_empty(): return
 	var easy: Array = open.filter(func(p): return tier(p.id) == 0)
 	var start: bool = town.day <= EASY_DAYS
+	var inland:Array=US.refresh(town).keys().filter(func(city):return port(US.gateway(city)) in open)
 	for index in new_ones:
 		# Every morning at least two (a third of a long list) are level 1 orders your boats have room for.
 		var simple: bool = start or index < maxi(2, ceili(new_ones / 3.0))
 		var from: Array = easy if simple else open
 		var p: Dictionary = from[_rng.randi() % from.size()]
+		var destination=""
+		if not simple and inland and index%3==2:
+			destination=inland[_rng.randi()%inland.size()]
+			p=port(US.gateway(destination))
 		var buyers: Array = p.buyers
-		# 20–100 crates to start; every completed order lifts the floor by 5 and the ceiling by 15.
-		var span := size_range()
-		var size := _rng.randi_range(span.x, span.y)
-		var price := _rng.randi_range(int(p.price[0]), int(p.price[1]))
-		# Ship within 1–2 days (one more for a big order); paid when the fruit lands.
-		var ship_by: int = (town.day if town else 1) + _rng.randi_range(1, 2) + (1 if size > (span.x + span.y) / 2 else 0)
-		var fresh_offer := _offer_from(p, String(buyers[_rng.randi() % buyers.size()]), size, price, 0.0)
-		set_ship_by(fresh_offer, ship_by + extra_days())
+		var fruit:="Gros Michel"
 		if index>=2 and index%3==2:
-			var fruit=town.civic.get("varieties",[]).filter(func(v):return v!="Gros Michel")
-			if not fruit.is_empty():
-				var kind=fruit[_rng.randi()%fruit.size()]
-				var limit=fruit_limit(kind)
-				fresh_offer.strain=kind
-				fresh_offer.capped=true
-				fresh_offer.price=mini(limit,fresh_offer.price+preload("res://scripts/town/lab_tree.gd").price(kind)+town.specialist("Chef")*int(limit>=16)*3)
-				fresh_offer.crates=mini(size,90)
-		if simple: _fit(fresh_offer, 1 if index == 0 else (2 if start else 4))
-		if fresh_offer.get("capped",false):
-			fresh_offer.crates=mini(fresh_offer.crates,400/int(fresh_offer.price) if fruit_limit(fresh_offer.strain)<=6 else 90)
+			var known:Array=town.civic.get("varieties",[]).filter(func(v):return v!="Gros Michel")
+			if not known.is_empty(): fruit=known[_rng.randi()%known.size()]
+		var span:=size_range()
+		var size:=_rng.randi_range(span.x,span.y)
+		var tier_id:=int(Markets.LEVEL.get(fruit,0))
+		if tier_id>=4: size=mini(size,_rng.randi_range(20,100) if tier_id==5 else _rng.randi_range(50,250))
+		var band:=Markets.band(fruit)
+		var price:=_rng.randi_range(band[0],band[1])
+		var ship_by:int=town.day+_rng.randi_range(1,2)+(1 if size>span.y/2 else 0)
+		var fresh_offer:=_offer_from(p,String(buyers[_rng.randi()%buyers.size()]),size,price,0.)
+		fresh_offer.market=true
+		if destination!="":
+			fresh_offer.inland=destination
+			fresh_offer.city=US.city_name(destination)
+			fresh_offer.buyer=fresh_offer.city+" Exchange"
+			fresh_offer.price=roundi(fresh_offer.price*US.BONUS)
+			fresh_offer.note="Via %s • one rail day • $%d/crate toll"%( [p.city,US.toll(town,destination)] )
+		fresh_offer.strain=fruit
+		fresh_offer.price+=town.specialist("Chef")*int(tier_id>=4)*3
+		set_ship_by(fresh_offer,ship_by+extra_days())
+		if simple: _fit(fresh_offer,1 if index==0 else (2 if start else 4))
+		if index==0: fresh_offer.crates=mini(fresh_offer.crates,mini(12,maxi(4,town.forecast()/2)))
+		# Demand is finite across firms. Shrink to an actual dated market
+		# rather than list an unsignable order or reserve on a mere preview.
+		var avail:=0
+		var last:=int(Markets.arrival(town,fresh_offer))
+		for day in range(maxi(town.day+1,last-int(fresh_offer.ship_by)+town.day),last+1):
+			avail+=Markets.left(town,fresh_offer.get("inland",p.id),fruit,day)
+		fresh_offer.crates=mini(int(fresh_offer.crates),mini(size,avail))
+		if fresh_offer.crates<=0: continue
+		if fresh_offer.crates>=2000:
+			var plan:Dictionary=capacity_plan(fresh_offer)[fresh_offer.id]
+			fresh_offer.crates-=int(plan.left)
+			if fresh_offer.crates<=0 or berth_problem(fresh_offer)!="": continue
 		offers.append(fresh_offer)
 		news.emit("offer", fresh_offer)
 	news.emit("board",{"count":new_ones})
@@ -517,38 +584,43 @@ func _fit(o: Dictionary, days: int) -> void:
 	set_ship_by(o, first + FIT_DAYS - 1)
 	o.crates = _rng.randi_range(8, hold_size("schooner") * 2)
 
-## Crates a new order can ask for: 20–100, +5 / +15 for each regular order completed.
+## Grow the board with demonstrated output and delivery experience.
 func size_range() -> Vector2i:
 	var n := contracts.filter(func(c): return c.get("state", "") == "done" and not c.get("starter", false)).size()
-	return Vector2i(20 + 5 * n, 100 + 15 * n)
+	var throughput:=int(town.forecast())
+	for estate in town.civic.get("estates",{}).values():
+		if estate.get("inactive",false): continue
+		throughput+=4*int(estate.get("trees",0))*town.yield_size()
+	var ceiling:=clampi(maxi(12+n*8,throughput*2),12,2000)
+	return Vector2i(mini(ceiling,6+n*3),ceiling)
 
 ## "Ship by day N": the crates must leave on that day's sailing. The buyer pays when they land,
 ## so the pay day follows from the port's distance.
 func set_ship_by(c: Dictionary, day: int) -> void:
 	var sail := float(day - 1) * 1440.0 + float(data().sail_hour) * 60.0
 	c.ship_by = day
-	c.due = sail + voyage_minutes(port(String(c.port)), false) + 360.0   # six hours' grace at the far end
+	c.due = sail + voyage_minutes(port(String(c.port)), false) + 1440.*int(c.has("inland")) + 360.0   # six hours' grace at the far end
 	c.expires = minf(float(c.expires), sail)
 
 ## The day the money arrives if the last crate goes on the ship-by sailing.
 func pay_day(c: Dictionary) -> int:
 	var sail := float(int(c.get("ship_by", 1)) - 1) * 1440.0 + float(data().sail_hour) * 60.0
-	return int((sail + voyage_minutes(port(String(c.port)))) / 1440.0) + 1
+	return int((sail + voyage_minutes(port(String(c.port)))-1.) / 1440.0) + 1 + int(c.has("inland"))
 
-## "Ships Day 2 (10 am)   •   Paid Day 3". With a plan (capacity_plan) that works out, these are the days
+## "Ships Day 2 (midnight)   •   Paid Day 3". With a plan (capacity_plan) that works out, these are the days
 ## the crates will really go and the money really comes, as in the table under it and in the Ledger. The
-## buyer's deadline is added only when it's later. Without one: "Ship by Day 3 (10 am)   •   Paid Day 4".
+## buyer's deadline is added only when it's later. Without one: "Ship by Day 3 (midnight)   •   Paid Day 4".
 func terms(c: Dictionary, plan := {}) -> String:
 	if plan.get("reason", "-") == "" and float(plan.get("eta", 0)) > 0.0:
 		var days: Array = plan.ships.keys().map(func(sail): return floori(float(sail) / 1440.0) + 1)
 		days.sort()
 		var paid := floori(float(plan.eta) / 1440.0) + 1
-		var out := "At sea" if days.is_empty() else "Ships Day %d%s (10 am)" % [days[0], "–%d" % days[-1] if days[-1] > days[0] else ""]
+		var out := "At sea" if days.is_empty() else "Ships Day %d%s (midnight)" % [days[0], "–%d" % days[-1] if days[-1] > days[0] else ""]
 		out += "   •   Paid Day %d" % paid
-		if not days.is_empty() and c.has("ship_by") and int(c.ship_by) > int(days[-1]): out += "   •   Deadline: 10 am ship on Day %d" % int(c.ship_by)
+		if not days.is_empty() and c.has("ship_by") and int(c.ship_by) > int(days[-1]): out += "   •   Deadline: midnight ship on Day %d" % int(c.ship_by)
 		return out
 	if not c.has("ship_by"): return "Due " + preload("res://scripts/ui/paper.gd").when(float(c.due))
-	return "Ship by Day %d (10 am)   •   Paid Day %d" % [int(c.ship_by), pay_day(c)]
+	return "Ship by Day %d (midnight)   •   Paid Day %d" % [int(c.ship_by), pay_day(c)]
 
 ## A standing order waits on the board: its days only start counting when you sign.
 const STANDING_DAYS := 6
@@ -558,8 +630,7 @@ func standing_dates(c: Dictionary) -> void:
 
 ## An order for one variety only, at a better price. `standing`: for one you haven't bred yet.
 static func fruit_limit(fruit:String) -> int:
-	var row=preload("res://scripts/town/lab_tree.gd").VARIETIES.get(fruit,{}).get("row",0)
-	return [5,6,11,16,24][row]
+	return int(Markets.band(fruit)[1])
 
 func variety_offer(strain: String, crates: int, price: int, standing: bool) -> Dictionary:
 	var p: Dictionary = port("miami" if strain == "Cavendish" else "havana")
@@ -567,7 +638,7 @@ func variety_offer(strain: String, crates: int, price: int, standing: bool) -> D
 	c.strain = strain
 	c.price=mini(c.price,fruit_limit(strain))
 	c.capped=true
-	if fruit_limit(strain)<=6: c.crates=mini(c.crates,400/int(c.price))
+	c.market=true
 	c.source = "port"
 	if standing:
 		c.standing = true
@@ -586,11 +657,11 @@ func last_signed_crates() -> int:
 	return int(last.crates) if not last.is_empty() else int(data().starter.crates)
 
 ## The first two orders, both from Havana. [crates, price, sailing (1 = the first one), buyer, note]
-## Four crates on tomorrow's 10 am ship, then six on the one after.
-const STARTERS := [[4, 6, 1, "Gulf & Caribbean Fruit Co.", "A trial order. Get it on the next 10 am ship."],
+## Four crates on tomorrow's midnight ship, then six on the one after.
+const STARTERS := [[4, 6, 1, "Gulf & Caribbean Fruit Co.", "A trial order. Get it on the next midnight ship."],
 	[6, 6, 2, "Havana Grocers' Guild", "Six more on the following ship and we'll talk about bigger orders."]]
 
-## Starter order `i`, for the 10 am ship of `day`. It counts as a lesson: later orders don't grow from it.
+## Starter order `i`, for the midnight ship of `day`. It counts as a lesson: later orders don't grow from it.
 func starter(i: int, day: int) -> Dictionary:
 	var s: Array = STARTERS[i]
 	var c := _offer_from(port("havana"), String(s[3]), int(s[0]), int(s[1]), 0.0, String(s[4]))
@@ -598,14 +669,14 @@ func starter(i: int, day: int) -> Dictionary:
 	c.starter = true
 	return c
 
-## The 10 am ship that can surely carry `n` crates: the next one, unless the trees can't fill it in time.
+## The midnight ship that can surely carry `n` crates: the next one, unless the trees can't fill it in time.
 func sure_day(n: int) -> int:
 	var first := floori(next_sailing() / 1440.0) + 1
 	var have: int = town.count("loose") + town.count("store") + town.count("cart") + town.count("ship")
 	for q in town.plants():
 		var ripe: float = town.minutes_left(q)
 		while now() + ripe + TO_PIER <= next_sailing():
-			have += 1
+			have += town.yield_size()
 			ripe += town.grow_minutes()
 	return first if have >= n else first + 1
 
@@ -640,9 +711,10 @@ func sign_problem(id: int) -> String:
 	var o := contract(id)
 	if o.is_empty() or contracts.has(o):
 		return "That telegram has gone."
-	if o.get("urgent",false) and now()>=o.expires: return "Signing window closed."
+	if not o.get("competitive",false) and now()>=o.get("expires",INF): return "Signing window closed."
 	if o.get("standing",false) and not String(o.strain) in town.civic.get("varieties",[]): return "Research %s first, in L → Lab"%o.strain
-	return berth_problem(o)
+	var blocked:=Markets.problem(town,o)
+	return blocked if blocked!="" else berth_problem(o)
 
 static func origin(crate: Dictionary) -> String:
 	return String(crate.get("source","ridge" if crate.get("red",false) else "port"))
@@ -652,6 +724,8 @@ func accept(id: int, source:="port") -> bool:
 		return false
 	var o := contract(id)
 	if o.get("standing",false): standing_dates(o)
+	if o.has("inland") or o.get("competitive",false) or o.get("market",false):
+		if not Markets.reserve(town,o): return false
 	o.erase("standing")
 	offers.erase(o)
 	o["source"]="port" if o.get("exclusive",false) else source
@@ -681,7 +755,7 @@ func set_loading(id: int) -> void:
 ## Crates still needed, counting those already at sea that will land sound in time.
 func still_needed(c: Dictionary) -> int:
 	var coming := 0
-	for v in voyages:
+	for v in voyages+receipts:
 		if int(v.contract) == int(c.id) and float(v.arrive) <= float(c.due):
 			coming += int(v.good)
 	return maxi(0, int(c.crates) - int(c.landed) - coming)
@@ -697,24 +771,29 @@ func last_sailing(c: Dictionary) -> float:
 
 func _pay(c: Dictionary, amount: int, label: String) -> void:
 	if amount > 0:
+		var key:="contract:%d:%d"%[int(c.id),int(c.paid)]
+		if not town.book(amount, "sales", label,key): return
 		c.paid = int(c.paid) + amount
-		town.book(amount, "sales", label)
+		# Account on every gross receipt, including late and salvage proceeds.
+		var rate:=int(town.civic.get("dividend_pct",partner_percent()*sharing()))
+		var share:=roundi(amount*rate*.01)
+		if share>0: town.civic.last_dividend_day=town.day
+		c.dividend=int(c.get("dividend",0))+share
+		if share>0: town.book(-share,"dividends","Partner shares • "+c.buyer,key+":partners")
 		var red:=int(c.get("red_unpaid",0))
 		if red>0:
-			var rate:=1. if c.state=="done" else float(data().salvage)
-			var red_sales:=mini(amount,floori(red*int(c.price)*rate))
+			var red_rate:=1. if c.state=="done" else float(data().salvage)
+			var red_sales:=mini(amount,floori(red*int(c.price)*red_rate))
 			town.happened.emit("red_contract",{"red":true,"price":red_sales})
 			c.red_unpaid=0
 
 func _complete(c: Dictionary) -> void:
+	if c.state!="open": return
 	c.state = "done"
 	_pay(c, with_bonus(c, int(c.landed)), "%s, %s" % [c.buyer, c.city])
-	var share=roundi(int(c.paid)*.03*sharing())
-	c.dividend=share
 	if tax(town.day)>0: town.book(-roundi(c.paid*.1),"dividends","Export tax • "+c.buyer)
 	if town.civic.get("union","")=="dividends":
 		town.book(-roundi(int(c.paid)*.03),"dividends","Worker dividend • "+c.buyer)
-	if share>0: town.book(-share,"dividends","Partner shares • "+c.buyer)
 	var promised=ceili(int(c.paid)*.02*int(town.civic.get("shares",0)))   # 2% for each specialist you promised it
 	if promised>0: town.book(-promised,"dividends","Specialist shares • "+c.buyer)
 	rep += 1
@@ -722,8 +801,13 @@ func _complete(c: Dictionary) -> void:
 	news.emit("paid", c)
 
 func _fail(c: Dictionary, why := "late") -> void:
+	if c.state!="open": return
 	c.state = "failed"
 	c.why = why
+	if c.has("booking"): Markets.release(town,c)
+	if c.get("competitive",false):
+		c.penalty=roundi(int(c.price)*int(c.crates)*.10)
+		if c.penalty>0: town.book(-c.penalty,"mishap","Missed bid • "+c.buyer,"missed:%d"%c.id)
 	_pay(c, floori(float(int(c.landed) + int(c.late)) * float(c.price) * float(data().salvage)), "Salvage, %s" % c.city)
 	rep = maxi(0, rep - 2)
 	_close(c)
@@ -740,7 +824,7 @@ func _close(c: Dictionary) -> void:
 
 # Test actual fruit against the same hull, route, freshness and quota rules as departure.
 func loading_window() -> bool:
-	return _sailed_day!=town.day and town.minute<float(data().sail_hour)*60.
+	return town.minute>=840.
 
 func galley_open() -> bool:
 	return loading==0 and not open_contracts().any(func(o):return o.has("daily")) and town.civic.get("sell_extra",true) and spot_today<int(data().spot.per_day)
@@ -773,7 +857,7 @@ func loadable(extra:Array) -> Array:
 func clear_pier():
 	for x in town.crates_at("ship"):
 		if rotten(x): waste(x)
-		else: town._move(x,"store",town.VL.STOREHOUSE)
+		elif town.storage_free()>0: town._move(x,"store",town.VL.STOREHOUSE)
 
 ## A crate has reached the dock. Returns what happened: "pier", "sold", "spoiled".
 func receive(c: Dictionary) -> String:
@@ -788,6 +872,7 @@ func receive(c: Dictionary) -> String:
 		town.book(spot_price(), "sales", "Galley crate")
 		return "sold"
 	if loadable([c]).is_empty():
+		if town.count("store")>=town.storage_limit(): return "blocked"
 		town._move(c,"store",town.VL.STOREHOUSE)
 		return "stored"
 	town._move(c, "ship")
@@ -815,30 +900,36 @@ func next_offer() -> int:
 	return spot_price() if spot_today < int(data().spot.per_day) else 0
 
 func matches(c:Dictionary,o:Dictionary) -> bool:
-	return o.get("strain","")=="" or c.get("strain","")==o.strain
+	var fruit:String=c.get("strain","")
+	if fruit=="": fruit="Gros Michel"
+	if o.get("bulk",false): return fruit in ["Gros Michel","Cavendish"]
+	var wanted:String=o.get("strain","")
+	if wanted=="" and (o.get("market",false) or o.get("competitive",false)): wanted="Gros Michel"
+	return wanted=="" or fruit==wanted
 
 ## Simulate each candidate separately behind the signed queue. A crate and a
 ## sailing can each be used once. No changes to the real ledger or loading order.
 ## Crates the farmers' plants should ripen on each of the next `n` days (index 0 = the rest of today).
-## Days are counted 10 am to 10 am, as the boats see them: index 0 is what can still make today's
-## sailing (nothing once it has gone), index 1 everything after that up to tomorrow's, and so on.
+## Count picked and potential fruit by calendar day. Shipping has a separate loading cutoff.
 const TO_PIER := 60.0   # minutes from the tree to the pier, as in capacity_plan
 func daily_yield(n: int) -> Array:
 	var out := []
-	for k in n: out.append(0)
+	for k in n:
+		out.append(0)
 	var plots: Array = town.minded_plants()
 	plots.sort_custom(func(a, b): return town.minutes_left(a) < town.minutes_left(b))
-	var departure := float(town.day - 1) * 1440.0 + float(data().sail_hour) * 60.0
+	if n>0: out[0]=int(town.civic.get("harvest_today",0))
 	for q in plots:
+		if town.person(q.minder).get("state","")=="bonked": continue
 		var born: float = now() + town.minutes_left(q)
 		while true:
-			var k: int = maxi(0 if next_sailing() <= departure else 1, ceili((born + TO_PIER - departure) / 1440.0))
+			var k: int = maxi(0,floori(born/1440.)-town.day+1)
 			if k >= n: break
-			out[k] += 1
+			out[k] += town.yield_size()
 			born += town.growth_period(q) if born<q.get("fed_until",0) else town.grow_minutes()
 	return out
 
-func capacity_plan(candidate:Dictionary={}, hulls:Array=fleet(), report:Array=[], days:=0, manifest:Array=[]) -> Dictionary:
+func capacity_plan(candidate:Dictionary={}, hulls:Array=fleet(), report:Array=[], days:=0, manifest:Array=[], trial_deliveries:Array=[]) -> Dictionary:
 	var orders=open_contracts()
 	var priority=contract(loading)
 	if priority in orders:
@@ -851,48 +942,65 @@ func capacity_plan(candidate:Dictionary={}, hulls:Array=fleet(), report:Array=[]
 		var need=int(o.crates) if o==candidate else still_needed(o)
 		result[o.id]={"left":need,"eta":0.,"first":0.,"reason":"","ships":{}}
 		limit=maxf(limit,last_sailing(o))
-		for v in voyages:
+		for v in voyages+receipts:
 			if v.contract==o.id and v.arrive<=o.due:
-				result[o.id].eta=maxf(result[o.id].eta,v.arrive)
-	var stock=[]
+				result[o.id].eta=maxf(result[o.id].eta,v.get("receipt",v.arrive))
+	# Pier cargo is read-only during planning. Only simulated pickups need
+	# private copies because their cooling, pickup and ready times advance.
+	var stock=town.crates_at("ship")
 	var held=[]
-	for x in town.crates_at("ship"): stock.append(x.duplicate())
 	var hourly=0
-	for worker in town.with_job("farmer"):
+	for worker in town.field_farmers():
 		if worker.state!="bonked": hourly+=town.haul_capacity(worker)
-	var released=town.export_stock()
-	var room=maxi(0,town.storage_limit()-town.count("store")+released.size())
+	var room=0
 	var ready=town.auto_cart and town.civic.get("routing","shops")!="store" and hourly>0 and not town.replanting() and (not candidate.is_empty() or town.civic.get("shipping",true))
+	var arrivals=Freight.forecast(town,limit,true) if ready or days>0 else []
+	var flow=[]
+	for k in days:
+		flow.append({"partners":0,"blocked_home":0,"blocked_partners":0})
+	if days>0:
+		for lot in arrivals:
+			var k=maxi(0,floori(lot.at/1440.)+1-town.day)
+			if k>=days: continue
+			flow[k].partners+=int(lot.n)
 	if ready:
+		var released=town.export_stock()
+		room=maxi(0,town.storage_limit()-town.count("store")+released.size())
 		var reserve=town.store_target()+maxi(0,int(town.civic.get("ration",0))-int(town.civic.get("meals",0)))
 		var pipeline=[]
 		reserve=maxi(0,reserve-town.count("store"))
 		for at in ["cart","hands","store","loose"]:
-			for x in town.crates_at(at):
+			for x in (released if at=="store" else town.crates_at(at)):
 				if at=="hands" and x.by=="you": continue
-				if at=="store" and not x in released: continue
 				if not rotten(x):
 					var item=x.duplicate()
 					item.born=now()-age(x)
 					item.erase("at")
 					pipeline.append(item)
+		# Arrivals join the home pipeline only once unloaded, with their
+		# accumulated age intact. This is independent of the packing date.
+		# Optional what-if lots enter through the same warehouse and hauling constraints.
+		for lot in arrivals+trial_deliveries:
+			for unit in int(lot.n):
+				pipeline.append({"born":lot.born,"unloaded":lot.at,"strain":lot.strain})
 		var plots=town.minded_plants().filter(func(q):return town.person(q.minder).get("state","")!="bonked")
 		plots.sort_custom(func(a,b):return town.minutes_left(a)<town.minutes_left(b))
 		for q in plots:
 			var born=now()+town.minutes_left(q)
 			while born<=limit:
-				pipeline.append({"born":born,"strain":q.get("strain","")})
+				for unit in town.yield_size(): pipeline.append({"born":born,"strain":q.get("strain","")})
 				born+=town.growth_period(q) if born<q.get("fed_until",0) else town.grow_minutes()
-		pipeline.sort_custom(func(a,b):return a.born<b.born)
+		pipeline.sort_custom(func(a,b):return a.get("unloaded",a.born)<b.get("unloaded",b.born))
 		var day=town.day
 		for x in pipeline:
-			if floori(x.born/1440.)+1>day:
-				day=floori(x.born/1440.)+1
+			var arrived:float=x.get("unloaded",x.born)
+			if floori(arrived/1440.)+1>day:
+				day=floori(arrived/1440.)+1
 				reserve+=int(town.civic.get("ration",0))+(town.Shops.wanted(town,false) if town.civic.get("routing","shops")!="export" else 0)
 			if reserve>0:
 				reserve-=1
 				continue
-			x.pick=maxf(now(),x.born)
+			x.pick=maxf(now(),arrived)
 			x.ready=INF
 			stock.append(x)
 	if days>0:
@@ -904,24 +1012,34 @@ func capacity_plan(candidate:Dictionary={}, hulls:Array=fleet(), report:Array=[]
 			if fruit.at in ["store","cart","hands","loose"] and not moving.has(fruit.id) and not rotten(fruit):
 				var rate=town.storage_rate() if fruit.at=="store" else 1.
 				held.append([now()+(export_age(fruit)-age(fruit))/rate,now()+(shelf_for(fruit)-age(fruit))/rate])
-	stock.sort_custom(func(a,b):return a.born<b.born)
+	if ready: stock.sort_custom(func(a,b):return a.get("pick",a.born)<b.get("pick",b.born))
 	var sail=next_sailing()
 	var occupied={}
 	var busy={}
 	while sail<=limit and (days>0 or loading!=0 or not candidate.is_empty() or orders.any(func(o):return o.has("daily"))):
 		# Only the warehouse can carry a harvest through the night. One trip
-		# takes an hour and the first pickup cannot start before midnight.
-		var midnight=sail-float(data().sail_hour)*60.
-		var available=maxf(midnight,now())
+		# takes an hour and the first pickup cannot start before 2 pm.
+		var tally=flow[report.size()] if report.size()<days else {}
+		var loading_start=sail-600.
+		var available=maxf(loading_start,now())
 		var slots=0
 		var stored=0
+		var pickups:=[]
+		var released_slots:=0
 		var rate=town.storage_rate()
 		var keep=[]
 		for x in stock:
-			if not x.has("pick") or x.pick>sail:
+			if not x.has("pick") or x.pick>=sail:
 				keep.append(x)
 				continue
-			if x.pick<midnight and stored>=room and not x.has("id"): continue
+			# A partner load needs an actual storage slot before pickup.
+			# A cut during loading can bypass storage for an eligible hold.
+			if not x.has("id") and (x.pick<loading_start or x.has("unloaded")):
+				while released_slots<pickups.size() and pickups[released_slots]<x.pick: released_slots+=1
+				if pickups.size()-released_slots>=room:
+					if tally and not x.get("carry",false):
+						tally["blocked_partners" if x.has("unloaded") else "blocked_home"]+=1
+					continue
 			stored+=1
 			var pickup=maxf(x.pick,available)
 			if slots<=0 or pickup>available:
@@ -932,7 +1050,10 @@ func capacity_plan(candidate:Dictionary={}, hulls:Array=fleet(), report:Array=[]
 			x.born+=(pickup-x.pick)*(1.-rate)
 			x.pick=pickup
 			x.ready=pickup+TO_PIER
-			if exportable(x,pickup): slots-=1
+			if exportable(x,pickup):
+				slots-=1
+				pickups.append(pickup)
+			else: pickups.append(INF)
 			keep.append(x)
 		stock=keep
 		var sailing=manifests(orders,stock,sail,result,hulls,busy) if loading!=0 or not candidate.is_empty() or orders.any(func(o):return o.has("daily")) else []
@@ -943,13 +1064,17 @@ func capacity_plan(candidate:Dictionary={}, hulls:Array=fleet(), report:Array=[]
 			line.fuel=int(line.get("fuel",0))+batch.fuel
 			if not line.has("fees"): line.fees={}
 			line.fees[sail]=int(line.fees.get(sail,0))+batch.fuel
-			line.overhead=int(line.get("overhead",0))+int((batch.arrive-sail)/1440.)*(6 if batch.boat=="coaster" else 4)
+			line.overhead=int(line.get("overhead",0))+int(batch.overhead)
 		# Cargo not selected remains under cooling, with no extra pier storage.
 		stored=0
 		keep=[]
 		for x in stock:
-			if x.has("pick") and x.pick<=sail:
-				if stored>=room and not x.has("id"): continue
+			if x.has("pick") and x.pick<=sail and x.ready!=INF:
+				if stored>=room and not x.has("id"):
+					if tally and not x.get("carry",false):
+						tally["blocked_partners" if x.has("unloaded") else "blocked_home"]+=1
+					continue
+				x.carry=true
 				x.born+=(sail-x.pick)*(1.-rate)
 				x.pick=sail
 				if sail-x.born<shelf_for(x): stored+=1
@@ -975,14 +1100,14 @@ func capacity_plan(candidate:Dictionary={}, hulls:Array=fleet(), report:Array=[]
 			var short=0
 			for order in orders:
 				if last_sailing(order)>sail-1440 and last_sailing(order)<=sail: short+=maxi(0,result[order.id].left)
-			report.append([remaining+aboard,aboard,remaining,short,aged_out,spoiled])
+			report.append([remaining+aboard,aboard,remaining,short,aged_out,spoiled,tally])
 		for loadout in sailing:
 			var o=loadout.order
 			var row=result[o.id]
 			occupied[sail]=occupied.get(sail,[])+[o.id]
 			row.ships[sail]=row.ships.get(sail,0)+loadout.take.size()
 			if row.first==0: row.first=sail
-			row.eta=maxf(row.eta,loadout.arrive)
+			row.eta=maxf(row.eta,loadout.receipt)
 		sail+=1440.
 	for o in orders:
 		var row=result[o.id]
@@ -991,7 +1116,7 @@ func capacity_plan(candidate:Dictionary={}, hulls:Array=fleet(), report:Array=[]
 			if loading==0 and candidate.is_empty() and not o.has("daily"): row.reason="Galley sales active • choose Load first"
 			elif next_sailing()>last_sailing(o): row.reason="Last sailing missed"
 			elif occupied.has(last_sailing(o)) and occupied[last_sailing(o)].size()>=boats() and o.id not in occupied[last_sailing(o)]: row.reason=_booked(o,occupied[last_sailing(o)],row.left)
-			elif not ready: row.reason+=" • Assign farmers and select Dock"
+			elif not ready: row.reason+=" • Check farmers and harvest priority"
 		if o==candidate:
 			if berth_problem(o)!="": row.reason=berth_problem(o)
 			else:
@@ -1004,18 +1129,23 @@ func _booked(o:Dictionary,taken:Array,short:int) -> String:
 	for id in taken: who.append(String(contract(int(id)).get("city","another order")))
 	return "Short %d: your %s booked for %s"%[short,"boat is" if boats()==1 else "boats are"," and ".join(who)]
 
-# One turn per buyer before spare boats circle back. Reserve coasters for long routes.
-# Only the supplied stock list and remaining counts are consumed.
-func batch_for(i:int,kind:String,o:Dictionary,queue:Array,stock:Array,leave:float,rows:Dictionary,rule:Dictionary) -> Dictionary:
+# Capacity checks and live loads share the scheduler. Empty holds are
+# simulated numerically when signing, without allocating imaginary crates.
+func batch_for(i:int,kind:String,o:Dictionary,queue:Array,stock:Array,leave:float,rows:Dictionary,rule:Dictionary,room:=-1,capacity_only:=false) -> Dictionary:
 	var row:Dictionary=rows[o.id]
 	if leave<float(o.get("award_time",0)) or embargo(o,leave) or row.left<=0 or leave>last_sailing(o)+1.: return {}
-	if kind=="schooner" and tier(o.port)>0: return {}
+	if not can_serve(kind,o): return {}
 	var p:=port(o.port)
 	var duration:=voyage_minutes(p,true,kind)
 	var fast:bool=rule.get("fast",false) and kind=="coaster" and duration>1440.
-	var arrival:=leave+(1440. if fast else duration)
-	if arrival>o.due+1.: return {}
-	var cap:=mini(row.left,hold_size(kind))
+	var arrival:=leave+(1440. if fast else duration)-1.
+	var earliest:=arrival+1440.*int(o.has("inland"))
+	if earliest>o.due+1.: return {}
+	var offset:=int(o.crates)-int(o.get("landed",0))-int(row.left)
+	var calendar:Dictionary=town.civic.get("orders_booked",{}).get(o.get("booking",""),{}).get("slots",{})
+	if not calendar and not o.has("booking") and (o.has("inland") or o.get("market",false) or o.get("competitive",false)):
+		calendar=Markets.plan(town,o)
+	var cap:=mini(row.left,hold_size(kind) if room<0 else room)
 	if rule.get("amount",0)>0: cap=mini(cap,int(rule.amount))
 	if o.has("daily"):
 		var turn:=floori(leave/1440.)+1-int(o.first_day)
@@ -1024,38 +1154,107 @@ func batch_for(i:int,kind:String,o:Dictionary,queue:Array,stock:Array,leave:floa
 		cap=mini(cap,(turn+1)*int(o.daily)-shipped)
 	if cap<=0: return {}
 	var take:=[]
-	for x in _spare_first(stock,o,queue,rows):
-		if x.get("ready",0)>leave or origin(x)!=o.get("source","port"): continue
-		if matches(x,o) and would_land(x,p,leave,kind,fast): take.append(x)
-		if take.size()==cap: break
-	if take.is_empty(): return {}
-	for x in take: stock.erase(x)
-	row.left-=take.size()
-	return {"order":o,"boat":kind,"hull":i,"take":take,"arrive":arrival,"fast":fast,"fuel":(5 if kind=="coaster" else 0)+(20 if fast else 0)}
+	var schedule:=[]
+	var keys:=calendar.keys()
+	keys.sort_custom(func(a,b):return int(a.get_slice("/",2))<int(b.get_slice("/",2)))
+	var reserved:=0
+	for k in keys:
+		var n:=int(calendar[k])
+		if n<=offset:
+			offset-=n
+			continue
+		var date:=maxf(earliest,int(k.get_slice("/",2))*1440.-1.)
+		var count:=mini(cap-reserved,n-offset)
+		offset=0
+		reserved+=count
+		schedule.append({"at":date,"end":reserved})
+		if reserved==cap: break
+	if schedule.is_empty(): schedule.append({"at":earliest,"end":cap})
+	if not capacity_only:
+		var part:=0
+		var source=o.get("source","port")
+		var sea:=(arrival-leave)*sea_ageing(kind)
+		var windows:={}
+		var stamp:=now()
+		for x in _spare_first(stock,o,queue,rows):
+			if x.get("ready",0)>leave or origin(x)!=source or x.get("rot",false) or not matches(x,o): continue
+			var strain=x.get("strain","")
+			if not windows.has(strain): windows[strain]=[export_age(x),shelf_for(x)]
+			var limits=windows[strain]
+			var elapsed:=leave-float(x.born)
+			if x.get("at","")=="store": elapsed=age_at(x,leave)
+			elif x.has("at") and x.born>stamp: elapsed=leave-stamp
+			if elapsed>=limits[0]: continue
+			if part+1<schedule.size() and take.size()>=schedule[part].end: part+=1
+			var extra:=float(schedule[part].at)-arrival
+			if elapsed+sea+extra>=limits[1]: continue
+			take.append(x)
+			if take.size()==cap: break
+		if take.is_empty(): return {}
+		# Compact the unselected cargo in one stable pass. Synthetic
+		# forecast crates may have identical values but separate identities.
+		if take.size()==stock.size(): stock.clear()
+		else:
+			for x in take: x._loaded=true
+			var kept:=0
+			for x in stock:
+				if x.erase("_loaded"): continue
+				stock[kept]=x
+				kept+=1
+			stock.resize(kept)
+		cap=take.size()
+		schedule.resize(part+1)
+		while schedule.size()>1 and schedule[-2].end>=cap: schedule.pop_back()
+		schedule[-1].end=cap
+	row.left-=cap
+	return {"order":o,"boat":kind,"hull":i,"take":take,"count":cap,"arrive":arrival,"receipt":schedule.back().at,"schedule":schedule,"fast":fast,"fuel":(5 if kind=="coaster" else 0)+(20 if fast else 0),"overhead":int(data().fleet[kind].upkeep)*roundi((arrival-leave)/1440.)}
 
-func manifests(queue:Array,stock:Array,leave:float,rows:Dictionary,hulls:Array,busy:Dictionary={}) -> Array:
+func manifests(queue:Array,stock:Array,leave:float,rows:Dictionary,hulls:Array,busy:Dictionary={},capacity_only:=false) -> Array:
 	var free:=[]
 	var loads:=[]
+	var live_fleet:=hulls==fleet()
+	var cutoffs:={}
+	var stamp:=now()
+	var previous:=-INF
+	var ordered:=true
+	for fruit in stock:
+		var strain=fruit.get("strain","")
+		if not cutoffs.has(strain): cutoffs[strain]=export_age(fruit)
+		fruit._expiry=float(fruit.born)+float(cutoffs[strain])
+		if fruit.get("at","")=="store" or (fruit.has("at") and fruit.born>stamp): fruit._expiry=expiry(fruit)
+		if fruit._expiry<previous: ordered=false
+		previous=fruit._expiry
+	if not ordered: stock.sort_custom(func(a,b):return a._expiry<b._expiry)
+	for fruit in stock: fruit.erase("_expiry")
 	for i in hulls.size():
-		if hulls==fleet() and (not in_service(i,leave) or afloat(i,leave) or busy.get(i,0)>leave): continue
-		var rule:=orders_for(i) if hulls==fleet() and (floori(leave/1440.)==floori(next_sailing()/1440.) or (floori(leave/1440.)==town.day-1 and _sailed_day!=town.day)) else {}
+		if busy.get(i,0)>leave or (live_fleet and (not in_service(i,leave) or afloat(i,leave))): continue
+		var rule:=orders_for(i) if live_fleet and (floori(leave/1440.)==floori(next_sailing()/1440.) or (floori(leave/1440.)==town.day-1 and _sailed_day!=town.day)) else {}
 		if rule.is_empty():
 			free.append(i)
 			continue
 		for o in queue:
 			if o.id!=rule.id: continue
-			var batch:=batch_for(i,hulls[i],o,queue,stock,leave,rows,rule)
+			var batch:=batch_for(i,hulls[i],o,queue,stock,leave,rows,rule,-1,capacity_only)
 			if not batch.is_empty(): loads.append(batch)
+	free.sort_custom(func(a,b):return CLASSES.find(hulls[a])<CLASSES.find(hulls[b]))
 	while not free.is_empty():
 		var start:=free.size()
 		for o in queue:
-			var prefer_sail:=queue.any(func(q):return tier(q.port)>0 and rows[q.id].left>0)
-			free.sort_custom(func(a,b):return hulls[a]!=hulls[b] and hulls[a]==("schooner" if prefer_sail else "coaster"))
 			for i in free.duplicate():
-				var batch:=batch_for(i,hulls[i],o,queue,stock,leave,rows,{})
+				var batch:=batch_for(i,hulls[i],o,queue,stock,leave,rows,{},-1,capacity_only)
 				if batch.is_empty(): continue
 				free.erase(i)
 				loads.append(batch)
+				var room:=hold_size(hulls[i])-int(batch.count)
+				for other in queue:
+					if room<=0: break
+					if other.port!=o.port or other.id==o.id: continue
+					var pooled:=batch_for(i,hulls[i],other,queue,stock,leave,rows,{},room,capacity_only)
+					if pooled.is_empty(): continue
+					room-=int(pooled.count)
+					pooled.fuel=0
+					pooled.overhead=0
+					loads.append(pooled)
 				break
 		if start==free.size(): break
 	return loads
@@ -1069,7 +1268,15 @@ func _spare_first(stock:Array,o:Dictionary,queue:Array,rows:Dictionary) -> Array
 
 func _sail() -> void:
 	charge_fleet()
-	town.civic.dispatch={"day":town.day,"ready":town.crates_at("ship").filter(func(x):return exportable(x,now())).size(),"out":0}
+	var stamp:=now()
+	var cutoffs:={}
+	var fresh:=0
+	var pier=town.crates_at("ship")
+	for x in pier:
+		var fruit=x.get("strain","")
+		if not cutoffs.has(fruit): cutoffs[fruit]=export_age(x)
+		if not x.get("rot",false) and stamp-x.born<cutoffs[fruit]: fresh+=1
+	town.civic.dispatch={"day":town.day,"ready":fresh,"out":0}
 	var queue=open_contracts()
 	if loading==0 and not queue.any(func(o):return o.has("daily")):
 		_sailed_day=town.day
@@ -1082,9 +1289,7 @@ func _sail() -> void:
 		queue.push_front(first)
 	var rows={}
 	for o in queue: rows[o.id]={"left":still_needed(o)}
-	var pier=town.crates_at("ship")
-	pier.sort_custom(func(a,b):return a.born<b.born)
-	# Out on the stroke of 10 am, so they land on it too.
+	# Roll over once, after the previous day’s final receipts.
 	var departure:=floorf(now()/1440.)*1440.+float(data().sail_hour)*60.
 	var loads=manifests(queue,pier,departure,rows,fleet())
 	_sailed_day=town.day
@@ -1108,8 +1313,8 @@ func _depart(batch:Dictionary,leave:float) -> void:
 	if batch.fuel:
 		fleet_bill(batch.fuel,("Express + fuel" if batch.fast else "Fuel")+" • "+c.city)
 	c.fuel=int(c.get("fuel",0))+batch.fuel
-	c.overhead=int(c.get("overhead",0))+int((arrive-leave)/1440.)*(6 if batch.boat=="coaster" else 4)
-	voyages.append({"hull":batch.hull,"fast":batch.fast,"boat":batch.boat,"contract": int(c.id), "city": String(c.city), "sail": leave, "arrive": arrive, "good": take.size(), "bad": 0,
+	c.overhead=int(c.get("overhead",0))+int(batch.get("overhead",0))
+	voyages.append({"schedule":batch.schedule,"receipt":batch.receipt,"hull":batch.hull,"fast":batch.fast,"boat":batch.boat,"contract": int(c.id), "city": String(c.city), "sail": leave, "arrive": arrive, "good": take.size(), "bad": 0,
 		"ids": take.map(func(x): return int(x.id))})
 	if still_needed(c)==0:
 		for other in open_contracts():
@@ -1120,7 +1325,26 @@ func _depart(batch:Dictionary,leave:float) -> void:
 	changed.emit()
 
 func _land(v: Dictionary) -> void:
+	if v not in voyages: return
 	voyages.erase(v)
+	var first:=0
+	for part in v.get("schedule",[{"at":v.arrive,"end":v.good}]):
+		var lot:=v.duplicate()
+		lot.erase("schedule")
+		lot.arrive=part.at
+		lot.receipt=part.at
+		lot.good=int(part.end)-first
+		lot.ids=v.get("ids",[]).slice(first,int(part.end))
+		first=int(part.end)
+		lot.hull=-1
+		if part.at<=v.arrive: _receive(lot)
+		else:
+			receipts.append(lot)
+			for id in lot.ids:
+				var x:Dictionary=town.crate(int(id))
+				if x: town._move(x,"transit")
+
+func _receive(v:Dictionary):
 	for id in v.get("ids", []):
 		var x: Dictionary = town.crate(int(id))
 		if not x.is_empty():
@@ -1132,6 +1356,8 @@ func _land(v: Dictionary) -> void:
 		if town.crate(int(id)).get("red",false): c["red_unpaid"]=int(c.get("red_unpaid",0))+1
 	_sold(int(v.good))
 	if c.state == "open" and float(v.arrive) <= float(c.due):
+		if c.has("booking"): Markets.deliver(town,c,int(v.good))
+		if c.has("inland"): c.tolls=int(c.get("tolls",0))+US.toll(town,c.inland,0,int(v.good),true)
 		c.landed = int(c.landed) + int(v.good)
 		news.emit("landed", {"city": v.city, "crates": v.good, "contract": c})
 		if int(c.landed) >= int(c.crates):
@@ -1146,9 +1372,12 @@ func urgent_offer() -> Dictionary:
 	var available=open_ports()
 	if available.is_empty(): return {}
 	var dest:Dictionary=available[_rng.randi()%available.size()]
-	var o=_offer_from(dest,dest.buyers[_rng.randi()%dest.buyers.size()],_rng.randi_range(5,15),_rng.randi_range(9,14),0.)
+	var band:=Markets.band("Gros Michel")
+	var o=_offer_from(dest,dest.buyers[_rng.randi()%dest.buyers.size()],_rng.randi_range(5,15),_rng.randi_range(band[0],band[1]),0.)
+	o.market=true
+	o.strain="Gros Michel"
 	o.urgent=true
-	set_ship_by(o,town.day)
+	set_ship_by(o,town.day+1)
 	o.expires=minf(next_sailing(),now()+_rng.randi_range(60,150))
 	offers.push_front(o)
 	news.emit("urgent",o)
@@ -1160,11 +1389,15 @@ func tick() -> void:
 	if town.day>=2 and town.civic.get("shipping",false) and town.minute>=420 and town.minute<540 and town.civic.get("rush_day",0)!=town.day:
 		town.civic.rush_day=town.day
 		if _rng.randf()<.4: urgent_offer()
-	if _sailed_day != town.day and float(town.minute) >= float(data().sail_hour) * 60.0:
+	if _sailed_day != town.day and town.minute<1.:
 		_sail()
 	for v in voyages.duplicate():
 		if float(v.arrive) <= t:
 			_land(v)
+	for v in receipts.duplicate():
+		if float(v.arrive)<=t:
+			receipts.erase(v)
+			_receive(v)
 	for c in open_contracts():
 		if t > float(c.due):
 			_fail(c)
@@ -1198,7 +1431,7 @@ func buy_upgrade(id: String) -> bool:
 		return false
 	var u := upgrade(id)
 	if not town.wage_ok(int(u.cost), "upgrade "+id): return false
-	town.book(-int(u.cost), "materials", String(u.name))
+	town.book(-int(u.cost), "plan", String(u.name))
 	owned[id] = true
 	news.emit("upgrade", u)
 	changed.emit()
@@ -1207,23 +1440,32 @@ func buy_upgrade(id: String) -> bool:
 # ---------------------------------------------------------------- saving
 
 func save_state() -> Dictionary:
-	return {"rep": rep, "offers": offers, "contracts": contracts, "voyages": voyages, "loading": loading, "owned": owned,
-		"spot_today": spot_today, "history": history.slice(-12), "next_id": _next_id, "sailed_day": _sailed_day,
+	return {"fleet_version":2,"rep": rep, "offers": offers, "contracts": contracts, "voyages": voyages, "receipts":receipts, "loading": loading, "owned": owned,
+		"spot_today": spot_today, "history": history.slice(-12), "next_id": _next_id, "midnight":true, "sailed_day": _sailed_day,
 		"offered_day": _offered_day, "rng": _rng.state}
 
 func load_state(s: Dictionary) -> void:
 	if s.is_empty():
 		return
 	rep = int(s.get("rep", 0))
-	offers = s.get("offers", []).filter(func(o): return tier(o.port)<=1)
-	contracts = s.get("contracts", [])
-	voyages = s.get("voyages", [])
+	offers = s.get("offers", []).duplicate(true)
+	contracts = s.get("contracts", []).duplicate(true)
+	voyages = s.get("voyages", []).duplicate(true)
+	receipts = s.get("receipts", []).duplicate(true)
 	loading = int(s.get("loading", 0))
 	owned = s.get("owned", {})
 	spot_today = int(s.get("spot_today", 0))
 	history = s.get("history", [])
 	_next_id = int(s.get("next_id", 1))
 	_sailed_day = int(s.get("sailed_day", 0))
+	if not s.has("midnight"):
+		_sailed_day=town.day
+		# Keep paid and underway voyages intact. Give open offers their next full loading window.
+		for o in offers+open_contracts():
+			if o.has("ship_by"):
+				o.ship_by+=1
+				if o.has("first_day"): o.first_day+=1
+				o.due+=840.
 	_offered_day = int(s.get("offered_day", 0))
 	if s.has("rng"):
 		_rng.state = int(s.rng)
@@ -1232,8 +1474,10 @@ func load_state(s: Dictionary) -> void:
 			for k in ["id", "crates", "price", "hours", "landed", "late", "paid", "bonus"]:
 				if c.has(k):
 					c[k] = int(c[k])
-	# Orders from when ships left at 6 pm: same last day, but the 10 am boat lands a little later.
+	# Orders from when ships left at 6 pm: same last day, but the midnight boat lands a little later.
 	for c in offers + open_contracts():
+		if s.has("fleet_version"): break
+		if c in contracts and tier(c.port)>1: c.legacy_route=true
 		if c.has("ship_by"):
 			c.due = maxf(float(c.due), last_sailing(c) + voyage_minutes(port(String(c.port))) + 360.0)
 	for v in voyages:

@@ -39,7 +39,11 @@ func setup(title: String, art: String, tint: String, at: Vector3, yaw: float, wh
 	label.visibility_range_end = 30.0
 	add_child(label)
 
+var fishing: RefCounted
+var greeted:=false
 var previous=Vector3.INF
+var _last_frame:=-1
+var _elapsed:=0.
 func _physics_process(dt: float) -> void:
 	var velocity=(position-previous)/dt if previous.is_finite() else Vector3.ZERO
 	previous=position
@@ -48,11 +52,32 @@ func _physics_process(dt: float) -> void:
 	var to := watch.global_position - global_position
 	var d := Vector2(to.x, to.z).length()
 	label.scale = Vector3.ONE * clampf(d / 6.0, 0.45, 1.0)   # no billboard when you're face to face
+	if d>13.: greeted=false
 	if d > 60.0:
 		return
 	var yaw := atan2(to.x, to.z) if d < 9.0 and not seated else rest_yaw
+	if fishing:
+		# Keep the line seaward and glance over the shoulder at visitors.
+		yaw=clampf(yaw,-.88,.88)
 	if velocity.length_squared()>.1: yaw=atan2(velocity.x,velocity.z)
 	visual.rotation.y = lerp_angle(visual.rotation.y, yaw, 1.0 - exp(-3.0 * dt))
+	_elapsed+=dt
+	var frame:=Engine.get_process_frames()
+	if _last_frame==frame: return
+	var interval:=1 if d<14. else (2 if d<30. else 4)
+	if _last_frame>=0 and (frame+get_instance_id())%interval!=0 and _elapsed<.14: return
+	_last_frame=frame
 	var ahead := Vector3(sin(visual.rotation.y), 0.05, cos(visual.rotation.y))
 	var look: Vector3 = watch.head_point() if d < 9.0 and watch.has_method("head_point") else global_position + ahead * 20.0 + Vector3.UP * 1.4
-	rig.update({"velocity": velocity, "aim_point": look}, dt)
+	var state:={"velocity":velocity,"aim_point":look}
+	if seated and rig.cloth: rig.cloth.on_bench=true
+	if fishing:
+		state.work_pose=fishing
+		fishing.visitor=d<8.
+	if d<8. and not seated and velocity.length_squared()<.1:
+		rig.look_at_point(look,.36)
+		if not greeted and (fishing or label.text=="Captain Hale"):
+			greeted=true
+			rig.play_gesture("wave")
+	rig.update(state,_elapsed)
+	_elapsed=0.

@@ -113,7 +113,7 @@ func _draw() -> void:
 			var pop := clampf((age - 0.45 - i * 0.14) / 0.18, 0.0, 1.0)
 			var lit := i < stars
 			_star(Vector2(left + 26 + i * 58, mid + 50), 25.0 * (1.0 + 0.5 * (1.0 - pop)) if lit else 22.0, Paper.BANANA if lit and pop > 0.0 else Color(0, 0, 0, 0.28))
-		draw_string(Paper.typed(), Vector2(left, mid + 118), "Plant on an open mound. Replant the harvest or buy crates from Hale." if person.get("seed",false) else "%s   •   wants to work as a %s" % [person.role, job.to_lower()], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Paper.FORM)
+		draw_string(Paper.typed(), Vector2(left, mid + 118), "Plant on an open mound. Replant the harvest or buy crates from Hale." if person.get("seed",false) else "Preferred job   •   "+job, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Paper.FORM)
 	for b in bits:
 		draw_set_transform(b[0] * size, b[5], Vector2(1.0, 0.35 + 0.65 * absf(cos(b[5] * 1.7))))
 		draw_rect(Rect2(-b[2] * 0.5, b[2]), b[3])

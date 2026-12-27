@@ -14,6 +14,7 @@ uniform sampler2D height_a : filter_linear_mipmap, repeat_enable; // grass, eart
 uniform sampler2D height_b : filter_linear_mipmap, repeat_enable; // sett, rock, broad noise
 uniform sampler2D masks : filter_linear, repeat_disable; // path, plaza, field, shade
 uniform sampler2D masks2 : filter_linear, repeat_disable; // dry crown, damp shade, flower drifts, wheel ruts
+uniform vec3 port = vec3(0.0);
 uniform vec4 mask_area = vec4(0.0, 0.0, 1.0, 1.0);
 // The part of the painted field that is tilled now (world x0, z0, x1, z1): the starting patch,
 // or the whole field once it is expanded. Outside it the field stays grass.
@@ -25,10 +26,38 @@ uniform bool stone = false;
 varying vec3 wp;
 varying vec3 wn;
 varying vec4 kind;
+// Match the river and ridge of island.gd, blended over entire slopes.
+// Per-vertex weights keep the climate transition out of the fragment loop.
+varying vec4 climate; // dry grass, wet canopy, cool highland, exposed range
+varying vec3 lowland; // river silt, cultivated valley, coastal grass
+varying vec2 route_valid;
 void vertex(){
+	route_valid=1.-smoothstep(vec2(6.),vec2(10.),abs(UV2));
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wn = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	kind = COLOR;
+	climate = vec4(0.0);
+	lowland = vec3(0.);
+	if ((detailed || stone) && port.z == 0.0) {
+		float inland = smoothstep(210.,370.,abs(wp.x)) + 1. - smoothstep(-700.,-480.,wp.z);
+		float shore = max(smoothstep(135.,205.,wp.z),1.-smoothstep(-1860.,-1770.,wp.z));
+		float outer = min(1.,inland);
+		inland = outer*(1.-shore);
+		float channel = abs(wp.x+618.-73.*sin(wp.z*.008)-43.*cos(wp.z*.016));
+		float ridge = wp.z+1220.-126.*sin(wp.x*.005)-52.*cos(wp.x*.008);
+		float reach = smoothstep(-1650.,-1590.,wp.z);
+		float humid = (1.-smoothstep(22.,60.,channel))*reach;
+		float high = max(1.-smoothstep(135.,270.,ridge),1.-smoothstep(-1010.,-885.,wp.z));
+		float west = 1.-smoothstep(-430.,-280.,wp.x-90.*sin(wp.z*.012));
+		float dry = west*smoothstep(97.,149.,channel)*(1.-high);
+		float jungle = max(smoothstep(176.,322.,wp.x-78.*sin(wp.z*.008)),
+			1.-smoothstep(-614.,-460.,wp.z-75.*cos(wp.x*.014)))*(1.-high)*(1.-west);
+		float rock = (1.-smoothstep(105.,225.,abs(ridge)))*smoothstep(26.,64.,wp.y)*smoothstep(45.,112.,channel);
+		climate = inland * vec4(dry,max(jungle,humid),high*(1.-humid),rock);
+		float bank = reach*(1.-smoothstep(8.,18.,channel));
+		float farms = (1.-high)*(1.-humid)*(1.-dry)*(1.-jungle);
+		lowland = vec3(bank*inland,farms*inland,shore*outer);
+	}
 }
 float broad(vec2 p){ return texture(height_b, p).b; }
 // Jungle seen from above or far off, painted on from whichever side the slope faces.
@@ -43,6 +72,7 @@ vec3 canopy(vec3 q, vec3 n, float dist){
 void fragment(){
 	vec3 n = normalize(wn);
 	vec2 p = wp.xz;
+	if (port.z != 0.0) p = (p - port.xy) * port.z + vec2(0.0,-20.0);
 	float dist = length(VERTEX);
 	float macro = broad(p * .011);
 	float mid = broad(p * .063 + .3);
@@ -58,7 +88,9 @@ void fragment(){
 		base *= mix(.62, 1.12, smoothstep(-.4, .75, n.y));
 		float moss = smoothstep(.28, .72, n.y + (broad(p * .31) - .5) * 1.1 + (fine.g - .2) * .5);
 		vec3 green = texture(grass_tex, p * .55).rgb * vec3(.92, 1.0, .72);
-		base = mix(base, green, moss * .82);
+		float bare = max(climate.x,climate.w);
+		base *= mix(vec3(1.),vec3(1.23,1.02,.81),climate.x);
+		base = mix(base, green, moss * (.82-.66*bare));
 	} else if (!detailed) {
 		base = canopy(wp, n, dist);
 		rough = 1.0;
@@ -75,10 +107,15 @@ void fragment(){
 			mu_in = smoothstep(0.0, 12.0, min(rim.x, rim.y) + (mid - .5) * 4.0);
 			m = mix(m, texture(masks, mu), mu_in); m2 = mix(m2, texture(masks2, mu), mu_in);
 		}
+		if ((abs(p.x)>445.0 || p.y < -540.) && port.z==0.) {
+			vec2 lanes=abs(UV2)+12.*(1.-route_valid);
+			float lane = min(lanes.x,lanes.y);
+			m.r = max(m.r,1.-smoothstep(1.5,3.45,lane+(mid-.5)*.55));
+		}
 		float away = smoothstep(60.0, 120.0, dist) * smoothstep(.35, .95, kind.b) * (1.0 - smoothstep(.05, .5, m.r)) * (1.0 - step(.001, mu_in) * smoothstep(38.0, 24.0, abs(p.x)) * step(60.0, p.y));
 		// Only fetch the paints this spot can show: the ground fills the screen.
-		float wild = kind.b * smoothstep(.32, .6, macro * .5 + mid * .6);
-		bool dirty = m.r > .02 || m.b > .02 || wild > .02 || m2.g > .05;
+		float wild = max(kind.b,climate.y*.84) * smoothstep(.32, .6, macro * .5 + mid * .6);
+		bool dirty = m.r > .02 || m.b > .02 || wild > .02 || m2.g > .05 || lowland.x > .02;
 		vec3 hs = texture(height_a, uv).rgb;
 		// Grass: two rotated scales, sunny and shaded patches, worn thin toward paths.
 		vec3 grass = mix(texture(grass_tex, uv).rgb, texture(grass_tex, uv2).rgb, .42);
@@ -108,6 +145,9 @@ void fragment(){
 			// Jungle floor: dark leaf litter and roots under the trees.
 			vec3 litter = mix(earth * vec3(.34, .40, .30), grass * vec3(.46, .60, .42), smoothstep(.3, .62, mid + (hs.r - .5) * .5));
 			base = mix(base, litter, wild * .85);
+			// Flood deposits left in broken scallops at the reed line.
+			float silt = smoothstep(.21,.85,lowland.x+.36*(mid-.5)+.22*(hs.g-.5));
+			base = mix(base,earth*vec3(.45,.60,.62),silt*.87);
 			// Brown leaves lie in patches under the village's own trees.
 			float fallen = smoothstep(.52, .62, mid * .4 + macro * .2 + hs.g * .25 + damp * .35) * damp * (1.0 - wild);
 			base = mix(base, earth * vec3(.62, .60, .48), fallen * .6);
@@ -127,15 +167,22 @@ void fragment(){
 			base *= 1.0 - m2.a * .30 * path;
 			// Wheel ruts and a grassy crown down the middle of the north road.
 			float north = (1.0 - smoothstep(-34.0, -18.0, wp.z)) * path;
-			float lane = min(abs(UV2.x + .18*(macro-.5)), abs(UV2.y + .15*(mid-.5)));
+			// Ignore interpolated offsets across the ends of road segments,
+			// just as for the path mask above.
+			vec2 tracks = abs(UV2 + vec2(.18*(macro-.5),.15*(mid-.5))) + 12.*(1.-route_valid);
+			float lane = min(tracks.x,tracks.y);
 			float rut = 1.0 - smoothstep(.055, .21, abs(lane-.82) + (crumb-.5)*.09);
 			float crown = (1.0 - smoothstep(.04,.58,lane)) * smoothstep(.24,.72,mid+.2*(hs.r-.5));
 			base = mix(base, grass, crown*north*.54);
 			base *= 1.0 - (.18+.25*mid)*rut*north;
 			base += vec3(.038,.024,.011)*north*(1.0-smoothstep(.0,.10,abs(lane-1.05)))*crumb;
+			// Rain darkens the clay first in the wheel tracks. The drier
+			// shoulder stays legible through the canopy's moving shadows.
+			float mud = climate.y*north*(.28+.38*macro+.32*rut);
+			base *= mix(vec3(1.),vec3(.54,.68,.80),mud);
 			// Field soil: dark, rich, turned earth.
 			field = smoothstep(.4, .6, m.b + (hs.g - .5) * .35 + (mid - .5) * .2);
-			vec2 ragged = vec2(wp.x, wp.z) + (vec2(mid, hs.g) - .5) * 1.1;
+			vec2 ragged = p + (vec2(mid, hs.g) - .5) * 1.1;
 			field *= step(field_rect.x, ragged.x) * step(ragged.x, field_rect.z) * step(field_rect.y, ragged.y) * step(ragged.y, field_rect.w);
 			if (ragged.x > partial_lane.x && ragged.x < partial_lane.y && ragged.y < partial_lane.z) field = 0.0;
 			vec3 soil = earth * vec3(.46, .50, .56);
@@ -182,8 +229,40 @@ void fragment(){
 			grad = vec3(-dot(hx, pick), 0.0, -dot(hz, pick)) * 1.1 * near;
 			if (sett > 0.0) grad += vec3(sh - texture(height_b, su + vec2(.003, 0.0)).r, 0.0, sh - texture(height_b, su + vec2(0.0, .003)).r) * 1.5 * sett * near;
 		}
-		// Far hillsides read as treetops instead of lawn.
+		// Elevation also raises kind.b. Avoid painting a distant canopy
+		// across open summit grass, rock shelves and dry hills.
+		away *= 1.-max(climate.z,climate.x);
+		float forest = smoothstep(235.,395.,dist)*climate.y*(1.-path)*(1.-field)*(1.-beach)*(1.-sett);
+		away = max(away,forest*(.55+.34*macro));
 		if (away > 0.0) base = mix(base, canopy(wp, n, dist), away);
+		// Sun-bleached oats, blue-green summit vegetation and dark moist understory.
+		float grassland = (1.-beach)*(1.-sett)*(1.-path)*(1.-field);
+		float patchiness = smoothstep(.28,.72,macro*.63+mid*.37);
+		base *= mix(vec3(1.),vec3(1.34,1.11,.78),lowland.z*grassland);
+		base *= mix(vec3(1.),mix(vec3(.81,1.01,.81),vec3(1.37,1.18,.79),patchiness),lowland.y*grassland);
+		float parched = climate.x * grassland * (.52+.48*patchiness);
+		base = mix(base,base*vec3(2.25,1.07,.65)+vec3(.080,.033,.004),parched);
+		base *= mix(vec3(1.),vec3(.70,.95,.94),climate.y*grassland);
+		base *= mix(vec3(1.),vec3(.84,.95,1.20),climate.z*grassland);
+		// Side projections keep the rock's bedding readable at steep mine portals.
+		float exposure = max(max(climate.z,climate.w),smoothstep(30.,42.,wp.y));
+		float cliff = (1.-smoothstep(.68,.89,n.y+.10*(mid-.5)))*exposure;
+		cliff = max(cliff, climate.w*smoothstep(.50,.86,patchiness)*.64)*(1.-path);
+		if (cliff > .01) {
+			// Blend samples, never UV coordinates. Varying projection angles over
+			// world coordinates would stretch a single texel across whole slopes.
+			vec3 weights = pow(abs(n),vec3(4.));
+			weights /= dot(weights,vec3(1.));
+			vec3 q = wp*.165 + vec3(.10*mid,.20*macro+.04*mid,.14*macro);
+			vec3 strata = texture(rock_tex,q.zy).rgb*weights.x
+				+ texture(rock_tex,q.xy).rgb*weights.z + texture(rock_tex,q.xz).rgb*weights.y;
+			// Tilted iron seams fade in patches rather than striping the whole hill.
+			float seam = wp.y + dot(wp.xz,vec2(.14,-.065)) + macro*3.2 + mid*.55;
+			float iron = broad(vec2(dot(wp.xz,vec2(.019,.023)),seam*.091));
+			float band = smoothstep(.40,.71,iron*.63+macro*.24+mid*.13);
+			vec3 oxide = mix(vec3(.76,.77,.81),vec3(1.13,.78,.56),band);
+			base = mix(base,strata*oxide*(.68+macro*.50),cliff);
+		}
 	}
 	ALBEDO = base * cloud_tint(height_b, wp);
 	ROUGHNESS = rough;

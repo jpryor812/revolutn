@@ -25,7 +25,13 @@ func run():
 	check(m.story.has("raid_1") and not raid.active,"First defense finished")
 	c.next_day()
 	m.expedition.clock_tick()
-	check(t.civic.get("envoy",false),"Day 2 warning")
+	check(not t.civic.get("envoy",false),"No premature warning")
+	c.day=m.day.FIRST_GARRISON-1
+	c.minute=360
+	t.civic.bay="race"
+	t.civic.crew=[0,1]
+	m.expedition.clock_tick()
+	check(t.civic.get("envoy",false),"Warning day before garrison")
 	var g=m.company.competition
 	m.company.s.invited=true
 	g.launch()
@@ -42,11 +48,15 @@ func run():
 	m.company.s.discovered=true
 	m.save_settlement()
 	m.load_settlement()
-	check(g.s.villages.size()==4 and g.s.villages[2].owner==0 and t.civic.partners==1 and t.person(g.s.villages[2].residents[0]).size()>0,"Old charter migrates")
+	var ridge=g.s.villages[2]
+	check(g.s.villages.size()==g.VILLAGES.size() and ridge.owner==0 and t.civic.partners==2 and ridge.has("picks"),"Old charter migrates to a council with volunteers, plus Bahía")
+	ridge.picks[0].on=true
+	g.welcome(ridge)
+	check(ridge.residents.size()==1 and not t.person(ridge.residents[0]).is_empty(),"Chosen volunteer moves home")
 	m.save_settlement()
 	var count=t.present().size()
 	m.load_settlement()
-	check(t.present().size()==count and t.civic.partners==1,"No duplicate partner arrivals")
+	check(t.present().size()==count and t.civic.partners==2,"No duplicate partner arrivals")
 	g.ui.show("Map")
 	for i in 4: await process_frame
 	quit(fails)

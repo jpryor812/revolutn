@@ -19,6 +19,15 @@ func _initialize() -> void:
 	t.hire("nico","shipper")
 	t.hire("chencho","farmer")
 	t.hire("beto","logger")
+	var total=t.trade.daily_yield(1)[0]
+	check(total>0,"Opening grove can produce fruit before midnight")
+	var picked=7
+	t.civic.harvest_today=picked
+	var by_close=picked
+	for q in t.minded_plants():
+		by_close+=t.yield_next_day(q,1440.-t.minute)
+	check(t.trade.daily_yield(1)[0]==by_close and by_close==total+picked,"Ledger and production agree on the whole day including picked fruit")
+	t.civic.harvest_today=0
 	var before: int = t.stock.count("wood")
 	run_for(170)
 	check(t.count("store")==2 and t.sold_today==0 and t.auto_cart,"Protect two harvested crates")
@@ -53,7 +62,7 @@ func _initialize() -> void:
 	check(not t.auto_cart and t.reserve==1 and t.lumber_left(t.person("beto"))==cycle-765,"Saved work progress and delivery preference")
 	t.trade.reset()
 	t.crates.clear()
-	t.minute=480
+	t.minute=1320
 	var tr=t.trade
 	var port=tr.port("havana")
 	var first=tr._offer_from(port,"Buyer A",4,5,1.)
@@ -68,21 +77,20 @@ func _initialize() -> void:
 	check(tr.capacity_plan(second)[second.id].left==4,"No double counting signed inventory")
 	for i in 4: t._new_crate("ship",Vector2.ZERO)
 	second.due=first.due
-	check(tr.capacity_plan(second)[second.id].left==4,"One buyer per sailing")
+	check(tr.capacity_plan(second)[second.id].left==0,"Two buyers share a ship to Havana")
 	second.due+=1440
 	check(tr.capacity_plan(second)[second.id].reason=="" and t.count("ship")==8,"Second sailing fits with more fruit")
-	tr.accept(second.id)
-	t.minute=600
-	tr.tick()
-	check(t.count("store")==4 and t.count("ship")==0 and tr.loading==second.id and tr.still_needed(first)==0,"After departure unused stock returns to storage")
+	check(tr.accept(second.id),"Second buyer signed")
+	for i in 4: t._new_crate("ship",Vector2.ZERO)
+	t.next_day()
+	check(t.count("store")==4 and t.count("ship")==0 and tr.still_needed(second)==0 and tr.still_needed(first)==0 and tr.voyages.size()==2,"After departure unused stock returns to storage")
 	check(not tr.loading_window() and tr.loadable(t.crates_at("store")).is_empty(),"No pier storage after departure")
-	t.day+=1
 	t.minute=60
 	for fruit in t.crates_at("store"): tr.receive(fruit)
-	check(t.count("ship")==4,"Morning loading for the second buyer")
-	t.minute=600
+	check(t.count("ship")==0 and t.count("store")==4,"Already loaded second buyer does not claim more fruit")
+	t.minute=1439
 	tr.tick()
-	check(t.count("ship")==0 and first.paid==tr.total(first),"First buyer pays and second order sails")
+	check(t.count("ship")==0 and first.paid==tr.total(first),"First buyer pays")
 	t.day+=1
 	tr.tick()
 	check(second.paid==tr.total(second),"Second buyer pays")

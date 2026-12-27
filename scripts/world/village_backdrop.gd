@@ -7,7 +7,7 @@ const RL := preload("res://scripts/world/ranch_layout.gd")
 var land: Node3D
 var graybox: Node3D
 var _noise := FastNoiseLite.new()
-const VOLCANO := Vector2(-560.0, -720.0)
+const VOLCANO := Vector2(-1580.0, -930.0)
 
 func build(terrain: Node3D) -> void:
 	land = terrain
@@ -28,7 +28,11 @@ func build(terrain: Node3D) -> void:
 		elif d < area.size.x * 2.0 + area.size.y: rim.append(Vector2(area.end.x - (d - area.size.x - area.size.y), area.end.y))
 		else: rim.append(Vector2(area.position.x, area.end.y - (d - area.size.x * 2.0 - area.size.y)))
 	var centre := area.get_center()
-	var reach := [0.0, 14.0, 32.0, 56.0, 86.0, 122.0, 166.0, 220.0, 290.0, 380.0, 500.0, 650.0, 850.0, 1100.0, 1500.0]
+	# Resolve the volcano rim and the intermediate ridges before widening
+	# the spacing in the haze. The crater is only 92 metres across.
+	var reach := [0.0, 14.0, 32.0, 56.0, 86.0, 122.0, 166.0, 220.0, 290.0,
+		340.0, 366.0, 392.0, 418.0, 446.0, 480.0, 534.0, 600.0, 685.0,
+		785.0, 910.0, 1060.0, 1250.0, 1500.0]
 	var verts := PackedVector3Array()
 	var ids := PackedInt32Array()
 	for j in reach.size():
@@ -63,16 +67,28 @@ func _jungle(verts: PackedVector3Array, count: int, reach: Array) -> void:
 	var r := RandomNumberGenerator.new()
 	r.seed = 77
 	var groups := {}
-	for j in range(1, reach.size() - 5):
+	for j in range(1, reach.size() - 1):
+		if reach[j] >= 366.0:
+			break
 		for i in count:
 			var a := verts[j * count + i]
 			var b := verts[j * count + (i + 1) % count]
 			var c := verts[(j + 1) * count + i]
+			var d := verts[(j + 1) * count + (i + 1) % count]
 			for k in clampi(int(b.distance_to(a) * c.distance_to(a) / 210.0), 1, 4):
-				var at := a + (b - a) * r.randf() + (c - a) * r.randf()
+				# Follow both triangles of each quad so trees sit on steep slopes.
+				var u := r.randf()
+				var v := r.randf()
+				var at := a + (b - a) * u + (c - a) * v
+				if u + v > 1.0:
+					at = d + (c - d) * (1.0 - u) + (b - d) * (1.0 - v)
 				if at.y < 3.0 or (at.z < 0.0 and absf(at.x) < 14.0):
 					continue
-				var size := r.randf_range(1.1, 1.7) * (1.0 + float(reach[j]) / 600.0)
+				# Ragged groves leave glimpses of the foothills between crowns.
+				var grove := smoothstep(-.38,.38,_noise.get_noise_2d(at.x * 3.3,at.z * 3.3))
+				if r.randf() > (.15 + .75 * grove) * (1.0 - .55 * smoothstep(95.,380.,reach[j])):
+					continue
+				var size := r.randf_range(.82, 1.42) * (.84 + .32 * grove) * (1.0 + float(reach[j]) / 920.0)
 				var key := Vector2i(floori(at.x / 220.0), floori(at.z / 220.0))
 				if not groups.has(key):
 					groups[key] = []
@@ -92,18 +108,43 @@ func _height(p: Vector2, out: float) -> float:
 	# The mainland's coast bends away north on both sides, so the lagoon looks out to sea.
 	var bend := 330.0 * smoothstep(280.0, 800.0, absf(p.x))
 	var s := RL.inland(p.x, p.y + bend)
-	var ridge := 1.0 - sqrt(pow(_noise.get_noise_2d(p.x, p.y), 2.0) + .004) * 2.0
-	var h := 26.0 + out * .16 * (.35 + ridge) + 60.0 * ridge * ridge * smoothstep(60.0, 420.0, out)
+	# Broad summits carry the skyline. Fade the short ridges as the mesh
+	# spacing grows so isolated vertices don't become distant spikes.
+	var detail := _noise.get_noise_2d(p.x, p.y)
+	var ridge := 1.0 - sqrt(detail * detail + .008) * 2.0
+	var mass := _noise.get_noise_2d(p.x * .36 + 241., p.y * .42)
+	var summit := .54 + .66 * mass
+	var profile := lerpf(ridge, summit, .32 + .53 * smoothstep(240., 870., out))
+	var h := 26.0 + out * .16 * (.35 + profile) + 60.0 * profile * profile * smoothstep(60.0, 420.0, out)
 	if p.y < 0.0:
 		h *= lerpf(smoothstep(8.0, 80.0, absf(p.x)), 1.0, smoothstep(90.0, 320.0, out))
-	var v := p.distance_to(VOLCANO)
+	# Radial gullies split the flanks, dying away at the crater lip.
+	var radial := p - VOLCANO
+	var v := radial.length()
+	if v > 46.0 and v < 540.0:
+		var gully := radial.normalized() * 710.0 + radial * .4
+		v *= 1.0 + .28 * _noise.get_noise_2d(gully.x,gully.y) * smoothstep(46.,140.,v) * smoothstep(540.,365.,v)
 	var cone := 265.0 * exp(-v / 210.0)
 	if v < 46.0:
 		cone = 265.0 * exp(-46.0 / 210.0) - (46.0 - v) * .5
 	h = maxf(h * (1.0 - .6 * smoothstep(420.0, 150.0, v)), 0.0) + cone
 	h = lerpf(-12.0, h, smoothstep(-4.0, 70.0, s))
-	var join: float = land.ground_height(p.x, p.y) if out < 60.0 else h
-	return lerpf(join, h, smoothstep(0.0, 60.0, out))
+	# Continue the rim height into foothills, then gently roll up into
+	# the range. Avoid sampling the playable world far outside its bounds.
+	var foot: Vector2 = p - (p - land.REGION.get_center()).normalized() * maxf(0.0, out - 24.0)
+	var join: float = land.ground_height(foot.x,foot.y) if out < 200.0 else h
+	var height := lerpf(join,h,smoothstep(0.0,200.0,out))
+	# Curve both sea passages outward beyond the piers. The headlands
+	# descend over several rings instead of ending in a sheer wall.
+	if p.y < land.REGION.position.y:
+		var offshore: float = land.REGION.position.y - p.y
+		var port: Vector2 = land.Sites.ORIGINS[2 if p.x < 0. else 3]
+		var channel := absf(port.x) + .56 * offshore * smoothstep(110., 900., offshore)
+		var width := 62. + .29 * minf(offshore, 550.)
+		var slope := 45. + .27 * minf(offshore, 900.)
+		var distance := absf(absf(p.x) - channel) + detail * slope * .31
+		height = lerpf(-10., height, smoothstep(width, width + slope, distance))
+	return height
 
 func _process(_delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()

@@ -4,11 +4,14 @@ extends Node3D
 ## in village_water.gd. Godot coordinates: X = map X, Z = -map Y; the plot is centred on
 ## (0, -20). The name and group stay "ranch_terrain" because combat and the player use them.
 
+const Sites=preload("res://scripts/world/rival_sites.gd")
+var port_materials={}
 const Pass := preload("res://scripts/world/ranch_pass.gd")
 const RL := preload("res://scripts/world/ranch_layout.gd")
 const VL := preload("res://scripts/world/village_layout.gd")
 const North = preload("res://scripts/world/north_road.gd")
-const REGION := Rect2(-576.0, -860.0, 1200.0, 1200.0)
+const Island=preload("res://scripts/world/island.gd")
+const REGION := Rect2(-1200., -1900., 2400., 2400.)
 const CHUNK := 64.0
 const MAP_PATH := "res://data/map_layout.json"
 const NATURE := "res://assets/models/nature/"
@@ -42,16 +45,24 @@ var creek_width := 3.0
 var glades:Array[Vector2]=[]
 var _pads:Dictionary={}
 func _clearings():
-	for z in [-250.,-342.,-434.,-484.,-551.,-632.,-766.]:
-		for x in [-385.,-262.,-164.,-74.,34.,137.,261.,376.]:
+	for z in range(-1680,81,141):
+		for x in range(-1100,1101,149):
 			var p:=Vector2(x,z)
+			if p.length()<200. or sensitive(p,64.) or Island.river_distance(p)<50:continue
+			if absf(ground_height(x-12,z)-ground_height(x+12,z))>4. or absf(ground_height(x,z-12)-ground_height(x,z+12))>4.:continue
+			if Sites.reserved(p,23.):continue
 			if North.track(p)<26 or North.paths(p)<19 or North.LOT.grow(24).has_point(p): continue
 			if near_water(x,z,14.): continue
 			var elevation:=ground_height(x,z)
 			glades.append(p)
-			for i in range(floori((x-23)/32),floori((x+23)/32)+1):
-				for j in range(floori((z-23)/32),floori((z+23)/32)+1):
+			for i in range(floori((x-23)/32.0),floori((x+23)/32.0)+1):
+				for j in range(floori((z-23)/32.0),floori((z+23)/32.0)+1):
 					_pads[Vector2i(i,j)]=Vector3(x,z,elevation)
+
+func sensitive(p:Vector2,radius:float)->bool:
+	for a in Island.MINES+Island.RIDGES+Island.FARMLAND:
+		if p.distance_squared_to(a)<radius*radius:return true
+	return false
 
 func clearing_distance(p:Vector2) -> float:
 	var pad:Vector3=_pads.get(Vector2i((p/32.).floor()),Vector3.INF)
@@ -62,6 +73,16 @@ var stone_material: ShaderMaterial
 var foliage_material: ShaderMaterial
 var grass_material: ShaderMaterial
 ## [centre (Vector2), radius, outskirt?]: trunks and boulders, so other props stay clear of them.
+var obstacle_grid={}
+func obstructed(p:Vector2,clearance:float)->bool:
+	var cell=Vector2i((p/32.).floor())
+	var margin=ceili((clearance+8.)/32.)
+	for y in range(cell.y-margin,cell.y+margin+1):
+		for x in range(cell.x-margin,cell.x+margin+1):
+			for o in obstacle_grid.get(Vector2i(x,y),[]):
+				if p.distance_squared_to(o[0])<pow(clearance+float(o[1]),2):return true
+	return false
+
 var obstacles: Array = []
 var jungle: RefCounted
 var built := false
@@ -79,11 +100,18 @@ func build() -> void:
 	_load_geography()
 	_materials()
 	_clearings()
+	_building_ports=true
 	_build_ground()
 	preload("res://scripts/world/village_water.gd").new().build(self)
+	_building_ports=false
+	_port_heights.clear()
 	_build_stones()
 	jungle = preload("res://scripts/world/village_jungle.gd").new()
 	jungle.plant(self)
+	for obstacle in obstacles:
+		var key=Vector2i((obstacle[0]/32.).floor())
+		if not obstacle_grid.has(key):obstacle_grid[key]=[]
+		obstacle_grid[key].append(obstacle)
 	add_to_group("ranch_terrain")
 	print("RANCH_TERRAIN ready in %d ms | %d water lines | %d solid props" % [Time.get_ticks_msec() - t0, creek_lines.size(), obstacles.size()])
 
@@ -176,6 +204,13 @@ func _materials() -> void:
 		ground_material.set_shader_parameter("masks", load(MASKS))
 		ground_material.set_shader_parameter("masks2", load(MASKS2))
 		ground_material.set_shader_parameter("mask_area", Vector4(MASK_AREA.position.x, MASK_AREA.position.y, MASK_AREA.size.x, MASK_AREA.size.y))
+	for i in range(1,4):
+		var material=ground_material.duplicate()
+		var origin:Vector2=Sites.ORIGINS[i]
+		material.set_shader_parameter("port",Vector3(origin.x,origin.y,Sites.SIGNS[i]))
+		var field=VL.rect_world(VL.cultivated(4).grow(.9))
+		material.set_shader_parameter("field_rect",Vector4(field.position.x,field.position.y,field.end.x,field.end.y))
+		port_materials[i]=material
 	stone_material = load("res://assets/textures/terrain/village_ground.tres").duplicate()
 	stone_material.set_shader_parameter("stone", true)
 	foliage_material = load("res://assets/models/village/foliage.tres")
@@ -222,9 +257,38 @@ func _hills(x: float, z: float) -> float:
 	h *= smoothstep(5.0, 44.0, _creek_info(x, z).x)
 	return maxf(h, 0.0)
 
+# The three port meshes sample the same local metre grid. Keep it only
+# during terrain creation, never cache arbitrary gameplay coordinates.
+var _building_ports=false
+var _port_heights={}
 func ground_height(x: float, z: float) -> float:
 	if creek.is_empty() and not built:
 		_load_geography()
+	var i=Sites.site(x,z)
+	if i:
+		var q=Sites.home_point(i,x,z)
+		var blend=Sites.weight(q)
+		var clone:float
+		if _building_ports:
+			if not _port_heights.has(q):_port_heights[q]=base_height(q.x,q.y)
+			clone=_port_heights[q]
+		else:clone=base_height(q.x,q.y)
+		if blend>=1.:return clone
+		return lerpf(base_height(x,z),clone,blend)
+	return base_height(x,z)
+
+func base_height(x:float,z:float)->float:
+	var p=Vector2(x,z)
+	var h=14. if absf(x)>380. or z< -820. else original_height(x,z)
+	h=Island.height(p,h)
+	if _pads.is_empty():return h
+	var key:=Vector2i(floori(x/32.),floori(z/32.))
+	if _pads.has(key):
+		var pad:Vector3=_pads[key]
+		h=lerpf(pad.z,h,smoothstep(10.,23.,p.distance_to(Vector2(pad.x,pad.y))))
+	return h
+
+func original_height(x:float,z:float)->float:
 	var h := Pass.earthworks(x, z, RL.hill_height(x, z) + _hills(x, z) + Pass.rise(x, z))
 	h = RL.carve_coast(x, z, h)
 	var water := _creek_info(x, z)
@@ -239,21 +303,25 @@ func ground_height(x: float, z: float) -> float:
 	if road > 0.0:
 		var y := z - RL.CENTER.y
 		h = lerpf(h, RL.road_height(y), road * (1.0 - smoothstep(118.0, 122.5, y)))
+	if x>49. and x<182. and z>39. and z<74.:
+		var edge:=maxf(absf(x-115.)-59.,absf(z-56.)-10.)
+		h=lerpf(1.15,h,smoothstep(0.,7.,edge))
 	if z>= -215.: return h
-	h=North.height(x,z,h)
-	var key:=Vector2i(floori(x/32.),floori(z/32.))
-	if _pads.has(key):
-		var pad:Vector3=_pads[key]
-		var d:=Vector2(x-pad.x,z-pad.y).length()
-		h=lerpf(pad.z,h,smoothstep(10.,23.,d))
-	return h
+	return North.height(x,z,h)
 
 ## True near water: sea, creek or the ring, within `margin` of the water's edge.
 func near_river(x: float,z: float,margin: float) -> bool:
+	if Island.river_distance(Vector2(x,z))<Island.HALF_WIDTH+margin:return true
 	if RL.in_sea(x,z): return false
 	return _creek_info(x,z).x <= creek_width*.5+margin or (RL.moat_amount(x,z)>.5 and absf(RL.edge_distance(x,z)-RL.MOAT_D)<=RL.MOAT_HALF+margin)
 
 func near_water(x: float, z: float, margin: float) -> bool:
+	if Island.river_distance(Vector2(x,z))<Island.HALF_WIDTH+margin:return true
+	var i=Sites.site(x,z)
+	if i:
+		var q=Sites.home_point(i,x,z)
+		if Sites.weight(q)>.9:return near_water(q.x,q.y,margin)
+		if ground_height(x,z)<RL.SEA+.15:return true
 	if RL.inland(x, z) < margin:
 		return true
 	if _creek_info(x, z).x < creek_width * 0.5 + margin:
@@ -262,6 +330,10 @@ func near_water(x: float, z: float, margin: float) -> bool:
 
 ## How deep the water is here (0 on dry ground). Everyone wades slower.
 func water_depth(x: float, z: float) -> float:
+	var i=Sites.site(x,z)
+	if i:return maxf(0.,RL.SEA-ground_height(x,z))
+	if Island.river_distance(Vector2(x,z))<Island.HALF_WIDTH+3.:
+		return maxf(0.,Island.river_y(z)-ground_height(x,z))
 	var surface := 1000.0
 	if RL.in_moat(x, z) or RL.in_sea(x, z):
 		surface = RL.SEA
@@ -272,6 +344,10 @@ func water_depth(x: float, z: float) -> float:
 	if surface > 999.0:
 		return 0.0
 	return maxf(surface - ground_height(x, z), 0.0)
+
+func wading_at(feet:Vector3) -> bool:
+	var depth:=water_depth(feet.x,feet.z)
+	return depth > .25 and ground_height(feet.x,feet.z)+depth > feet.y+.25
 
 # ---------------------------------------------------------------- paths
 
@@ -341,14 +417,26 @@ func _in_approach(p: Vector2, margin := 0.0) -> bool:
 
 # ---------------------------------------------------------------- ground mesh
 
+var ground_lod=preload("res://scripts/world/island_lod.gd").new()
 func _build_ground() -> void:
+	add_child(ground_lod)
 	for cz in range(ceili(REGION.size.y / CHUNK)):
 		for cx in range(ceili(REGION.size.x / CHUNK)):
 			var origin := REGION.position + Vector2(cx * CHUNK, cz * CHUNK)
 			var centre := origin + Vector2.ONE * CHUNK * .5
 			var fine := absf(centre.x) < 100. and centre.y < 150.
 			if centre.y < -220.: fine = centre.y > -604. and absf(centre.x-North.lane(centre.y)) < 108.
-			_build_ground_chunk(origin, 64 if fine else 16)
+			for i in range(1,4):
+				var offset:Vector2=centre-Sites.ORIGINS[i]
+				if absf(offset.x)<98. and absf(offset.y)<170.:fine=true
+			var res=64 if fine else 16
+			if not fine:
+				if absf(centre.x-Island.river_x(centre.y))<82. and centre.y>=Island.SOURCE-40 and centre.y<Island.MOUTH:res=32
+				for mine in Island.MINES:
+					if centre.distance_to(mine)<75:res=64
+				if res==16 and sensitive(centre,65.):res=32
+			_build_ground_chunk(origin,res)
+	ground_lod.finish(ground_material)
 
 func _build_ground_chunk(origin: Vector2, resolution: int) -> void:
 	var spacing := CHUNK / resolution
@@ -376,7 +464,12 @@ func _build_ground_chunk(origin: Vector2, resolution: int) -> void:
 			vertices.append(Vector3((cx - 1) * spacing, y - (drop if skirt else 0.0), (cz - 1) * spacing))
 			normals.append(Vector3(h[cz * side + cx - 1] - h[cz * side + cx + 1], 2.0 * spacing, h[(cz - 1) * side + cx] - h[(cz + 1) * side + cx]).normalized())
 			var at := Vector2(origin.x + (cx - 1) * spacing, origin.y + (cz - 1) * spacing)
-			colors.append(_ground_kind(at, y))
+			var copy=Sites.site(at.x,at.y)
+			if copy:
+				var source=Sites.home_point(copy,at.x,at.y)
+				var amount=Sites.weight(source)
+				if amount>0.:at=source
+			colors.append(_ground_kind(at,y))
 			# Signed distances interpolate across the centre of each wheel track.
 			var along:=Pass.offset(at)
 			var across:=30.
@@ -385,6 +478,9 @@ func _build_ground_chunk(origin: Vector2, resolution: int) -> void:
 				if absf(at.x)>160.: along=absf(at.x)-North.flank(at.y,1.).x
 				var row:=at.y-North.branch(at.x,0.).y
 				across=row-(-300. if row> -342.5 else (-385. if row> -450.5 else -516.))
+			var route=North.arterial(at)
+			if absf(route.x)<absf(along) or absf(at.x)>490. or at.y< -735.:along=route.x
+			if absf(route.y)<absf(across) or absf(at.x)>490. or at.y< -735.:across=route.y
 			track_uv.append(Vector2(along,across))
 	for iz in range(side - 1):
 		for ix in range(side - 1):
@@ -403,10 +499,15 @@ func _build_ground_chunk(origin: Vector2, resolution: int) -> void:
 	visual.name = "RanchGround_%s_%s" % [origin.x, origin.y]
 	visual.mesh = mesh
 	visual.material_override = ground_material
+	var mid=origin+Vector2.ONE*CHUNK*.5
+	for i in range(1,4):
+		var off:Vector2=mid-Sites.ORIGINS[i]
+		if absf(off.x)<100. and absf(off.y)<190.:visual.material_override=port_materials[i]
 	visual.position = Vector3(origin.x, 0, origin.y)
 	if resolution < 64:
 		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(visual)
+	ground_lod.record(visual,origin,resolution,arrays,REGION.position)
 	var data := PackedFloat32Array()
 	for iz in range(1, side - 1):
 		data.append_array(h.slice(iz * side + 1, iz * side + side - 1))
@@ -425,6 +526,10 @@ func _build_ground_chunk(origin: Vector2, resolution: int) -> void:
 
 ## What the ground is made of, for the shader. r: wet, g: sand, b: jungle floor, a: bare earth.
 func _ground_kind(p: Vector2, h: float) -> Color:
+	if (absf(p.x)>380. or p.y< -730.) and p.y<130.:
+		var river=Island.river_distance(p)
+		var bank=1.-smoothstep(6.,13.,river)
+		return Color(bank*.8,bank*.7,smoothstep(15.,55.,h)*.75+.18,0.)
 	var wet := 0.0
 	var sand := 0.0
 	var s := RL.inland(p.x, p.y)
@@ -474,6 +579,7 @@ func _build_stones() -> void:
 	var r := RandomNumberGenerator.new()
 	r.seed = 190047
 	var place := func(p: Vector2, size: float, solid: bool) -> void:
+		if Sites.reserved(p) or sensitive(p,23.) or Rect2(50,43,130,36).has_point(p):return
 		var tall := r.randf() < .3 and size > 1.2
 		var basis := Basis.from_euler(Vector3(r.randf_range(-.2, .2), r.randf() * TAU, r.randf_range(-.2, .2))) \
 			.scaled(Vector3(size * r.randf_range(1., 1.3), size * (r.randf_range(.9, 1.2) if tall else r.randf_range(.55, .8)), size * r.randf_range(.8, 1.1)))
@@ -487,8 +593,8 @@ func _build_stones() -> void:
 			continue
 		for k in range(r.randi_range(1, 3)):
 			place.call(p + Vector2(r.randfn(0, 1.4), r.randfn(0, 1.4)) * float(k), r.randf_range(.7, 2.0) / (1.0 + k * .7), true)
-	for i in 220:
-		var p:=Vector2(r.randf_range(-268,268),r.randf_range(-555,-235))
+	for i in 1250:
+		var p:=Vector2(r.randf_range(-1150,1150),r.randf_range(-1820,168))
 		if clearing_distance(p)<14. or North.reserved(p) or North.paths(p)<5 or North.track(p)<12 or North.LOT.grow(12).has_point(p) or near_water(p.x,p.y,3.): continue
 		place.call(p,r.randf_range(1.1,2.5),true)
 	# Rocky shore at the headlands and a few stones at the creek mouths.

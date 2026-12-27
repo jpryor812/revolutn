@@ -36,7 +36,7 @@ func hub() -> Dictionary:
 		var wire:Node=co.competition
 		items.insert(0,{"row":"The Banana Republic","note":"%d specialists choosing   •   %s"%[wire.s.heroes.filter(wire.open).size(),wire.s.news[0]],"buttons":[button("Specialists   K",wire.ui.show.bind("Specialists")),button("Map   M",wire.ui.show.bind("Map"))]})
 	if not s.invited:
-		items.append({"say":"Restore the grove, house Nico and Nena and open Chapter 2 in L. Staff your business and visit Remedios."})
+		items.append({"say":"Restore the grove, house your hires and open Chapter 2 in L. Staff your business and visit Remedios."})
 	elif not s.discovered:
 		items.append({"say":"G calls Canela. Explore beyond the farm. Visit gold flags and village councils with E. Discover villages before your rivals do."})
 	else:

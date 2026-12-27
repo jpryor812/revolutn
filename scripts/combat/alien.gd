@@ -198,6 +198,10 @@ func take_damage(amount: float, point: Vector3 = Vector3.ZERO, _normal: Vector3 
 		return
 	if not info.has("head") and point != Vector3.ZERO:
 		info["head"] = point.y - global_position.y >= (.84 if crouching else HEAD_FROM)
+	if has_meta("landing"):
+		get_meta("landing").call()
+		return
+	if has_meta("boathouse") and info.get("head",false): amount=999.
 	var source_node = info.get("source")
 	if source_node is Node3D and is_instance_valid(source_node):
 		_hit_dir = _flat(global_position - (source_node as Node3D).global_position).normalized()
@@ -253,7 +257,7 @@ func _wants_cover() -> bool:
 
 # Hearing can draw attention from behind. Sight rays still have to clear cover.
 static func notices_motion(distance:float, facing_dot:float, speed:float, low:bool) -> bool:
-	var hearing:=1.2 if speed<.15 else (3. if low else (14. if speed>5. else 8.))
+	var hearing:=0. if low or speed<.25 else (14. if speed>5. else 8.)
 	return distance<=hearing or (facing_dot>=.38 and (not low or distance<=22.))
 
 func _decide() -> void:
@@ -282,11 +286,15 @@ func _decide() -> void:
 			elif who.get("person")!=null and who.person.job!="guard": continue
 		var d := global_position.distance_to(who.global_position)
 		var limit := sight
+		if has_meta("boathouse"):
+			if who.get("intent")==null:continue
+			limit=minf(limit,13. if who.crouching else 19.)
 		if who is CharacterBody3D and who.get("intent")!=null and who!=target:
-			var low:bool=who.get("crouching")==true
+			var low:bool=who.get("crouching")==true or who.get("cover")!=null
 			var speed:float=Vector2(who.velocity.x,who.velocity.z).length()
 			var facing:=_flat(_look if _look.length_squared()>.01 else goal-global_position)
-			if not notices_motion(d,facing.dot(_flat(who.global_position-global_position)),speed,low): continue
+			var quiet=who.has_method("founder_skill") and who.founder_skill(15)
+			if not notices_motion(d*2 if quiet and not low else d,facing.dot(_flat(who.global_position-global_position)),speed,low): continue
 		if CombatData.night and who.get("crouching") == true:
 			limit = minf(limit, NIGHT_SIGHT_CROUCHED)
 		if d > limit or (d >= best_d and who!=priority_guard):
@@ -326,6 +334,13 @@ func _physics_process(delta: float) -> void:
 	if not is_alive():
 		_after_knockout(delta)
 		return
+	if has_meta("trip"):
+		var left=float(get_meta("trip"))-delta
+		if visual:visual.rotation.x=-.9*clampf(minf(left,2.-left)*5.,0.,1.)
+		if left>0:
+			set_meta("trip",left)
+			return
+		remove_meta("trip")
 	_think -= delta
 	_search_in -= delta
 	_weave += delta
@@ -379,6 +394,9 @@ func _physics_process(delta: float) -> void:
 				_look = _flat(p - global_position)
 				_seen_for = maxf(_seen_for, float(stats.get("reaction", 0.4)))
 				_shoot(delta, p, target_structure)
+	if has_meta("gallery") and not leaving:
+		# Stay on sentry duty. Never pursue through rock or around the pipe bypass.
+		dir=Vector3.ZERO
 	var flat := Vector2(velocity.x, velocity.z).move_toward(Vector2(dir.x, dir.z) * speed, ACCEL * delta)
 	if cover:
 		flat = Vector2(dir.x,dir.z)*speed
@@ -405,7 +423,7 @@ func _wade_factor() -> float:
 			_terrain_looked = true
 			_terrain = get_tree().get_first_node_in_group("ranch_terrain")
 		_wade = 1.0
-		if _terrain and _terrain.water_depth(global_position.x, global_position.z) > 0.25:
+		if _terrain and _terrain.wading_at(global_position):
 			_wade = 0.55
 	return _wade
 
@@ -473,6 +491,8 @@ func _flat_dist(p: Vector3) -> float:
 
 ## Gunfire gives away where the shooter is to aliens within earshot.
 func hear_shot(shooter: Node3D, at: Vector3) -> void:
+	if has_meta("gallery") and global_position.distance_to(at)>13.:return
+	if has_meta("boathouse") and global_position.distance_to(at)>12.:return
 	if not is_alive() or state == "engage" or global_position.distance_to(at) > HEARING:
 		return
 	if not (shooter is Node3D) or not shooter.is_in_group(enemy_group) or not _may_chase():
@@ -857,6 +877,9 @@ func _on_died(_info: Dictionary) -> void:
 ## Seen enough. Leaves the gun, finds the bridge.
 func _run_home() -> void:
 	_knock = null
+	if has_meta("gallery"):
+		queue_free()
+		return
 	var encounter:=get_tree().get_first_node_in_group("raid")
 	if has_meta("rally") and encounter and encounter.active and not encounter.retreating and encounter.soldiers.any(func(s):return s.who==self):
 		remove_meta("rally")
@@ -876,7 +899,13 @@ func _run_home() -> void:
 	rig.set_gun("")
 	_look = Vector3.FORWARD
 	var away: Array = []
-	get_tree().call_group("raid", "way_home", self, away)
+	if has_meta("boathouse"):
+		var route_x:=maxf(176.,global_position.x+8.) if global_position.x>133. else global_position.x+6.
+		if global_position.x>133.:away.append(Vector3(global_position.x,1.15,62))
+		away.append(Vector3(route_x,1.15,62))
+		away.append(Vector3(route_x+12.,1.,16.))
+	else:
+		get_tree().call_group("raid", "way_home", self, away)
 	errand = away
 	_detour = 0.0
 	_stuck = 0.0
@@ -888,6 +917,9 @@ func _run_home() -> void:
 func _after_knockout(delta: float) -> void:
 	velocity.y = velocity.y - GRAVITY * delta if not is_on_floor() else -0.5
 	if leaving:
+		if has_meta("boathouse") and global_position.z<26.:
+			queue_free()
+			return
 		if errand.is_empty() or global_position.z < (-521. if has_meta("ridge") else Pass.RL.bridge_foot().y - 45.0):
 			if global_position.z < (-521. if has_meta("ridge") else Pass.RL.bridge_foot().y - 45.0):
 				queue_free()
@@ -913,6 +945,8 @@ func _after_knockout(delta: float) -> void:
 		move_and_slide()
 
 
+var _pose_elapsed:=0.
+var _pose_frame:=-1
 func _animate(delta: float) -> void:
 	if _look.length() > 0.1:
 		visual.rotation.y = lerp_angle(visual.rotation.y, atan2(-_look.x, -_look.z), 1.0 - exp(-10.0 * delta))
@@ -921,6 +955,18 @@ func _animate(delta: float) -> void:
 	_kick = maxf(_kick - delta * 7.5, 0.0)
 	_duck_pose = lerpf(_duck_pose,1. if crouching else 0.,1.-exp(-16.*delta))
 	var camera := get_viewport().get_camera_3d()
+	# Keep aiming, rotation and physics at full rate. Skeletons need one pose
+	# per displayed frame at most. Stagger off-camera and far-away updates.
+	_pose_elapsed+=delta
+	var frame:=Engine.get_process_frames()
+	if frame==_pose_frame: return
+	if camera and _pose_frame>=0 and _pose_elapsed<.1 and (frame+get_instance_id())%3!=0:
+		var distance_sq:=global_position.distance_squared_to(camera.global_position)
+		if distance_sq>2500. or not camera.is_position_in_frustum(global_position+Vector3.UP): return
+		if distance_sq>225. and _flash<=0. and _kick<=0. and _pose_elapsed<.05 and Engine.max_fps<=30: return
+	_pose_frame=frame
+	var pose_delta:=_pose_elapsed
+	_pose_elapsed=0.
 	var engaging := state in ["engage","breach","cover"] and _sight != Vector3.ZERO
 	rig.update({
 		"crouch": _duck_pose, "cover": _duck_pose,
@@ -930,7 +976,7 @@ func _animate(delta: float) -> void:
 		"ready": 1. if state in ["engage","cover","hunt","breach"] else 0.,
 		"reaction": _impact_side*_flinch_envelope(),
 		"flash": _flash, "recoil": _kick, "flinch": _flinch_lean(),
-	}, delta)
+	}, pose_delta)
 
 
 func _flinch_envelope() -> float:

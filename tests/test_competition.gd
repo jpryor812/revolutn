@@ -26,7 +26,7 @@ func play() -> void:
 	t.civic.shipping=true
 	t.money=1000
 	league.launch()
-	check(league.active and league.markers.size()==26,"Six recruiting posts and twenty councils")
+	check(league.active and league.markers.size()==30,"Ten recruiting posts and twenty councils")
 	for role in league.ROLES:
 		var count:int=league.s.heroes.filter(func(h):return h.role==role).size()
 		check(count in [1,2,3],role+" pool")
@@ -40,6 +40,8 @@ func play() -> void:
 	league.promise(h,"statue")
 	await shot("race")
 	card.close()
+	main.build_mode.spawn_by_id("research_bench","furniture",Vector3i(0,-17,0))
+	main.campaign.community.scan()
 	league.hire(league.s.heroes[1],0)
 	check(league.research_points()==t.level(t.person(league.s.heroes[1].uid),"botanist") and league.due()==0,"A botanist works before the first payday")
 	for tab in ["Specialists","Map"]:
@@ -67,12 +69,14 @@ func play() -> void:
 	main.load_settlement()
 	h=league.s.heroes[0]
 	v=league.s.villages[0]
+	v.entry="military"
+	league.draw_tasks(v)
 	check(h.deals[0].size()==1 and v.reserve==22 and league.Lab.state(league.s).target=="Plantain","Save and restore auction, council and lab")
 	# Buy the village, then beat off the troops the General sends.
 	var paid_from:int=t.money
-	check(not league.buy_village(v),"Two requests required before defense")
+	check(not league.buy_village(v),"A request required before defense")
 	for task in v.tasks: league.finish_task(v,task,true)
-	check(league.village_price()==50 and league.buy_village(v) and t.money==paid_from-100,"Two $50 requests for the first village")
+	check(league.village_price()==50 and league.buy_village(v) and t.money==paid_from-50,"One $50 request for the first village")
 	v.defense_at=league.now()
 	league.last_tick=-1
 	league.tick()
@@ -126,10 +130,10 @@ func play() -> void:
 	check(not rare.is_empty(),"Next-day bidding opens")
 	var o:Dictionary=t.trade.variety_offer("Blue Java",6,14,false)
 	o.exclusive=true
-	t.money+=150
+	t.money+=1500
 	t.trade.buy_boat("coaster")
 	check(t.trade.accept(o.id,"ridge"),"Coaster opens the hotel route")
-	var empty=t.plots.filter(func(plot):return t.available(plot.i))[0]
+	var empty=t.plots.filter(func(plot):return t.available(plot.i,"Blue Java"))[0]
 	main.interactions.collect_seed("Blue Java")
 	t.plant_at(empty.i)
 	var q:Dictionary=empty
@@ -142,11 +146,13 @@ func play() -> void:
 	var rotten:Dictionary=t._new_crate("ship",VL.DOCK)
 	rotten.strain="Blue Java"
 	rotten.rot=true
-	t.minute=480
+	t.minute=1200
 	t._sell(crate)
 	for i in 5:
 		var extra:Dictionary=t._new_crate("ship",VL.DOCK)
 		extra.strain="Blue Java"
+	t.day+=1
+	t.minute=0
 	t.trade._sail()
 	check(t.count("sea")==6 and regular.at=="store" and rotten.at=="spoiled" and o.source=="port","Load only fresh matching fruit from the correct village")
 	t.trade._land(t.trade.voyages[0])
@@ -156,11 +162,11 @@ func play() -> void:
 	check(league.barrier().contains("20 achievements"),"Achievements gate early victory")
 	league.s.sales=300
 	for j in 25: race.state.marks[0].append(j)
-	t.money=6000
+	t.money=5500000
 	for v2 in league.s.villages.slice(3,6): v2.owner=0
 	league.refresh()
 	league.liberate()
-	check(not league.won and t.money==1000,"The declaration spends the fund without ending play")
+	check(not league.won and t.money==5000000,"The declaration spends the fund without ending play")
 	race.action("exports")
 	race.action("gate")
 	race.state.attempt.end=league.now()

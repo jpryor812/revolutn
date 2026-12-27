@@ -76,6 +76,27 @@ static func _synth(name: String) -> AudioStreamWAV:
 	rng.seed = hash(name)
 	var data: PackedFloat32Array
 	match name:
+		"pit_bell0", "pit_bell1", "pit_bell2":
+			# Irregular overtones of three different cast iron bells.
+			var hz:float=[286.,389.,527.][int(name.right(1))]
+			data=_make(1.36,rng,func(t,n,_st):
+				var phase=TAU*t*hz
+				var ring=sin(phase)*exp(-3.8*t)+.32*sin(phase*1.97)*exp(-6.*t)+.25*sin(phase*2.73)*exp(-8.*t)
+				return smoothstep(0.,.002,t)*smoothstep(1.36,1.22,t)*(ring+.4*n*exp(-120.*t)))
+		"cavern_drop":
+			data = _make(.65,rng,func(t,n,_st):
+				var v=0.
+				for delay in [0.,.098,.217]:
+					var u=t-delay
+					if u>=0:
+						v+=exp(-delay*10.)*smoothstep(0.,.002,u)*(sin(TAU*(640.+2350.*u)*u)*exp(-u*42.)+.36*n*exp(-u*99.))
+				return v)
+		"timber_strain":
+			data = _make(.94,rng,func(t,n,st):
+				st.lp+=(n-st.lp)*.045
+				st.ph+=TAU*(155.+42.*sin(4.*t)+8.*sin(17.*t))/RATE
+				var strain=sin(PI*t/.94)*(.65+.35*sin(46.*t+8.*t*t))
+				return strain*(st.lp+.17*sin(st.ph)+.09*sin(st.ph*1.957)))
 		"wire_dot", "wire_dash":
 			var length:=.17 if name=="wire_dash" else .065
 			data=_make(length,rng,func(t,n,_st):
