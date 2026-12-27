@@ -5,10 +5,12 @@ const A=preload("res://scripts/town/town_art.gd")
 const Pieces=preload("res://scripts/build/piece_catalog.gd")
 const Services=preload("res://scripts/build/service_art.gd")
 const C=preload("res://scripts/hq/catalog.gd")
+const Plans=preload("res://scripts/hq/land_architecture.gd")
 const SERVICE={"field":"pitch","park":"park","rum":"rum","stand":"stand","restaurant":"bakery","ranch":"dairy","coop":"coop","radio":"radio_post","auto":"auto_peel","gatling":"hand_peel","mortar":"mortar","warehouse":"warehouse","cold":"icehouse","depot":"depot","fertilizer":"compost","packing":"extension","purifier":"purifier","lab":"research_bench","garage":"rack","mill":"generator","irrigation":"well_house","armory":"arms","foundry":"industrial"}
 const DEFENSE={"wall":"wood_wall","steel_wall":"scrap_wall","stone_wall":"stone_wall","barricade":"barricade","tower":"guard_tower","pump":"water_pump"}
 var kit={}
 var plants={}
+var pavers={}
 
 func load_kit():
 	if kit:return
@@ -27,20 +29,23 @@ func prop(host,name,at:=Vector3.ZERO,sz:=1.,yaw:=0.):
 	host.add_child(obj)
 	return obj
 
-func plant(host,stage,at,sz,yaw):
+func grove(host,b,f):
+	var stage=3 if b.kind=="farm" else 1
 	if not plants.has(stage):plants[stage]=A.plant_parts(stage)
-	var root=Node3D.new()
-	root.name="Plant"
-	root.position=at
-	root.scale=Vector3.ONE*sz
-	root.rotation.y=yaw
-	host.add_child(root,true)
 	for part in plants[stage]:
-		var mesh=MeshInstance3D.new()
-		mesh.mesh=part[0]
-		mesh.transform=part[1]
-		mesh.material_override=part[2]
-		root.add_child(mesh)
+		var trees=MultiMesh.new()
+		trees.transform_format=MultiMesh.TRANSFORM_3D
+		trees.mesh=part[0]
+		trees.instance_count=10
+		for i in 10:
+			var angle=1.35*i+int(b.id)*.76
+			var size=f*(.99+.07*cos(angle))
+			var at=Vector3((i%5-2)*2.91*f,.29,(3.3 if i>=5 else -3.3)*f)
+			trees.set_instance_transform(i,Transform3D(Basis(Vector3.UP,angle).scaled(Vector3.ONE*size),at)*part[1])
+		var block=MultiMeshInstance3D.new()
+		block.multimesh=trees
+		block.material_override=part[2]
+		host.add_child(block)
 
 func standard(host,kind,d):
 	var model=Node3D.new()
@@ -53,11 +58,17 @@ func standard(host,kind,d):
 		prop(model,{"gate":"gate","well":"well","church":"chapel","stable":"donkey_shade","scout":"lookout","statue":"fountain","lumber":"tool_shed"}[kind])
 	var bounds=AABB()
 	var first=true
-	for child in model.get_children():
-		if child is MeshInstance3D:
-			var a=child.transform*child.mesh.get_aabb()
-			bounds=a if first else bounds.merge(a)
-			first=false
+	# Frontier walls can be stacks of imported scenes. Measure them in
+	# model space, including the fitted transform of each nested scene.
+	for child in model.find_children("*","MeshInstance3D",true,false):
+		var xf=child.transform
+		var parent=child.get_parent()
+		while parent!=model:
+			xf=parent.transform*xf
+			parent=parent.get_parent()
+		var a=xf*child.mesh.get_aabb()
+		bounds=a if first else bounds.merge(a)
+		first=false
 	var scale_x=d.x/maxf(.1,bounds.size.x)
 	var scale_z=d.y/maxf(.1,bounds.size.z)
 	var size=minf(scale_x,scale_z)
@@ -129,8 +140,7 @@ func road(root,b,d,land):
 				A._box(xf,Vector3(.14,.15,sqrt(4.+dy*dy)),"384246",Vector3(x,y,end),Vector3(-atan(dy*.5),0,0))
 
 func ruin(host,d):
-	for i in 7:
-		A._box(host,Vector3(d.x*.46,.21,d.y*.18),"654e41" if i%2 else "473833",Vector3(sin(i*1.6)*d.x*.21,.12+i*.043,cos(i)*d.y*.28),Vector3(.1*i,.6*i,.14))
+	Plans.rubble(host,d)
 	sign_at(host,"REPAIR",2.4)
 
 func sign_at(host,text,high):
@@ -147,15 +157,10 @@ func sign_at(host,text,high):
 	host.add_child(tag)
 
 func scaffold(host,b,d):
-	var h=3.9 if d.x>5 else 1.8
-	for side in [-1,1]:
-		for other in [-1,1]:
-			A._box(host,Vector3(.14,h,.14),"945432",Vector3(side*d.x*.45,h*.5,other*d.y*.45))
-		for step in 3:
-			var y=h*(step+1)*.32
-			A._box(host,Vector3(d.x*.97,.12,.16),"c98a4f",Vector3(0,y,side*d.y*.45))
-			A._box(host,Vector3(.18,.14,d.y*.94),"e2aa69",Vector3(side*d.x*.45,y,0))
-	A._box(host,Vector3(d.x*.9,.26+b.progress*h*.74,d.y*.89),"b89776",Vector3(0,.13+b.progress*h*.37,0))
+	var h=Plans.framing(host,d,b.progress)
+	if d.x>=6 and d.y>=6:
+		prop(host,"coffee_sacks",Vector3(-d.x*.28,.14,d.y*.25))
+		prop(host,"crate_stack_b",Vector3(-d.x*.17,.14,0))
 	sign_at(host,"%d%%"%floori(100*b.progress),h+.7)
 
 func make(b,land):
@@ -164,6 +169,7 @@ func make(b,land):
 	var id=b.kind
 	var d=C.ITEMS[id].size
 	p.position=land.ground(Vector2(b.x,b.z))
+	if id in ["dock","shipyard"]:p.position.y=maxf(.95,land.height_at(Vector2(b.x,b.z)))
 	if id in C.ROADS and b.progress>=1 and b.hp>0:
 		road(p,b,d,land)
 		return p
@@ -175,63 +181,78 @@ func make(b,land):
 		scaffold(p,b,d)
 		return p
 	if id not in C.LINES:
-		# A slightly deeper footing prevents a gap on the downhill side.
-		A._box(p,Vector3(d.x-.2,.7,d.y-.2),"bba680" if id!="farm" else "89613c",Vector3(0,-.29,0))
+		var footing=A._box(p,Vector3(d.x-.2,.7,d.y-.2),"bba680",Vector3(0,-.29,0))
+		var surface="sett"
+		if id in ["farm","nursery","ranch","coop","lumber","stable","mine","quarry"]:surface="earth"
+		if id in ["cottage","park","field"]:surface="grass"
+		if not pavers.has(id):
+			var paving=StandardMaterial3D.new()
+			paving.albedo_texture=load("res://assets/textures/terrain/village_"+surface+".jpg")
+			paving.uv1_scale=Vector3(d.x*.24,d.y*.24,1)
+			pavers[id]=paving
+		footing.material_override=pavers[id]
+	if id in Plans.FACADES or id in ["farm","nursery","office","cottage","dock","shipyard","mine","quarry","pool","peel","mine_trap","light","trench","warehouse","packing","cold","depot"]:
+		Plans.install(p,id,d)
 	if id in SERVICE or id in DEFENSE or id in ["church","lumber","stable","scout","statue","well","gate"]:
 		standard(p,id,d)
-		if id=="stable":prop(p,"donkey",Vector3(0,.15,d.y*.3),1.1)
-		if id=="lumber":prop(p,"firewood",Vector3(-d.x*.31,.1,d.y*.35),1.3)
-		if id=="coop":prop(p,"hen",Vector3(d.x*.32,.1,d.y*.35))
+		match id:
+			"stable":prop(p,"donkey",Vector3(0,.15,d.y*.29),1.1)
+			"lumber":prop(p,"firewood",Vector3(-2.21,.1,3.),1.3)
+			"coop":prop(p,"hen",Vector3(d.x*.32,.1,d.y*.35))
+			"packing","warehouse":prop(p,"crate_stack_b",Vector3(-d.x*.14,.71,d.y*.337),1.18)
+			"park":
+				prop(p,"bandstand",Vector3(0,.22,-1.85))
+				for side in [-1,1]:prop(p,"flowerbed",Vector3(3.7*side,.21,-1.5))
 		return p
 	match id:
 		"farm","nursery":
 			var factor=d.x/16.
-			for j in 2:
-				A._box(p,Vector3(d.x-.8,.16,2.1*factor),"61351e",Vector3(0,.1,(j-.5)*6*factor))
-				for i in 5:
-					plant(p,3 if id=="farm" else 1,Vector3((i-2)*3.*factor,.16,(j-.5)*6*factor),factor,1.35*i+2.25*j)
-			prop(p,"scarecrow",Vector3(-d.x*.39,.07,d.y*.42),factor)
+			grove(p,b,factor)
+			prop(p,"scarecrow",Vector3(-d.x*.39,.1,d.y*.4),factor)
+			prop(p,"sign_field",Vector3(-d.x*.16,.08,d.y*.42),factor)
 			if id=="farm" and b.get("strain","Gros Michel")!="Gros Michel":
 				sign_at(p,b.strain,4.5)
 		"dock","shipyard":
-			var pier=A.pier(28.)
-			for part in pier.get_children():
-				if part is StaticBody3D:part.free()
+			var pier=Node3D.new()
 			p.add_child(pier)
-			pier.scale.x=1.5
+			Plans.pier(pier)
 			pier.position.y=.95-p.position.y
-			prop(p,"mast",Vector3(2.6,pier.position.y,19))
-			prop(p,"rope_coil",Vector3(-2,pier.position.y,14))
-			prop(p,"crate_stack_a",Vector3(-1.2,pier.position.y,23))
-			prop(p,"sign_dock",Vector3(2.8,.1,0))
+			var drop=.15-pier.position.y
+			if absf(drop)>.08:
+				A._box(p,Vector3(5.6,.12,sqrt(4.+drop*drop)),"9a6038",Vector3(0,.09-drop*.5,7.6),Vector3(atan(drop*.5),0,0))
+			prop(pier,"mast",Vector3(2.6,0,19))
+			prop(pier,"rope_coil",Vector3(-2,0,14))
+			prop(pier,"crate_stack_a",Vector3(-1.2,0,23))
+			prop(pier,"pelican",Vector3(2.79,.82,27.36))
+			prop(p,"sign_dock",Vector3(2.8,.17,-4.9),1.,PI)
+			if id=="shipyard":prop(p,"boat_upturned",Vector3(-4.25,.18,-2.3))
 		"market":
-			prop(p,"stall_a",Vector3(2,0,2))
-			prop(p,"stall_b",Vector3(-2,0,2))
-			prop(p,"cart",Vector3(0,0,-2))
+			prop(p,"stall_a",Vector3(2,.07,1.4),1.31)
+			prop(p,"stall_b",Vector3(-2,.07,1.4),1.31)
+			prop(p,"cart",Vector3(0,.07,-2))
+			prop(p,"coffee_sacks",Vector3(-3,.07,-2))
+			prop(p,"crate_stack_a",Vector3(3,.07,-2))
 		"quarry","mine":
-			prop(p,"tool_shed",Vector3(-2,.1,0),1.4)
-			for i in 4: A._tube(p,1.8,.91,1.7+.6*i,"736e65",Vector3(2,0,i*1.85-3))
-			prop(p,"cart",Vector3(1,.1,2))
-		"peel","mine_trap":
-			A._tube(p,.62,.56,.22,"da9c28" if id=="peel" else "473c38",Vector3(0,.15,0))
-		"trench":
-			A._box(p,Vector3(2,.43,.86),"553620",Vector3(0,.11,0))
-		"pool":
-			A._box(p,Vector3(d.x-.8,.12,d.y-.8),"3db5cf",Vector3(0,.11,0))
-		"light":
-			A._tube(p,.18,.11,5,"524e46",Vector3(0,2.5,0))
-			A._tube(p,.5,.78,.87,"ffe68d",Vector3(0,5,0),Vector3(PI*.5,0,0))
-		_:
+			prop(p,"tool_shed",Vector3(-2.8,.1,-1),1.4)
+			prop(p,"cart",Vector3(-2,.1,2.45))
+		"office","cottage":
 			var n=int(b.id)
 			var tint=Color(["f2a07f","a5dcbc","9fd0e6","f5b5c4","f8d77f"][n%5])
 			if id=="office":tint=Color("ffd978")
-			var size=minf(d.x/6.7,d.y/7.1)
-			if id=="apartment":size*=1.14
+			var size=minf(d.x/6.7,d.y/7.4)
 			prop(p,"hut_b" if id=="cottage" and n%2 else "hut_a",Vector3.ZERO,size).set_instance_shader_parameter("tint",tint)
-			prop(p,"flowerbed",Vector3(-d.x*.3,.08,d.y*.42))
+			prop(p,"flowerbed",Vector3(-d.x*.3,.08,d.y*.36),.87)
 			if id=="office":
-				prop(p,"sign_oficina",Vector3(0,3.6,4.3),1.4)
+				prop(p,"sign_oficina",Vector3(0,3.53,4.21),1.4)
 				prop(p,"flagpole",Vector3(4.8,0,3))
-				prop(p,"company_flag",Vector3(4.8,0,3))
-			elif id!="cottage":sign_at(p,C.ITEMS[id].title,4.6*size)
+				prop(p,"company_flag",Vector3(4.8,0,3),1.,PI).set_instance_shader_parameter("flutter",1.)
+				prop(p,"bench",Vector3(-4.78,.08,0),1.,-PI*.5)
+			else:
+				prop(p,"pot",Vector3(2.88,.07,3.34))
+		"embassy","barracks":
+			prop(p,"flagpole",Vector3(-3.85,0,d.y*.45))
+			prop(p,"company_flag",Vector3(-3.85,0,d.y*.45)).set_instance_shader_parameter("flutter",1.)
+		"apartment","duplex","clinic","school":
+			for side in [-1,1]:prop(p,"pot",Vector3(side*d.x*.41,.08,d.y*.412),1.28)
+		"ammo":prop(p,"crate_stack_a",Vector3(1.74,.07,2.44),.83)
 	return p

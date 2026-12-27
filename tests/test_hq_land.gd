@@ -43,6 +43,9 @@ func run():
 	s.buildings.append({"id":951,"kind":"dock","x":0,"z":70,"progress":1.,"hp":100})
 	h.refresh()
 	check(h.ground(Vector2(0,90)).y>.8 and h.ground(Vector2(8,90)).y<0.,"Pier is walkable above the ocean")
+	var quay=maxf(.95,h.height_at(Vector2(0,70)))+.15
+	check(is_equal_approx(h.ground(Vector2(0,76)).y,quay),"Feet stand on the raised harbour boards")
+	check(absf(h.ground(Vector2(0,77.6)).y-(quay+.95)*.5)<.01,"Ramp meets the walking surface")
 	s.buildings.pop_back()
 	h.refresh()
 	check(h.ground(Vector2(0,90)).y<0.,"No invisible pier after dismantling")

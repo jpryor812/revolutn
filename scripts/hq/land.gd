@@ -5,6 +5,7 @@ const Art=preload("res://scripts/town/town_art.gd")
 const Rig=preload("res://scripts/anim/frontier_rig.gd")
 const PLANTS="res://assets/models/nature/plants/"
 const GroundShader=preload("res://scripts/hq/land_ground.gdshader")
+const Detail=preload("res://scripts/hq/land_detail.gd")
 const WaterShader=preload("res://scripts/hq/land_water.gdshader")
 const Houses=preload("res://scripts/hq/land_houses.gd")
 const NW=Vector2(-440,-720)
@@ -18,6 +19,7 @@ var materials=Houses.new()
 var bodies={}
 var structures={}
 var revision=0
+var detail:Detail
 var heights=PackedFloat32Array()
 var flora={}
 var gardens=[]
@@ -91,9 +93,14 @@ func height_at(p:Vector2)->float:
 
 func ground(p:Vector2)->Vector3:
 	var h=height_at(p)
-	if h<1.:
-		for deck in crossings:
-			if deck[0].has_point(p): h=maxf(h,deck[1])
+	for deck in crossings:
+		if not deck[0].has_point(p):continue
+		if deck.size()==2:
+			h=maxf(h,deck[1])
+		else:
+			# Walk up the flat quay and descend its two-metre ramp to the pier.
+			var z=(p-deck[2]).dot(deck[3])
+			h=maxf(h,lerpf(deck[4],deck[1],clampf((z-6.6)/2.,0.,1.)))
 	return Vector3(p.x,h,p.y)
 
 func _tile(p:Vector2)->String:
@@ -127,9 +134,12 @@ func _apply_clear(key):
 func surface():
 	var vs=PackedVector3Array()
 	var ns=PackedVector3Array()
+	var uv=PackedVector2Array()
+	detail=Detail.new(NW,int((SIDE-1)*STEP))
 	var ind=PackedInt32Array()
 	vs.resize(SIDE*SIDE)
 	ns.resize(vs.size())
+	uv.resize(vs.size())
 	heights.resize(vs.size())
 	ind.resize((SIDE-1)*(SIDE-1)*6)
 	for j in SIDE:
@@ -138,6 +148,7 @@ func surface():
 		for i in SIDE:
 			var x=NW.x+i*STEP
 			var k=j*SIDE+i
+			uv[k]=(Vector2(i,j)*STEP+Vector2.ONE*.5)/detail.width
 			heights[k]=elevation(x,z,bank)
 			vs[k]=Vector3(x,heights[k],z)
 	for j in SIDE:
@@ -152,15 +163,20 @@ func surface():
 			ind[o+3]=k+1
 			ind[o+4]=k+SIDE+1
 			ind[o+5]=k+SIDE
+	# Keep the playable height grid exact. Extend only the render mesh so an
+	# oblique camera sees foothills instead of ocean behind the jungle.
+	_extend_horizon(vs,ns,uv,ind)
 	var arr=[]
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX]=vs
 	arr[Mesh.ARRAY_NORMAL]=ns
 	arr[Mesh.ARRAY_INDEX]=ind
+	arr[Mesh.ARRAY_TEX_UV]=uv
 	var mesh=ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr)
 	var mat=ShaderMaterial.new()
 	mat.shader=GroundShader
+	mat.set_shader_parameter("wear",detail.wear)
 	var noise_tex=load("res://assets/textures/terrain/village_height_b.jpg")
 	mat.set_shader_parameter("noise_tex",noise_tex)
 	for id in ["grass","rock","sand","earth"]:
@@ -175,10 +191,54 @@ func surface():
 	water.mesh=sea
 	var foam=ShaderMaterial.new()
 	foam.shader=WaterShader
+	# Sample the same shoals as the ground mesh, even on winding river banks.
+	var bed=Image.create_from_data(SIDE,SIDE,false,Image.FORMAT_RF,heights.to_byte_array())
+	bed.convert(Image.FORMAT_RH)
+	foam.set_shader_parameter("bed",ImageTexture.create_from_image(bed))
+	foam.set_shader_parameter("bed_rect",Vector4(NW.x-STEP*.5,NW.y-STEP*.5,SIDE*STEP,SIDE*STEP))
 	foam.set_shader_parameter("noise_tex",noise_tex)
 	water.material_override=foam
 	water.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	terrain.add_child(water)
+	terrain.add_child(detail.highlands(noise))
+
+func _extend_horizon(vs,ns,uv,ind):
+	var rim=PackedInt32Array()
+	var span=SIDE-1
+	for i in span:rim.append((span-i)*SIDE)
+	for i in span:rim.append(i)
+	for i in SIDE:rim.append(span+i*SIDE)
+	var boundary=rim.duplicate()
+	var field_center=NW+Vector2.ONE*span*STEP*.5
+	for gap in [10.,26.,48.,78.,120.,175.,245.,335.,445.,590.]:
+		var row=vs.size()
+		for i in rim.size():
+			var v=vs[boundary[i]]
+			var p=Vector2(v.x,v.z)
+			var dir=(p-field_center)/(span*STEP*.5)
+			p+=dir*gap
+			# Preserve the shoreline, then blend to broader, lower foothills.
+			var bank=river(p.y)
+			var h=elevation(p.x,p.y,bank)
+			var foothills=18.+16.*noise.get_noise_2d(p.x*.32,p.y*.32)
+			var blend=smoothstep(0.,95.,gap)*(1.-smoothstep(15.,78.,p.y))
+			h=lerpf(h,foothills*smoothstep(5.,32.,absf(p.x-bank)),blend)
+			var k=vs.size()
+			vs.append(Vector3(p.x,h,p.y))
+			ns.append(Vector3.UP.lerp(ns[boundary[i]],1.-smoothstep(0.,48.,gap)).normalized())
+			uv.append(uv[rim[i]])
+			if i>0:
+				ind.append_array(PackedInt32Array([rim[i-1],k-1,rim[i],rim[i],k-1,k]))
+		for i in rim.size():rim[i]=row+i
+
+func _garden(batches:Dictionary,r:RandomNumberGenerator,id:String,p:Vector2,size:float):
+	if id in ["bush","elephant"]:size*=.73
+	if height_at(p)<.48:return
+	var label=id+":garden"
+	if not batches.has(label):batches[label]=[]
+	var basis=Basis(Vector3.UP,TAU*r.randf()).scaled(Vector3.ONE*size)
+	var depth=.015 if id in ["flowers","grass"] else .07
+	batches[label].append(["garden",Transform3D(basis,ground(p)-Vector3.UP*depth)])
 
 func jungle():
 	var r=RandomNumberGenerator.new()
@@ -214,31 +274,44 @@ func jungle():
 				var xf=Transform3D(basis,pos)
 				var label="%s:%d:%d"%[id,floori(q.x/120.),floori(q.y/120.)]
 				if not batches.has(label):batches[label]=[]
-				batches[label].append([_tile(p),xf])
+				batches[label].append(["garden" if region=="plain" else _tile(p),xf])
 	# Small groves and planted borders give the central clearing a recognizable
 	# waterfront. Kept separate from harvestable forest so expansion stays free.
 	var anchors=[[-79,16],[-75,-12],[-62,-19],[-42,33],[-31,44],[-39,-15],[-16,-12],[-15,17],
 		[-9,5],[8,9],[20,-8],[36,6],[38,17],[23,28],[10,34],[28,46],[8,51],[-11,47]]
-	for x in range(-105,106,14):
-		if abs(x)>9:anchors.append([x,64+r.randf_range(-5,4)])
+	# Clusters of uneven heights frame the dock and leave gaps for the sand.
+	for x in [-104,-82,-56,-38,-24,21,45,57,83,99]:
+		var y=r.randf_range(59.,69.)
+		for i in r.randi_range(1,3):
+			anchors.append([x+i*4.5,y+r.randf_range(-3.,3.)])
 	for i in 48:
 		var angle=r.randf_range(PI,TAU+.55)
 		var p=Vector2.from_angle(angle)*r.randf_range(62,104)
 		if absf(p.x)>10 and (p.x>8 or p.y< -26 or p.x< -80):anchors.append([p.x,p.y])
 	for a in anchors:
 		var anchor=Vector2(a[0],a[1])
+		var coast=anchor.y>55.
+		var tree="palm_1"
+		if coast:tree="palm_%d"%r.randi_range(0,2)
+		elif anchor.y<36 and anchor.length()>44:
+			tree=["mango","jacaranda","flametree","palm_0"][r.randi()%4]
+		_garden(batches,r,tree,anchor,.71 if anchor.length()<44 else r.randf_range(.74,1.26))
+		var bloom=["hibiscus","bougain","heliconia"][r.randi()%3]
 		for i in 7:
-			var p=anchor+Vector2.from_angle(r.randf()*TAU)*r.randf_range(.2,3.8)
-			var id=["hibiscus","croton","fern","bougain"][i%4]
-			if i==0:
-				p=anchor
-				id="palm_1" if p.y>36 or p.length()<44 else ["mango","jacaranda","flametree","palm_0"][r.randi()%4]
-			if height_at(p)<.55:continue
-			var label=id+":garden"
-			if not batches.has(label):batches[label]=[]
-			var scale_factor=r.randf_range(.76,1.15) if i>0 or p.length()>44 else .72
-			var basis=Basis(Vector3.UP,TAU*r.randf()).scaled(Vector3.ONE*scale_factor)
-			batches[label].append(["garden",Transform3D(basis,ground(p)-Vector3.UP*.07)])
+			var p=anchor+Vector2.from_angle(r.randf()*TAU)*r.randf_range(.25,3.6)
+			var id=[bloom,"croton","fern","elephant",bloom,"flowers","bush"][i]
+			if coast and i<3:id="grass"
+			_garden(batches,r,id,p,r.randf_range(.74,1.17))
+	# Drifts of flowers along the approach and small tufts in the meadow.
+	for i in 130:
+		var p=Vector2(r.randf_range(-82.,82.),r.randf_range(-68.,59.))
+		if i<24:
+			p=Vector2(r.randf_range(3.5,5.5)*(-1 if i%2 else 1),r.randf_range(8.,59.))
+		if absf(p.x)<3.4 or p.length()<10.:continue
+		for j in 5:
+			var q=p+Vector2.from_angle(r.randf()*TAU)*r.randf_range(.2,1.85)
+			if absf(q.x)>3.15:
+				_garden(batches,r,"flowers" if j<2 else "grass",q,r.randf_range(.64,1.23))
 	var shape=SphereMesh.new()
 	shape.radial_segments=6
 	shape.rings=3
@@ -254,24 +327,25 @@ func jungle():
 	data_rock[Mesh.ARRAY_VERTEX]=pts
 	var stone=ArrayMesh.new()
 	stone.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data_rock)
-	var mineral=StandardMaterial3D.new()
-	mineral.albedo_texture=preload("res://assets/textures/terrain/village_rock.jpg")
-	mineral.albedo_color=Color("c9b6a7")
+	var mineral=preload("res://assets/textures/terrain/village_ground.tres").duplicate()
+	mineral.set_shader_parameter("stone",true)
 	stone.surface_set_material(0,mineral)
 	for key in batches:
 		var id=key.get_slice(":",0)
-		var trees=id not in ["grass","ore","fern","hibiscus","bougain","croton"]
+		var trees=id.begins_with("palm_") or id in ["mango","jacaranda","flametree","ceiba","raintree"]
 		var data=batches[key]
 		var mm=MultiMesh.new()
 		mm.transform_format=MultiMesh.TRANSFORM_3D
-		mm.mesh=stone if id=="ore" else load(PLANTS+id+("_2" if trees and data[0][1].origin.length()>255 else "_1")+".res")
+		var lod="_2" if trees and data[0][1].origin.length()>255 else "_1"
+		if id=="flowers":lod="_0"
+		mm.mesh=stone if id=="ore" else load(PLANTS+id+lod+".res")
 		mm.instance_count=data.size()
 		for i in data.size():
 			var tile=data[i][0]
 			mm.set_instance_transform(i,data[i][1])
 			if tile=="garden":
 				var point=data[i][1].origin
-				gardens.append([mm,i,data[i][1],Vector2(point.x,point.z)])
+				gardens.append([mm,i,data[i][1],Vector2(point.x,point.z),false])
 				continue
 			if not flora.has(tile):flora[tile]=[]
 			flora[tile].append([mm,i,data[i][1]])
@@ -292,8 +366,13 @@ func refresh():
 				crossings.append([Rect2(b.x-2,b.z-2,4,4),.98])
 			elif b.kind in ["dock","shipyard"]:
 				var half=Vector2(3,14) if int(b.get("turn",0))%2==0 else Vector2(14,3)
-				var center=Vector2(b.x,b.z)+Vector2.DOWN.rotated(-b.get("turn",0)*PI*.5)*14.
-				crossings.append([Rect2(center-half,half*2),.95])
+				var start=Vector2(b.x,b.z)
+				var direction=Vector2.DOWN.rotated(-b.get("turn",0)*PI*.5)
+				var center=start+direction*14.
+				var deck=maxf(.95,height_at(start))+.15
+				crossings.append([Rect2(center-half,half*2),.95,start,direction,deck])
+				var apron=Site.size_of(b)-Vector2(.2,.2)-direction.abs()*.6
+				crossings.append([Rect2(start-apron*.5,apron),deck])
 		var id=int(b.id)
 		var code=hash([b.kind,b.x,b.z,b.get("turn",0),b.get("strain",""),floori(b.progress*10),b.hp<=0])
 		live[id]=true
@@ -312,22 +391,18 @@ func refresh():
 		revision+=1
 	if garden_revision!=revision:
 		garden_revision=revision
-		var boxes=[]
-		for b in g.s.buildings:
-			var size=Site.size_of(b)
-			var at=Vector2(b.x,b.z)
-			if at.length()<130.:boxes.append(Rect2(at-size*.5,size).grow(.45))
-		for plant in gardens:
-			var hidden=false
-			for box in boxes:
-				if box.has_point(plant[3]):
-					hidden=true
-					break
-			plant[0].set_instance_transform(plant[1],disabled if hidden else plant[2])
+		detail.update_yards(g.s.buildings,gardens,disabled)
 	_populate()
 
 const JOBS={"farmer":"farm","lumberjack":"lumber","miner":"mine","recruiter":"radio","scout":"scout","salesperson":"dock","botanist":"lab","guard":"tower","builder":"mill","idle":"well"}
 const Site=preload("res://scripts/hq/catalog.gd")
+const BACKUP={"builder":"packing","miner":"warehouse","botanist":"farm","salesperson":"market","lumberjack":"warehouse"}
+const TASKS={
+	"farm":["wipe_brow","pick"],"mine":["wipe_brow","hoe"],"construction":["point","hoe"],
+	"lab":["hip","plant"],"dock":["count_coins","wave"],"tower":["salute","fold_arms"],
+	"packing":["wipe_brow","load_cart"],"warehouse":["hip","load_cart"],"lumber":["wipe_brow","hip"]
+}
+
 func _populate():
 	var stations={}
 	for b in g.s.buildings:
@@ -345,6 +420,7 @@ func _populate():
 		var job=person.role
 		var kind=JOBS.get(job,"well")
 		if job=="builder" and stations.has("construction"):kind="construction"
+		if not stations.has(kind):kind=BACKUP.get(job,"office")
 		if not stations.has(kind):kind="office"
 		if not stations.has(kind):continue
 		if live.size()>=48:break
@@ -356,22 +432,72 @@ func _populate():
 			var host=Node3D.new()
 			residents.add_child(host)
 			var actor=Art.person("villager_"+"abcd"[id%4],"")
+			actor.scale=Vector3.ONE*(.98+.018*(id%5))
 			host.add_child(actor)
 			var rig=Rig.new()
 			host.add_child(rig)
 			rig.setup(actor)
-			bodies[id]={"body":host,"rig":rig,"wait":.09*float(id%5),"gesture":""}
+			rig.clock=fmod(id*1.79,6.)
+			rig.cycle=fmod(id*.37,1.)
+			bodies[id]={"body":host,"rig":rig,"wait":0.,"first":true,"gesture":""}
 		var data=bodies[id]
-		data.center=Vector2(b.x,b.z)
-		data.radius=Site.size_of(b).y*.5+.9
-		data.side=1 if (id%2==0 or kind in ["farm","dock"]) else -1
-		data.width=minf(5.,Site.size_of(b).x*.42)
-		data.role=job
-		data.line=1 if kind=="construction" else 0
+		data.rig.fabric.set_instance_shader_parameter("outfit",1. if job=="guard" else 0.)
+		data.rig.fabric.set_instance_shader_parameter("ribbon",1. if job in ["guard","builder"] else 0.)
+		_route(data,b,kind,job,floori(float(slot)/stations[kind].size()))
 	for id in bodies.keys():
 		if live.has(id): continue
 		bodies[id].body.free()
 		bodies.erase(id)
+
+# Work in the building's local axes so paths turn with the structure.
+func _route(data,b,kind,job,lane:int):
+	var size:Vector2=Site.ITEMS[b.kind].size
+	var center=Vector2(b.x,b.z)
+	var yaw=b.get("turn",0)*PI*.5
+	var side=1. if lane%2==0 else -1.
+	var width=minf(4.5,size.x*.38)
+	var depth=size.y*.5+.82
+	var a=Vector2(-width,depth*side)
+	var z=Vector2(width,depth*side)
+	var facing=PI if side>0 else 0.
+	var floor_y=null
+	var tasks=TASKS.get(kind,["hip","wipe_brow"])
+	match kind:
+		"dock":
+			# Beyond the ramp, inside the bollards and alongside the cargo.
+			var x=[.55,-.84,1.66][lane%3]
+			a=Vector2(x,10.2)
+			z=Vector2(x,21.6)
+			floor_y=.95
+			facing=-PI*.5
+		"farm":
+			a=Vector2(-5.82,1.32*side)
+			z=Vector2(5.82,1.32*side)
+			floor_y=structures[int(b.id)].node.position.y+.06
+			facing=0. if side>0 else PI
+		"office":
+			# Keep the centre of the road and the steps open.
+			if lane<2:
+				a=Vector2(side*1.9,depth+.38)
+				z=Vector2(side*5.55,depth)
+				facing=-side*.46
+			else:
+				a=Vector2(side*(size.x*.5+.85),-3.7)
+				z=Vector2(a.x,4.1)
+				facing=side*1.04
+			if job=="guard":tasks=["salute","fold_arms"]
+			elif job=="scout":tasks=["point","wave"]
+			else:tasks=["talk","hip"]
+		"tower","scout":
+			facing+=PI
+			if kind=="scout":tasks=["point","wave"]
+	data.start=center+a.rotated(-yaw)
+	data.path=(z-a).rotated(-yaw)
+	data.heading=atan2(data.path.x,data.path.y)
+	data.facing=facing+yaw
+	data.floor_y=floor_y
+	data.tasks=tasks
+	data.travel=data.path.length()/1.53
 
 func frame(dt):
 	residents.visible=not g.battle
@@ -382,24 +508,33 @@ func frame(dt):
 		info.wait+=dt
 		var obj=info.body
 		var far=g.camera and g.camera.global_position.distance_squared_to(obj.position)>1500.
-		if info.wait<(.15 if far else .03):continue
+		if not info.first and info.wait<(.15 if far else .03):continue
 		var duration=info.wait
-		info.wait=0.
-		var phase=fmod(id*3.21+clock,17.)
-		var walk=phase<5. or (phase>=9. and phase<14.)
-		var u=clampf(phase/5.,0.,1.)-clampf((phase-9.)/5.,0.,1.)
-		var pos=info.center+Vector2((2*u-1.)*info.width,info.side*info.radius)
-		var gesture=""
-		if not walk:
-			gesture={"farmer":"pick","builder":"hoe" if info.line else "wipe_brow","lumberjack":"wipe_brow","miner":"hoe","salesperson":"count_coins","guard":"salute","scout":"point","botanist":"plant"}.get(info.role,"talk")
+		# Place everyone immediately, then stagger distant skeleton updates.
+		info.wait=.03*(id%5) if info.first else 0.
+		info.first=false
+		var leg=info.travel+3.7+.19*(id%4)
+		var phase=fmod(id*3.21+clock,leg*2.)
+		var returning=phase>=leg
+		var t=phase-leg if returning else phase
+		var u=clampf(t/info.travel,0.,1.)
+		var progress=smoothstep(0.,1.,u)
+		var pos=info.start+info.path*(1.-progress if returning else progress)
+		var heading=info.heading+(PI if returning else 0.)
+		# Turn towards the work on arrival, then lead the departure with the shoulders.
+		var rest=t-info.travel
+		var yaw=lerp_angle(heading,info.facing,smoothstep(-.08,.38,rest))
+		yaw=lerp_angle(yaw,heading+PI,smoothstep(leg-.52,leg,t))
+		var gesture=info.tasks[0 if returning else 1] if rest>.22 and t<leg-.52 else ""
 		if info.gesture!=gesture:
 			if gesture=="":info.rig.stop_gesture()
 			else:info.rig.play_gesture(gesture,true)
 			info.gesture=gesture
-		obj.position=ground(pos)
-		obj.rotation.y=(PI*.5 if phase<5. else -PI*.5) if walk else (PI if info.side>0 else 0.)
-		var v=obj.basis.z*info.width*.4 if walk else Vector3.ZERO
-		info.rig.update({"velocity":v},minf(.15,duration))
+		obj.position=ground(pos) if info.floor_y==null else Vector3(pos.x,info.floor_y,pos.y)
+		var turn=angle_difference(obj.rotation.y,yaw)/maxf(duration,.001)
+		obj.rotation.y=yaw
+		var v=obj.basis.z*(6.*u*(1.-u)*1.53)
+		info.rig.update({"velocity":v,"yaw_rate":turn},minf(.15,duration))
 
 func tick(hours):
 	last_sync+=hours

@@ -176,7 +176,11 @@ func arena(which):
 		saved_home=player.position
 		site=Site.new()
 		add_child(site)
-		site.make(which)
+		var index=int(g.s.get("council",{}).get("selected",-1))
+		var district=""
+		if which=="village" and index>=0 and index<g.s.get("villages",[]).size():
+			district=g.s.villages[index].kind
+		site.make(which,district)
 		player.position=Vector3(0,0,10)
 	cache_size=-1
 

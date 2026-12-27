@@ -23,18 +23,20 @@ var pending=[]
 var camera=Camera3D.new()
 var yaw=0.
 var pitch=-.13
-var zoom=145.
+var zoom=162.
 var center=Vector2(-10,14)
 var dragging=false
 var pointer=Vector2.ZERO
 var carry=0.
 var ready_game=false
 var intro=true
-var quiet=0.
+var lit_hour=-1.
 var last_save=0.
 var auto_path="user://estate-auto.save"
 var sun=DirectionalLight3D.new()
 var env=Environment.new()
+var wildlife=preload("res://scripts/hq/estate_wildlife.gd").new()
+var evening=preload("res://scripts/hq/estate_light.gd").new()
 
 func now():
 	return (s.week-1)*168.+s.hour
@@ -150,9 +152,13 @@ func _ready():
 	ui=module("journal")
 	for node in [land,build,council,town,economy,combat,race,ui]:node.setup(self)
 	town.stats()
+	add_child(evening)
+	evening.setup(self)
+	land.add_child(wildlife)
+	time_of_day()
 	ready_game=true
 	set_third(false)
-	center=Vector2(-12,30)
+	center=Vector2(-12,40)
 	update_camera()
 	if intro:
 		var opts=[["Start on the estate",begin]]
@@ -187,19 +193,12 @@ func lighting():
 	sun.directional_shadow_max_distance=240
 	sun.shadow_bias=.06
 	add_child(sun)
-	time_of_day()
 
 func time_of_day():
-	var t=fmod(s.hour,24.)
-	var day=smoothstep(4.,7.,t)*(1.-smoothstep(17.,20.,t))
-	var gold=clampf(1.-absf(absf(t-12.)-6.)/2.5,0.,1.)
-	sun.light_color=Color("9dbdfb").lerp(Color("fff5df").lerp(Color("ffcf8a"),gold),day)
-	sun.light_energy=lerpf(.43,1.24,day)
-	env.ambient_light_color=Color("adc5fc").lerp(Color("f7f1dd"),day)
-	env.ambient_light_energy=lerpf(.32,.5,day)
-	env.sky.sky_material.sky_top_color=Color("122347").lerp(Color("387ba9"),day)
-	env.sky.sky_material.sky_horizon_color=Color("495378").lerp(Color("f6edd1").lerp(Color("ffbe89"),gold),day)
-	env.fog_light_color=Color("46567e").lerp(Color("b0dede"),day)
+	var h=fposmod(s.hour+carry,24.)
+	if absf(h-lit_hour)<.01:return
+	lit_hour=h
+	evening.hour(h)
 
 func note(words):
 	s.history.push_front("W%d %s   •   "%[s.week,clock_text()]+str(words))
@@ -304,7 +303,6 @@ func status():
 func step(h):
 	var day=floori(now()/24.)
 	s.hour+=h
-	time_of_day()
 	if s.hour>=168.:
 		s.hour-=168.
 		s.week+=1
@@ -346,6 +344,7 @@ func _process(dt):
 			step(.25)
 		land.frame(dt)
 		economy.frame(dt)
+	time_of_day()
 	var axis=Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W))).normalized()
 	if ui.pop.visible:axis=Vector2.ZERO
 	if not third:
@@ -355,6 +354,8 @@ func _process(dt):
 	update_camera()
 	if active or visit_walk:combat.frame(dt)
 	if build.selected and not ui.pop.visible:build.frame(dt)
+	evening.sync(self)
+	wildlife.update(self)
 	ui.frame(dt)
 
 func update_camera():

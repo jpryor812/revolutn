@@ -1,6 +1,8 @@
 extends RefCounted
 const Vehicle=preload("res://scripts/town/vehicle_art.gd")
-const Hull=preload("res://scripts/world/industrial_ships.gd")
+const Hull=preload("res://scripts/world/village.gd")
+const Wake=preload("res://scripts/town/bow_wave.gd")
+var elapsed=0.
 var carts=[]
 var ships=[]
 
@@ -13,10 +15,16 @@ func reset():
 func animate(sim,dt):
 	var g=sim.g
 	if g.mission!="" or not g.land.visible:return
+	elapsed+=dt
+	var dock=sim.road.first_pier
 	while ships.size()<sim.e.fleet.size():
 		var hull=MeshInstance3D.new()
-		hull.mesh=Hull.model(sim.e.fleet[ships.size()].kind)
-		hull.rotation.y=-PI*.5
+		var kind=sim.e.fleet[ships.size()].kind
+		hull.mesh=Hull.mesh_of("boat_"+kind)
+		var foam=Node3D.new()
+		hull.add_child(foam)
+		var extent=hull.mesh.get_aabb().size
+		Wake.attach(foam,extent.x,extent.z,.1)
 		g.land.add_child(hull)
 		ships.append(hull)
 	for i in ships.size():
@@ -24,8 +32,19 @@ func animate(sim,dt):
 		var offset=0.
 		var visual_hour=g.now()+g.carry
 		if boat.load>0:offset=clampf(.5*minf(visual_hour-boat.start,boat.at-visual_hour),0.,1.)
-		ships[i].visible=offset<1. and sim.road.docks>0
-		ships[i].position=Vector3((i%2)*50-25+offset*180.,0.,93.+int(i/2)*11.)
+		var ship=ships[i]
+		ship.visible=offset<1. and sim.road.docks>0
+		if not ship.visible:continue
+		var side=1. if i%2 else -1.
+		var tide=elapsed*1.44+i*1.27
+		var easing=offset*offset
+		var reach=ship.mesh.get_aabb().size.z*.5+4.8
+		var returning=boat.load>0 and boat.at-visual_hour<visual_hour-boat.start
+		# Finish turning while still offshore, leaving the bow facing out.
+		var turn=side*PI*smoothstep(.08,.28,easing) if returning else 0.
+		ship.rotation=Vector3(sin(tide+.5)*.006,-side*PI*.5+turn,sin(tide)*.022)
+		ship.position=Vector3(dock.x+side*(reach+easing*240.),.063*sin(tide),maxf(93.,dock.y+23.)+int(i/2)*12.)
+		ship.get_child(0).visible=offset>.04
 	while carts.size()<g.s.vehicles.size():
 		var cart=Vehicle.new()
 		g.land.add_child(cart)
@@ -37,12 +56,7 @@ func animate(sim,dt):
 		var cart=carts[i]
 		var path=sim.road.track[1] if vehicle.kind=="train" else sim.road.chain[1]
 		if vehicle.partner>=0:
-			var start=Vector2(-20,28)
-			for kind in ["warehouse","cold","depot"]:
-				var stores=g.sites(kind)
-				if stores:
-					start=g.pos(stores[0])
-					break
+			var start=sim.road.first_store
 			path=[start,Vector2(0,start.y),Vector2(0,9),Vector2(-9,7),Vector2(-9,-8),Vector2(0,-16),Vector2(0,-260)]
 		var d=int(sim.route_data[i].driver)
 		cart.visible=path.size()>1 and d>=0 and d<workers.size()

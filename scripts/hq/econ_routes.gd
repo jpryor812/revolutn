@@ -28,6 +28,8 @@ var crop={}
 var disconnected=0
 var storage=0
 var docks=0
+var first_pier=Vector2.ZERO
+var first_store=Vector2.ZERO
 var pack=0
 var chill=0
 var fleet_access=false
@@ -88,6 +90,8 @@ func sync(g):
 	var packs=groups.get("packing",[])
 	var stores=groups.get("warehouse",[])+groups.get("cold",[])+groups.get("depot",[])
 	var piers=groups.get("dock",[])
+	first_pier=piers[0] if piers else Vector2.ZERO
+	first_store=stores[0] if stores else Vector2.ZERO
 	farm_distance=0.
 	var count=0
 	for b in g.s.buildings:
