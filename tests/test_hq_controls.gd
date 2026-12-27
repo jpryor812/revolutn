@@ -40,7 +40,7 @@ func run():
 	root.add_child(g)
 	current_scene=g
 	for i in 5:await process_frame
-	await click(button(g.ui.pop,"Start on"))
+	await click(button(g.ui.pop,"Start in management"))
 	verify(g.page=="Ledger" and not g.frozen(),"Begin from welcome screen")
 	await click(button(g.ui.body,"Shipping"))
 	verify(g.page=="Shipping","Open shipping from ledger")

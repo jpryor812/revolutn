@@ -15,6 +15,7 @@ var lamps=[]
 var positions=[]
 var fade=0.
 var revision=-1
+var view_height=-1.
 var last_focus=Vector3.INF
 
 func setup(game):
@@ -62,13 +63,23 @@ func setup(game):
 		lamps.append(light)
 	sync(game)
 
-func hour(h):
+func hour(h,height=0.):
+	view_height=height
 	sky.show_hour(h)
 	# The settlement palette uses bright sand, limewash and light roof tiles.
 	sky.sun.light_energy*=.81
 	sky.env.adjustment_enabled=true
-	sky.env.fog_density*=.74
-	sky.env.tonemap_exposure*=.98
+	# Fog is tuned for looking across the island on foot. From the survey
+	# camera the empty column of air above the town must not obscure the land.
+	var aerial=smoothstep(0.,65.,height)
+	sky.env.fog_density*=.74*lerpf(1.,8./maxf(height,8.),aerial)
+	sky.env.fog_aerial_perspective*=1.-aerial
+	sky.env.adjustment_contrast+=.035*aerial
+	sky.env.adjustment_saturation+=.09*aerial
+	sky.env.ambient_light_energy*=1.+aerial*(.12+.26*(1.-smoothstep(0.,.74,sky.sun.light_energy)))
+	sky.sun.directional_shadow_max_distance=maxf(240.,height*1.84)
+	sky.sun.shadow_bias=lerpf(.06,.023,smoothstep(120.,450.,height))
+	sky.env.tonemap_exposure*=.98-.105*aerial*smoothstep(.65,1.25,sky.sun.light_energy)
 	fade=1.-smoothstep(5.1,6.65,h)*(1.-smoothstep(17.6,19.6,h))
 	glass.emission_energy_multiplier=3.6*fade
 	flare.set_shader_parameter("level",fade)

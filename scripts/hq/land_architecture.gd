@@ -204,7 +204,7 @@ static func pier(host):
 				var z=i*3.+.36
 				pipe(r,x,-1.36,z,.21,4.34,DARK)
 				pipe(r,x,.62,z,.23,.14,SAND)
-				if i>=2 and i<8:C.rope(r,Vector3(x,.59,z),Vector3(x,.59,z+3.),.24)
+				if i>=2 and i<8 and not (s==1 and i==5):C.rope(r,Vector3(x,.59,z),Vector3(x,.59,z+3.),.24)
 			C.float_ring(r,Vector3(s*2.38,.56,9.36))
 		Batch.store(key,r)
 	Batch.install(host,key,null)

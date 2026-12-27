@@ -24,7 +24,7 @@ func run():
 	root.add_child(g)
 	current_scene=g
 	await snap("Welcome")
-	g.ui.choose(g.begin)
+	g.ui.choose(g.quick_start)
 	await snap("Ledger")
 	for page in ["Production","Shipping","Hiring","Build","Villages","Republic"]:
 		g.show_page(page)
@@ -32,6 +32,12 @@ func run():
 	g.close_page()
 	await snap("Estate")
 	await measure("overhead")
+	g.center=Vector2(0,-140)
+	g.zoom=650
+	await snap("Survey")
+	await measure("maximum zoom out")
+	g.zoom=162
+	g.center=Vector2(-12,40)
 	g.set_third(true)
 	await snap("Third")
 	g.start_home("infantry",25)

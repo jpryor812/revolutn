@@ -2,7 +2,7 @@
 
 ## Puerto Platanera settlement campaign
 
-Start with 12 residents, 40 trees, one cart, a schooner and $8,000 on an 800 × 800 m estate. The headquarters scene opens by default. Your scouts find villages. You can travel to a council or fight a convoy without crossing an open world.
+After the dock introductions, you have 12 residents, 40 trees, one cart, a schooner and $8,000 on an 800 × 800 m estate. The headquarters scene opens by default. Your scouts find villages. You can travel to a council or fight a convoy without crossing an open world.
 
 ### Play on Mac
 
@@ -10,7 +10,7 @@ Start with 12 residents, 40 trees, one cart, a schooner and $8,000 on an 800 × 
 cd ~/Downloads/settlement-defender-game/banana-company && zsh "Play Banana Company.command"
 ```
 
-Use Godot 4.7.2. Click **Start on the estate** or resume a headquarters save. F5 saves between engagements and F9 loads the manual save. On Mac use fn if needed. The campaign writes its own manual and automatic saves. The original open-world campaign uses separate files.
+Use Godot 4.7.2. Choose **Land at the dock** to arrive in third person. Press **E** near Captain Hale. Wait for the small boat on the right, then speak to Bruno and Emilio individually and choose a job for each. The campaign clock waits for these introductions. **P** returns you to the pier during introductions. **Start in management** skips the crossing and starts with both already employed. Existing headquarters saves resume without a new introduction. F5 saves between engagements and F9 loads the manual save. On Mac use fn if needed. The campaign writes its own manual and automatic saves. The original open-world campaign uses separate files.
 
 | Control | Action |
 |---|---|
@@ -20,9 +20,11 @@ Use Godot 4.7.2. Click **Start on the estate** or resume a headquarters save. F5
 | Space | Pause or resume, including after preparing defenses |
 | Left click, drag, R, right click | Place, lay a line, rotate, finish |
 | Esc | Cancel placement, close a panel, leave a peaceful visit or pause |
-| E | Inspect a nearby building, talk to a chair, revive a citizen or use a field gun |
+| E | Meet a passenger, inspect a nearby building, talk to a chair, revive a citizen or use a field gun |
 | Shift, C, H | Sprint, crouch, use a banana for 10 health |
 | Hold left mouse in battle | Fire |
+
+Later, radio applicants arrive by boat too. Pick **Meet at the dock** or find them later in **Crew**. Talk to them before accepting or declining. Soldier knockouts give XP only. A successful convoy interception can still bring in the cargo.
 
 **First week.** Open Shipping and test a contract. A signature creates demand. Full loads or the final batch leave automatically, and buyers pay on arrival. Production shows what will remain after dispatch. Fleet lists the cart cycle and the time until each ship delivers. The Ledger shows the next payment and midnight payroll and upkeep.
 

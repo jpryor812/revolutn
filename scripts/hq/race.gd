@@ -44,13 +44,7 @@ func arrive():
 	var name=["Ángel","Julia","Fermín","Marta","Álvaro","Felipe","Ester","Yara"][int(r.interviews)%8]+" "+str(int(r.interviews)+1)
 	var job=JOBS[(int(r.interviews)*5+2)%JOBS.size()]
 	r.interviews+=1
-	g.pause_event("Arrival at the radio office",name+"  •  "+job.capitalize()+" level 3. Other skills start at level 1 or 2.\n\nA new employee needs a bed, food and water. Available beds   "+str(g.s.beds-g.population()),[["Hire   •   $5 per day",admit.bind(name,job)],["Decline",Callable()]])
-
-func admit(name,role):
-	g.add_worker(name,role,3)
-	g.note(name+" joined as a "+role+".")
-	g.town.stats()
-	g.land.refresh()
+	g.landing.enqueue(g.make_worker(name,job,3))
 
 func daily():
 	var s=g.s

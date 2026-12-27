@@ -233,6 +233,8 @@ func frame(dt):
 	since+=dt
 	flash_time-=dt
 	alert.visible=flash_time>0.
+	for button in footer.get_children():
+		if button is Button:button.visible=not g.landing.opening
 	var s=g.s
 	var n=g.population()
 	var rate="0.1×" if g.battle else ("¼×" if g.third else "%d×"%g.speed)

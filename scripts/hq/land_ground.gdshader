@@ -38,14 +38,26 @@ void fragment() {
 	float wheel=1.-smoothstep(.19,.69,abs(x-1.02));
 	float track=(1.-smoothstep(1.55,2.85,x+jitter))*smoothstep(6.,15.,-p.y);
 	float plaza=1.-smoothstep(7.,12.,length(p*vec2(.93,.86))+jitter*2.);
-	float path=max(shoulder,max(track*(.53+wheel*.41),plaza*.89));
+	float wide=smoothstep(55.,220.,CAMERA_POSITION_WORLD.y);
+	// At survey scale the thin wheel tracks otherwise disappear between pixels.
+	track*=mix(1.,1.32,wide);
+	float path=clamp(max(shoulder,max(track*(.53+wheel*.41),plaza*.89)),0.,1.);
 	vec3 base=mix(pasture,dust,max(straw*.21,path));
 	base*=1.-.17*smoothstep(.78,1.,apron);
+	base*=1.-wide*.18*smoothstep(.1,.94,apron);
+	base*=mix(vec3(1.),vec3(.92,1.02,.91),wide*(1.-shoulder));
 	float bank=pos.y+.44*jitter+.54*(broad-.5);
 	float wet=1.-smoothstep(.06,.56,pos.y+jitter*.14);
 	beach*=mix(vec3(.91,.94,.99),vec3(.49,.59,.67),wet);
 	base=mix(base,beach,1.-smoothstep(.85,1.70,bank));
 	base=mix(base,crag,max(smoothstep(10.,40.,pos.y+11.*jitter),1.-smoothstep(.63,.93,slope)));
+	// As the camera rises, distinguish buildable land from the backdrop.
+	float edge=max(abs(p.x)-400.,-680.-p.y);
+	float outside=smoothstep(-1.,9.,edge)*wide;
+	base=mix(base,vec3(.055,.128,.132)+base*.22,outside);
+	float seam=1.-smoothstep(.25,1.15,abs(edge)/max(1.,fwidth(edge)));
+	float dash=step(.28,fract((p.x+p.y)/11.));
+	base=mix(base,vec3(.94,.68,.24),.72*wide*seam*dash);
 	ALBEDO=base*(.88+.21*tuft)*cloud_tint(noise_tex,pos);
 	ROUGHNESS=mix(.91,.48,wet);
 }

@@ -321,6 +321,8 @@ func panel(ui,key):
 		research_page(ui)
 		return
 	var s=g.s
+	if s.get("passengers",[]):
+		ui.action("Meet at the dock   •   %d waiting"%s.passengers.size(),g.landing.go_to_pier)
 	ui.heading("Citizen requests   /   "+condition_line())
 	var room=mini(s.beds,mini(s.food,s.water))-g.population()
 	if room>=0:ui.row("Spare beds, food and water","Enough for %d more"%room)

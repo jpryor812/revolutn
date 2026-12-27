@@ -8,12 +8,55 @@ var variety="Gros Michel"
 var dragging=false
 var origin=Vector2.ZERO
 var ghosts=[]
+var preview
+var preview_code=[]
+var outline=Control.new()
+var corners=[]
+var allowed=false
 var message=""
 var last=""
 var pin=0
 
 func setup(game):
 	g=game
+	add_child(outline)
+	outline.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	outline.draw.connect(draw_footprint)
+	outline.hide()
+
+# A screen-space rim stays legible even when a wall is only one pixel wide.
+func draw_footprint():
+	if not corners:return
+	var line=PackedVector2Array()
+	for p in corners:
+		line.append(g.camera.unproject_position(p))
+	line.append(line[0])
+	outline.draw_polyline(line,Color("1a302c"),4.,true)
+	outline.draw_polyline(line,Color("77ffb2") if allowed else Color("ff6b4e"),2.,true)
+
+func plan_model(points,size,valid):
+	corners.clear()
+	if preview:preview.hide()
+	if g.third or not points:return
+	for d in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1)]:
+		var p=points[0].lerp(points[-1],.5)+d*(size+(points[0]-points[-1]).abs())*.5
+		corners.append(g.land.ground(p)+Vector3.UP*.2)
+	allowed=valid
+	if not valid or selected=="clear" or selected in C.LINES:return
+	var location=g.land.ground(points[0])
+	var code=[selected,g.s.next_id,variety]
+	if selected in ["dock","shipyard"]:code.append(location.y)
+	if code!=preview_code:
+		if preview:preview.free()
+		preview_code=code
+		var b={"id":g.s.next_id,"kind":selected,"x":location.x,"z":location.z,"progress":1.,"hp":100,"turn":turn,"strain":variety}
+		preview=g.land.materials.make(b,g.land)
+		add_child(preview)
+	preview.position.x=location.x
+	preview.position.z=location.z
+	if selected not in ["dock","shipyard"]:preview.position.y=location.y
+	preview.rotation.y=turn*PI*.5
+	preview.show()
 
 func restore():
 	cancel()
@@ -26,6 +69,11 @@ func cancel():
 	selected=""
 	message=""
 	for n in ghosts:n.hide()
+	if preview:preview.free()
+	preview=null
+	preview_code=[]
+	outline.hide()
+	corners.clear()
 	Input.mouse_mode=Input.MOUSE_MODE_CAPTURED if g.third and g.page=="" and not g.frozen() else Input.MOUSE_MODE_VISIBLE
 
 func choose(key):
@@ -361,12 +409,15 @@ func frame(_dt):
 	if dragging and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):dragging=false
 	var at=g.aim_point()
 	var points=path(Vector2(at.x,at.z))
-	var signature=str([points,turn,selected,g.s.buildings.size(),g.s.cleared.size(),g.s.cash,g.s.wood,g.s.metal,g.s.stone,g.s.clearing.size(),g.land.revision])
+	outline.visible=not g.third
+	if outline.visible:outline.queue_redraw()
+	var signature=str([points,turn,selected,g.third,g.s.next_id,g.s.buildings.size(),g.s.cleared.size(),g.s.cash,g.s.wood,g.s.metal,g.s.stone,g.s.clearing.size(),g.land.revision])
 	if last==signature:return
 	last=signature
 	var why=problem(points)
 	var size=Vector2(10,10) if selected=="clear" else C.size_of({"kind":selected,"turn":turn})
 	message=why
+	plan_model(points,size,not why)
 	if not why:
 		if selected=="clear":
 			var wood=0
@@ -380,6 +431,7 @@ func frame(_dt):
 		else:
 			message=C.ITEMS[selected].title+" ×%d    "%points.size()+price(C.ITEMS[selected],points.size())
 	for n in ghosts:n.hide()
+	if preview and preview.visible:return
 	for i in points.size():
 		if ghosts.size()<=i:
 			var node=MeshInstance3D.new()

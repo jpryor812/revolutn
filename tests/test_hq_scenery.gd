@@ -4,7 +4,7 @@ var g
 func _initialize():run.call_deferred()
 func photo(label,where,target,hour):
 	g.s.hour=hour
-	g.time_of_day()
+	g.evening.hour(hour,where.y if where.y>40 else 0.)
 	g.wildlife.update(g)
 	g.evening.sync(g)
 	g.camera.position=where

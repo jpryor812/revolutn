@@ -3,7 +3,7 @@ const Build=preload("res://scripts/hq/build.gd")
 const Land=preload("res://scripts/hq/land.gd")
 var land=Land.new()
 var build=Build.new()
-var s={"seed":205,"wood":50,"metal":30,"stone":60,"cash":1500,"expenses":0,"revenue":0,"level":1,"built":0,"clearing":[],"cleared":{},"people":[],"buildings":[],"varieties":["Gros Michel"]}
+var s={"seed":205,"next_id":1,"wood":50,"metal":30,"stone":60,"cash":1500,"expenses":0,"revenue":0,"level":1,"built":0,"clearing":[],"cleared":{},"people":[],"buildings":[],"varieties":["Gros Michel"]}
 var errors=0
 var xp=0
 var uid=0
@@ -38,6 +38,7 @@ func aim_point():return land.ground(cursor)
 func pos(b):return Vector2(b.x,b.z)
 func place(k,p,progress):
 	uid+=1
+	s.next_id=uid+1
 	var b={"kind":k,"x":p.x,"z":p.y,"progress":progress,"hp":100,"id":uid}
 	s.buildings.append(b)
 	return b
@@ -130,6 +131,16 @@ func run():
 	check(sites("farm")[0].strain=="Cavendish","Grove carries selected variety")
 	build.choose("shipyard")
 	check(build.problem([Vector2.ZERO])!="" and build.problem([Vector2(0,68)])=="","Shipyard requires the coast")
+	var count=s.buildings.size()
+	build.choose("cottage")
+	cursor=Vector2(45,36)
+	build.frame(.1)
+	check(build.preview and build.preview.visible and build.corners.size()==4 and s.buildings.size()==count,"Overhead model and precise footprint without construction")
+	build.turn=1
+	build.frame(.1)
+	check(is_equal_approx(build.preview.rotation.y,PI*.5),"Preview rotation follows the plan")
+	build.cancel()
+	check(not build.preview and not build.outline.visible,"Cancel removes model and outline")
 	third=true
 	build.choose("barricade")
 	cursor=Vector2(10,42)

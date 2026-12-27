@@ -101,7 +101,9 @@ func run():
 	c.damage(person,100)
 	c.rescue_clock(person,26)
 	check(person.person.status=="captured","Capture after timeout")
+	var before=[g.s.cash,g.s.metal,g.s.wood,g.s.ammo,g.stock]
 	for a in c.foes:c.damage(a,2)
+	check(before==[g.s.cash,g.s.metal,g.s.wood,g.s.ammo,g.stock],"Knockouts grant no money, materials, ammo or crates")
 	c.frame(.033)
 	check(g.result and not c.running and c.raid.due>g.stamp,"Successful defense schedules following raid")
 	c.ransom(2)

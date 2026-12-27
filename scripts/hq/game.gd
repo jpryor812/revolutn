@@ -35,6 +35,7 @@ var last_save=0.
 var auto_path="user://estate-auto.save"
 var sun=DirectionalLight3D.new()
 var env=Environment.new()
+var landing=preload("res://scripts/hq/landing.gd").new()
 var wildlife=preload("res://scripts/hq/estate_wildlife.gd").new()
 var evening=preload("res://scripts/hq/estate_light.gd").new()
 
@@ -71,7 +72,7 @@ func reward(key,n):
 	if key=="cash":s.revenue+=n
 	return n
 
-func add_worker(person_name,role,level,special=false):
+func make_worker(person_name,role,level,special=false):
 	var skills={}
 	for i in ROLES.size():
 		var job=ROLES[i]
@@ -79,6 +80,10 @@ func add_worker(person_name,role,level,special=false):
 	skills[role]=level
 	var p={"id":s.next_id,"name":person_name,"role":role,"level":level,"special":special,"status":"active","skills":skills}
 	s.next_id+=1
+	return p
+
+func add_worker(person_name,role,level,special=false):
+	var p=make_worker(person_name,role,level,special)
 	s.people.append(p)
 	return p
 
@@ -141,7 +146,7 @@ func _ready():
 	add_child(camera)
 	camera.current=true
 	camera.far=1700.
-	camera.near=.12
+	get_viewport().msaa_3d=Viewport.MSAA_2X
 	land=module("land")
 	build=module("build")
 	economy=module("economy")
@@ -155,18 +160,25 @@ func _ready():
 	add_child(evening)
 	evening.setup(self)
 	land.add_child(wildlife)
+	land.add_child(landing)
+	landing.setup(self)
 	time_of_day()
 	ready_game=true
 	set_third(false)
 	center=Vector2(-12,40)
 	update_camera()
 	if intro:
-		var opts=[["Start on the estate",begin]]
+		var opts=[["Land at the dock",begin],["Start in management   •   Skip introductions",quick_start]]
 		if FileAccess.file_exists(auto_path):opts.append(["Resume last morning",load_game.bind(auto_path)])
 		if FileAccess.file_exists(save_path):opts.push_front(["Continue saved campaign",load_game])
-		pause_event("Banana Company   /   Puerto Platanera","The growers have offered you the land. In return, keep twelve families paid and the General out of their fields.\n\nYour forty trees are producing. Sign a buyer in Shipping, then build a scouting office to meet other villages. Your first attack can arrive this week.\n\nWASD pans • Wheel zooms • Tab walks the estate • B builds • Space pauses • L opens the books.",opts)
+		pause_event("Banana Company   /   Puerto Platanera","Captain Hale is bringing you to the growers’ dock. Meet the crew, put the harvest to work and keep the General out of Puerto Platanera.",opts)
 
 func begin():
+	paused=false
+	landing.start()
+
+func quick_start():
+	paused=false
 	show_page("Ledger")
 
 func lighting():
@@ -196,9 +208,10 @@ func lighting():
 
 func time_of_day():
 	var h=fposmod(s.hour+carry,24.)
-	if absf(h-lit_hour)<.01:return
+	var height=0. if third else zoom
+	if absf(h-lit_hour)<.01 and height==evening.view_height:return
 	lit_hour=h
-	evening.hour(h)
+	evening.hour(h,height)
 
 func note(words):
 	s.history.push_front("W%d %s   •   "%[s.week,clock_text()]+str(words))
@@ -226,6 +239,7 @@ func toggle_page(key):
 	else:show_page(key)
 
 func show_page(key):
+	if landing.opening:return
 	if (mission!="" or battle) and key!="Defense":
 		note("Return to headquarters to manage the estate." if mission!="" else "Finish the raid to resume estate management.")
 		return
@@ -296,6 +310,10 @@ func plan_scout():
 	show_page("Build")
 
 func status():
+	if landing.opening:
+		if paused:return "Paused    •    Space to resume"
+		return landing.hint()
+	if third and not battle and not mission and landing.nearby():return "E   Talk to "+landing.nearby().person.name
 	if build.selected:return build.message+"    •    R rotate   /   Right click ends"
 	if mission=="village" and not battle:return "Approach the chair   •   E to negotiate   •   Esc to go home"
 	return combat.summary()+("   •   Tab overhead" if third and not battle else "")
@@ -336,14 +354,16 @@ func _process(dt):
 	if not ready_game:return
 	var active=not frozen()
 	var visit_walk=mission=="village" and not battle and not paused and not ui.pop.visible and page==""
-	if active:
+	if active and not landing.opening:
 		var factor=.1 if battle else (.25 if third else speed)
 		carry+=minf(.25,dt)*HOURS_PER_SECOND*factor
 		while carry>=.25 and not frozen():
 			carry-=.25
 			step(.25)
+	if active:
 		land.frame(dt)
 		economy.frame(dt)
+		landing.frame(dt)
 	time_of_day()
 	var axis=Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W))).normalized()
 	if ui.pop.visible:axis=Vector2.ZERO
@@ -352,13 +372,15 @@ func _process(dt):
 		center=center.clamp(Vector2(-400,-680),Vector2(400,120))
 	combat.move_dir=Vector3(axis.x,0,axis.y).rotated(Vector3.UP,yaw) if third else Vector3.ZERO
 	update_camera()
-	if active or visit_walk:combat.frame(dt)
+	if (active or visit_walk) and landing.stage!="landing":combat.frame(dt)
 	if build.selected and not ui.pop.visible:build.frame(dt)
 	evening.sync(self)
 	wildlife.update(self)
 	ui.frame(dt)
 
 func update_camera():
+	# Keep depth precision over roads and boardwalks at survey heights.
+	camera.near=.12 if third else maxf(.5,zoom*.08)
 	if third:
 		var eye=combat.player.position+Vector3.UP*1.62
 		var dir=Basis(Vector3.UP,yaw)*Basis(Vector3.RIGHT,pitch)
@@ -385,8 +407,11 @@ func aim_point():
 	return start+ray*clampf(dist,0.,38. if third else 1600.)
 
 func switch_view():
-	if mission!="" or battle:return
+	if mission!="" or battle or landing.opening:return
 	set_third(not third)
+	if not third and s.get("frame_estate",false):
+		center=Vector2(-12,40)
+		s.erase("frame_estate")
 
 func set_third(value):
 	third=value
@@ -394,7 +419,7 @@ func set_third(value):
 	else:
 		if combat:center=Vector2(combat.player.position.x,combat.player.position.z)
 		yaw=0.
-	zoom=clampf(zoom,30.,440.)
+	zoom=clampf(zoom,15.,650.)
 	cursor()
 	update_camera()
 
@@ -407,6 +432,12 @@ func focus(p):
 
 func _unhandled_input(event):
 	if not ready_game or ui.pop.visible:return
+	if landing.opening and event is InputEventKey and event.keycode==KEY_P and event.pressed and not event.echo and landing.stage!="landing":
+		landing.go_to_pier()
+		return
+	if landing.stage=="landing" and not paused:
+		if event is InputEventKey and event.pressed and event.keycode==KEY_SPACE:landing.finish_landing()
+		return
 	if third and event is InputEventMouseMotion and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
 		yaw-=event.relative.x*.003
 		pitch=clampf(pitch-event.relative.y*.003,-1.24,.72)
@@ -429,7 +460,8 @@ func _unhandled_input(event):
 			KEY_F9:load_game()
 			KEY_E:
 				if mission=="village" and not battle:council.interact()
-				elif not battle and third:inspect_near()
+				elif not battle and third and not page and not paused:
+					if not landing.talk() and not landing.opening:inspect_near()
 				else:combat.input(event)
 			_:
 				if not frozen():combat.input(event)
@@ -455,6 +487,9 @@ func inspect_near():
 	var range_left=5.
 	for b in s.buildings:
 		var box=build.rect(b)
+		if b.kind=="dock" and b.hp>0 and b.progress>=1. and Rect2(b.x-3,b.z,6,28).has_point(p):
+			best=b
+			break
 		var dist=p.distance_to(p.clamp(box.position,box.end))
 		if dist<range_left:
 			best=b
@@ -569,6 +604,7 @@ func load_game(path=""):
 	for node in [build,council,town,economy,combat,race,land]:node.restore()
 	town.stats()
 	set_third(false)
+	landing.restore()
 	note("Welcome back to Puerto Platanera.")
 	return true
 
