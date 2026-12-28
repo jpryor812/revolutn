@@ -32,9 +32,15 @@ The survey camera compensates for fog, uses a longer shadow range, marks the est
 
 ### The village agreement
 
-Choose **Land at the dock** to start the guided opening. Talk to Doña Remedios with E. The village begins without banana groves or a warehouse. The land costs $1,000. A single $440 and 32 wood placement creates four regular ten-tree plots. Two of the original twelve residents arrive by skiff. Welcome them individually, assign both jobs in Hiring, then confirm. Their wages and skills apply immediately. Later radio arrivals still use individual dock interviews.
+Choose **Land at the dock** to start the guided opening. Follow the road into the plaza and talk to Doña Remedios by the office with E. The village begins without banana groves or a warehouse. The land costs $1,000. A single $440 and 32 wood placement creates four regular ten-tree plots. Two of the original twelve residents arrive by skiff. Welcome them individually, assign both jobs in Hiring, then confirm. Their wages and skills apply immediately. Later radio arrivals also open the full roster on acceptance.
 
 Walk up the pier road to the workbench on the front porch of the yellow office. Press E to craft the revolver for two wood and two metal. Place a warehouse and a pair of barricades. The neighbors finish these three opening projects immediately. Choose your own sites within the indicated areas or use the gold flags. P returns to the current step. The clock waits for preparation. Saves restore the current stage and any hires, purchases and placements already made. Management quick start retains the established estate and skips the tutorial.
+
+### Business Journal and founder controls
+
+The estate uses the existing Business Journal panel, hiring cells, comparison popup, ledger tables and founder skill board. L opens the books. The journal takes the left half, with the overhead estate on the right. Esc returns to the prior camera. The original campaign’s menus read the old world directly, so the estate supplies its own workers, sites, forecasts, competition and mission data. The board uses the original 38 skills, prerequisites, spending budget and confirmation. See `scripts/hq/estate_skills.gd` for estate-specific effects. Unlearned skills do not change the estate economy.
+
+The original Split Second controller, focus marks, health, stamina and energy displays use the estate camera and combatants. Q slows time, E or middle click marks, left click fires and Q cancels. Right click aims. R reloads. C toggles crouch, Ctrl holds it and X takes cover. The campaign still uses the sampled estate terrain, shared banana stock and its own raid system.
 
 ### Movement and first collection
 
@@ -51,15 +57,15 @@ The seeded first collection test at 30 FPS recorded the first visible soldier at
 ### Timing and test evidence
 
 - One week takes 12 minutes at normal overhead speed. 52 weeks take 10.4 hours before speed controls, slowed play and pauses. Walking uses ¼ campaign speed and battle uses 10% speed with real-time controls. The application pauses and caps rendering at 10 FPS while unfocused.
-- Run `zsh tools/check_hq.zsh` on macOS. All twelve isolated Godot suites passed, recording 285 individual PASS lines plus the year simulation. Sandboxed macOS logged a system certificate lookup error at headless startup. No test uses the network. A teardown warning was traced to WAV playback cut short by a forced battle result. The integration harness now mutes effects during accelerated tests. Windowed play still has sound.
+- Run `zsh tools/check_hq.zsh` on macOS. All twelve isolated Godot suites passed, recording 313 individual PASS lines plus the year simulation. Sandboxed macOS logged a system certificate lookup error at headless startup. No test uses the network. A teardown warning was traced to WAV playback cut short by a forced battle result. The integration harness now mutes effects during accelerated tests. Windowed play still has sound.
 - The controls test drives Godot buttons and keys through a real viewport. It signs a contract, enters placement, handles the warning and plays out the first battle with automated aim. Other integration checks explicitly force battle results to test transitions.
 - The shipping-only 364-day script ended with 780 paid orders and $515,854. A separate 52-week headquarters scenario reached the stake on day 181. El Dorado challenged on day 263 and won uncontested. That scenario pays staff, tracks services, runs the rivals and buys fleet upgrades. It supplies some buildings and staff for free, dismisses prompts, skips attacks and signs simple orders. Neither run validates a human win time or the optimal strategy.
-- Windowed `tests/test_hq_view.gd` on Apple M3 Pro at 1280 × 800 with Metal Forward+ uses five-second samples. The 40 FPS third-person cap gave 39.58 FPS with 25 troops and 40.19 FPS in the opening of a 100-troop raid with 40 residents. Overhead, maximum zoom and the large estate averaged 30.39, 30.38 and 30.39 FPS under the 30 FPS cap. These runs do not measure sustained thermal load.
+- Windowed `tests/test_hq_view.gd` on Apple M3 Pro at 1280 × 800 with Metal Forward+ uses five-second samples. The 30 FPS cap applies to both views. The moving camera averaged 30.39 FPS. Overhead and survey views averaged 30.39 and 30.05 FPS. A 25-soldier raid averaged 30.16 FPS. The late estate with 40 residents and 240 trees averaged 29.99 FPS and a 100-troop attack averaged 29.70 FPS with a 39.46 ms 95th percentile. These runs do not measure sustained thermal load.
 
 ### Next playtest
 
 - Check the real time to first sale, first defense, first partnership and first radio hire. Test high-speed raids and the late game over a long session. Tune the 55–112 hour attack interval, rival palace timing and partner support costs against real player feedback.
-- Headquarters is a new ruleset. The full legacy founder skill tree, custom founder setup, scripted fishing and mine stories and inland international market expansion remain in the archived game. The new level system unlocks buildings. Council visits share a defense scenario. Competitors use aggregate accounts and milestone estimates. They do not simulate individual workers or compete for each export offer.
+- Headquarters is a new ruleset. Custom founder setup, scripted fishing and mine stories and inland international market expansion remain in the archived game. The new level system unlocks buildings. Council visits share a defense scenario. Competitors use aggregate accounts and milestone estimates. They do not simulate individual workers or compete for each export offer.
 - Each vehicle has one destination. Home roads use weighted paths. The external leg to a partner uses distance and an optional rail spur. The chart is schematic. Carts illustrate traffic while home production uses a continuous rate. Vehicles and crates do not individually navigate every obstruction. A future pass could extend those routes.
 - Celebrations use prewritten choices. Microphone speeches remain deferred. No microphone data is collected.
 

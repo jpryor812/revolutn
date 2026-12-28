@@ -5,18 +5,15 @@ const CREAM=Color("fbf1d6")
 const GOLD=Color("f9ce59")
 const GROUPS={
 	"Company":["Ledger","History"],
-	"Operations":["Production","Works","Research"],
-	"Commerce":["Shipping","Market","Fleet"],
-	"Settlement":["Hiring","Build","Defense"],
-	"Republic":["Villages","Recruiting","Republic"]
+	"Operations":["Production","Logistics","Works","Research"],
+	"Commerce":["Shipping","Manifest","Fleet","Market"],
+	"Settlement":["Hiring","Settlement","Build","Defense"],
+	"Republic":["Villages","Recruiting","Competition","Republic"]
 }
 var g
-var sidebar=PanelContainer.new()
-var stack=VBoxContainer.new()
-var body=VBoxContainer.new()
-var scroll=ScrollContainer.new()
-var nav=HBoxContainer.new()
-var tabs=HBoxContainer.new()
+var sidebar
+var body
+var scroll
 var header=HBoxContainer.new()
 var footer=HBoxContainer.new()
 var clock=Label.new()
@@ -32,8 +29,11 @@ var since=0.
 var hover_at=0.
 var flash_time=0.
 var working=false
-var stamina:ProgressBar
-var endurance:Label
+var stamina
+var skills
+var quickshot
+var ammo
+var roster_stamp=0
 
 func edge(node,anchors,offsets):
 	for i in 4:
@@ -63,26 +63,17 @@ func setup(game):
 	header.add_child(conditions)
 	conditions.add_theme_font_size_override("font_size",14)
 	conditions.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	for speed in [0,1,2,4,8]:
+	for speed in [0,.5,1,2,4,8]:
 		make_button(header,"Ⅱ" if not speed else str(speed)+"×",change_speed.bind(speed),false,"Pause   •   Space" if not speed else "Campaign speed",false)
 	make_button(header,"Save",g.save_game,false,"F5",false)
 	make_button(header,"Load",g.load_game,false,"F9",false)
-	sidebar=panel(Paper.LEDGER,[0,0,.595,1],[0,60,0,-50],stack,sidebar)
-	stack.add_child(nav)
-	stack.add_child(tabs)
-	stack.add_child(scroll)
-	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-	var pad=MarginContainer.new()
-	pad.add_theme_constant_override("margin_right",12)
-	pad.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	scroll.add_child(pad)
-	body.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation",5)
-	pad.add_child(body)
-	sidebar.hide()
+	sidebar=load("res://scripts/hq/estate_journal.gd").new()
+	add_child(sidebar)
+	sidebar.connect_estate(self)
+	body=sidebar.body
+	scroll=sidebar.scroll
 	panel(GREEN,[0,1,1,1],[0,-50,0,0],footer)
-	for link in [["Journal  L","Ledger"],["Build  B","Build"],["Crew","Hiring"],["Shipping","Shipping"],["Villages  M","Villages"],["Defense","Defense"]]:
+	for link in [["Ledger  L","Ledger"],["Build  B","Build"],["Hiring","Hiring"],["Shipping","Shipping"],["Villages  M","Villages"],["Defense","Defense"]]:
 		make_button(footer,link[0],g.toggle_page.bind(link[1]),false,"",false)
 	make_button(footer,"View  Tab",g.switch_view,false,"Switch between headquarters and third person",false)
 	footer.add_child(banner)
@@ -96,21 +87,19 @@ func setup(game):
 	alert.add_theme_color_override("font_color",CREAM)
 	alert.add_theme_stylebox_override("normal",Paper.sheet(GREEN,GOLD,2,12))
 	alert.hide()
-	stamina=ProgressBar.new()
-	endurance=Label.new()
+	stamina=preload("res://scripts/ui/vitals.gd").new()
 	add_child(stamina)
-	edge(stamina,[0,1,0,1],[18,-80,232,-64])
-	add_child(endurance)
-	edge(endurance,[0,1,0,1],[18,-107,232,-82])
-	endurance.add_theme_font_size_override("font_size",15)
-	endurance.add_theme_color_override("font_color",CREAM)
-	endurance.add_theme_color_override("font_outline_color",GREEN)
-	endurance.add_theme_constant_override("outline_size",6)
-	endurance.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	stamina.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	stamina.show_percentage=false
-	stamina.add_theme_stylebox_override("background",Paper.sheet(GREEN,CREAM,1,0,4))
-	stamina.add_theme_stylebox_override("fill",Paper.sheet(GOLD,GREEN,1,0,4))
+	edge(stamina,[.5,1,.5,1],[-192,-111,192,-53])
+	quickshot=preload("res://scripts/ui/focus_overlay.gd").new()
+	add_child(quickshot)
+	ammo=Label.new()
+	add_child(ammo)
+	edge(ammo,[1,1,1,1],[-362,-112,-18,-56])
+	ammo.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	ammo.add_theme_color_override("font_color",CREAM)
+	ammo.add_theme_color_override("font_outline_color",GREEN)
+	ammo.add_theme_constant_override("outline_size",5)
+	ammo.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	add_child(pop)
 	pop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	pop.color=Color(0.03,.08,.06,.6)
@@ -125,9 +114,25 @@ func setup(game):
 	dialog.add_theme_constant_override("separation",14)
 	pop.hide()
 
+func open_skills():
+	if skills:return
+	skills=preload("res://scripts/hq/estate_skills.gd").new()
+	skills.attach(g)
+	add_child(skills)
+	g.cursor()
+
+func close_skills():
+	if not skills:return
+	skills.hide()
+	skills.queue_free()
+	skills=null
+	if g.page:refresh()
+	g.cursor()
+
 func change_speed(v):
 	g.paused=v==0
 	if v: g.speed=float(v)
+	else:g.combat.shooter.cancel()
 	g.cursor()
 
 func empty(node):
@@ -220,6 +225,14 @@ func table(headers,rows):
 			grid.add_child(l)
 		i+=1
 
+func roster_version():
+	# Training fractions tick constantly. The visible grid changes only on
+	# promotions, shift boundaries, assignments, changes in staff or services.
+	var rows=[]
+	for p in g.s.people:
+		rows.append([p.id,p.status,p.role,p.level,g.town.locked(p)])
+	return hash([rows,g.s.passengers.size(),g.town.shortages,g.town.desk.petition,g.land.revision,g.town.desk.arrears,g.town.desk.last_sales,g.economy.e.today.close])
+
 func refresh():
 	if working:return
 	working=true
@@ -232,28 +245,30 @@ func refresh():
 	if current!=g.page:
 		old=0
 		current=g.page
-		empty(nav)
-		empty(tabs)
-		for group in ([] if g.landing.opening else GROUPS):
-			var pages=GROUPS[group]
-			make_button(nav,group,g.show_page.bind(pages[0]),false,"",true,current in pages)
-			if current in pages:
-				for key in pages:make_button(tabs,key,g.show_page.bind(key),false,"",true,current==key)
-		if not g.landing.opening:make_button(nav,"Close",g.close_page,false,"Esc",false)
+		sidebar.select_page(current)
 	empty(body)
 	g.draw_panel(self,current)
+	if current=="Hiring":roster_stamp=roster_version()
 	scroll.set_deferred("scroll_vertical",old)
 	working=false
 	since=0.
 
 func frame(dt):
 	var motion=g.combat.motion
-	stamina.visible=g.third and not pop.visible and not g.page and (motion.sprinting or motion.stamina<100.)
-	endurance.visible=stamina.visible
+	var gun=g.combat.shooter
+	stamina.visible=g.third and not pop.visible and not g.page
+	quickshot.visible=stamina.visible
+	quickshot.show_state(gun.focus)
 	if stamina.visible:
-		endurance.text="Catching breath" if motion.exhausted else "Stamina"
-		stamina.value=motion.stamina
-		stamina.get_theme_stylebox("fill").bg_color=Color("ee7353") if motion.exhausted else GOLD
+		stamina.hp=g.combat.hp
+		stamina.stamina=motion.stamina*.01
+		stamina.winded=motion.exhausted
+		stamina.focus=quickshot.energy
+		stamina.focus_ready=quickshot.ready_to_use
+		stamina.queue_redraw()
+	ammo.visible=stamina.visible and g.combat.player.armed and not g.combat.mount
+	if ammo.visible:
+		ammo.text="%s    %d / %d\n%s"%["Rifle" if g.combat.raid.rifle else "Revolver",gun.mag,maxi(0,g.s.ammo-gun.mag),"Reloading…" if gun.reloading() else ("R  Reload    •    Q  Split Second" if g.battle else "Bananas")]
 	since+=dt
 	flash_time-=dt
 	alert.visible=flash_time>0.
@@ -261,11 +276,12 @@ func frame(dt):
 		if button is Button:button.visible=not g.landing.opening
 	var s=g.s
 	var n=g.population()
-	var rate="0.1×" if g.battle else ("¼×" if g.third else "%d×"%g.speed)
+	var rate="0.1×" if g.battle else ("¼×" if g.third else str(g.speed)+"×")
 	clock.text="BANANA COMPANY    •    Week %d   %s    %s"%[s.week,g.clock_text(),"Paused" if g.frozen() else ("Welcome" if g.landing.opening else rate)]
 	stats.text="$%d    Wood %d    Stone %d    Metal %d    •    Lv %d    %d / %d XP"%[s.cash,s.wood,s.stone,s.metal,s.level,s.xp,g.goal()]
 	conditions.text="People %d   Beds %d   Food %d   Water %d   Joy %d / %d\n%s"%[n,s.beds,s.food,s.water,s.happy,g.need(),g.condition_line()]
 	conditions.add_theme_color_override("font_color",Paper.LABEL_RED if s.short_since>=0 else GREEN)
-	banner.text=g.status()
-	if sidebar.visible and not g.landing.opening and since>1.5 and not pop.visible and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		refresh()
+	banner.text=g.status() if g.page!="Ledger" else "Revenue  $%d     Expenses  $%d     Net  $%d"%[s.revenue,s.expenses,s.revenue-s.expenses]
+	if sidebar.visible and not g.landing.opening and not g.frozen() and since>1.5 and not pop.visible and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		since=0.
+		if not is_instance_valid(sidebar.comparing) and (current!="Hiring" or roster_stamp!=roster_version()):refresh()

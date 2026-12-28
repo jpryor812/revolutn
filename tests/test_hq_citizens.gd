@@ -16,7 +16,7 @@ func run():
 	var d=t.desk
 	check(s.people.size()==12 and s.beds==12 and s.food==14 and s.water==14 and s.happy==50 and s.short_since<0,"Opening needs covered")
 	g.show_page("Hiring")
-	check(g.ui.body.get_child_count()>12,"Roster renders")
+	check(g.ui.body.find_children("*","Button",true,false).filter(func(b):return b.has_meta("person")).size()==g.s.people.size()*(g.ROLES.size()-1),"Roster renders every job for each citizen")
 	var p=s.people[0]
 	t.select(p.id)
 	g.ui.refresh()

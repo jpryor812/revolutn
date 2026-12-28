@@ -145,7 +145,9 @@ func part_under_crosshair() -> Dictionary:
 	var space := player.get_world_3d().direct_space_state
 	var best := {}
 	var best_score := INF
-	for alien in player.get_tree().get_nodes_in_group("aliens"):
+	var estate := player.has_method("focus_targets")
+	var targets: Array = player.focus_targets() if estate else player.get_tree().get_nodes_in_group("aliens")
+	for alien in targets:
 		if not alien.get("rig") or not alien.is_alive():
 			continue
 		var to: Vector3 = alien.global_position + Vector3.UP - cam.origin
@@ -166,7 +168,9 @@ func part_under_crosshair() -> Dictionary:
 			if score >= best_score:
 				continue
 			var spot: Vector3 = near[1] + (near[0] - near[1]).limit_length(float(part[2]) * 0.8)
-			if not space.intersect_ray(PhysicsRayQueryParameters3D.create(cam.origin, spot, 1, [player.get_rid()])).is_empty():
+			if estate:
+				if player.focus_blocked(cam.origin,spot):continue
+			elif not space.intersect_ray(PhysicsRayQueryParameters3D.create(cam.origin, spot, 1, [player.get_rid()])).is_empty():
 				continue
 			best_score = score
 			best = {"alien": alien, "bone": part[0], "at": bone.affine_inverse() * rig.sk.to_local(spot), "head": part[3]}

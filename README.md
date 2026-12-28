@@ -2,7 +2,7 @@
 
 ## Puerto Platanera settlement campaign
 
-After the dock introductions, you have 12 residents, 40 trees, one cart, a schooner and $8,000 on an 800 × 800 m estate. The headquarters scene opens by default. Your scouts find villages. You can travel to a council or fight a convoy without crossing an open world.
+You arrive with $8,000 and meet ten residents. Two more arrive after the first grove goes in. The headquarters scene opens by default. Your scouts find villages. You can travel to a council or fight a convoy without crossing an open world.
 
 ### Play on Mac
 
@@ -10,29 +10,33 @@ After the dock introductions, you have 12 residents, 40 trees, one cart, a schoo
 cd ~/Downloads/settlement-defender-game/banana-company && zsh "Play Banana Company.command"
 ```
 
-Use Godot 4.7.2. Choose **Land at the dock** to arrive in third person. Press **E** near Captain Hale. Wait for the small boat on the right, then speak to Bruno and Emilio individually and choose a job for each. The campaign clock waits for these introductions. **P** returns you to the pier during introductions. **Start in management** skips the crossing and starts with both already employed. Existing headquarters saves resume without a new introduction. F5 saves between engagements and F9 loads the manual save. On Mac use fn if needed. The campaign writes its own manual and automatic saves. The original open-world campaign uses separate files.
+Use Godot 4.7.2. Choose **Land at the dock** to arrive in third person. Walk up the main road into town. Press **E** near Doña Remedios by the yellow office. Buy the land for $1,000, then place the marked 40-tree grove for $440 and 32 wood. Return to the pier, welcome Bruno and Emilio individually and open Hiring. Assign both new arrivals, then confirm. All twelve residents are available in the same grid. The introduction waits for you. Press **P** to return to the current step.
+
+**Start in management** skips the crossing and starts with both already employed. Existing headquarters saves resume without a new introduction. F5 saves between engagements and F9 loads the manual save. On Mac use fn if needed. The campaign writes its own manual and automatic saves. The original open-world campaign uses separate files.
 
 | Control | Action |
 |---|---|
 | WASD, wheel, middle drag | Pan and zoom overhead |
 | Tab | Walk the estate or return overhead |
-| L, B, M | Journal, construction, village chart |
-| Space | Pause or resume, including after preparing defenses |
+| L, B, M | Ledger, construction, village chart |
+| U | Founder Skills. Select upgrades and confirm with Enter. Esc discards unconfirmed choices. |
+| Space | Jump on foot or pause and resume overhead |
 | Left click, drag, R, right click | Place, lay a line, rotate, finish |
 | Esc | Cancel placement, close a panel, leave a peaceful visit or pause |
 | E | Meet a passenger, inspect a nearby building, talk to a chair, revive a citizen or use a field gun |
-| Shift, C, H | Sprint, crouch, use a banana for 10 health |
-| Hold left mouse in battle | Fire |
+| Shift, C, Ctrl, X | Sprint, toggle crouch, hold crouch, take cover |
+| Right mouse, left mouse, R, H | Aim, shoot, reload, eat a banana for 10 HP |
+| Q, E, left mouse | Enter Split Second, mark a target, fire the volley. Q cancels. |
 
-Later, radio applicants arrive by boat too. Pick **Meet at the dock** or find them later in **Crew**. Talk to them before accepting or declining. Soldier knockouts give XP only. A successful convoy interception can still bring in the cargo.
+Later, radio applicants arrive by boat too. Pick **Meet at the dock** or find them later in **Hiring**. Talk to them before accepting or declining. Soldier knockouts give XP only. A successful convoy interception can still bring in the cargo.
 
-**First defense.** After both hires, Captain Hale warns you of six soldiers on the north road. Join the guards immediately or review defenses with the clock paused. Press Space to run the one-hour countdown. Aim with the mouse and hold left click to fire. Your guards use the same banana supply. Press H to heal or E beside a downed citizen to revive them. The debrief leads into Shipping. Starting in management skips this lesson and keeps the normal patrol schedule.
+**First defense.** After both hires, Doña Remedios sends you to the office workbench to craft your revolver. Build the warehouse and the two north road barricades to start the warning for six soldiers. Join the guards immediately or review defenses with the clock paused. Press Space to run the one-hour countdown. Hold right click to aim and click left to shoot. Your guards use the same banana supply. Press H to heal or E beside a downed citizen to revive them. The debrief leads into Shipping. Starting in management skips this lesson and keeps the normal patrol schedule.
 
-**First week.** Open Shipping and test a contract. A signature creates demand. Full loads or the final batch leave automatically, and buyers pay on arrival. Production shows what will remain after dispatch. Fleet lists the cart cycle and the time until each ship delivers. The Ledger shows the next payment and midnight payroll and upkeep.
+**First week.** Open Shipping and test a contract. A signature creates demand. Full loads or the final batch leave automatically, and buyers pay on arrival. Production shows what will remain after dispatch. Logistics shows cart routes. Fleet and Manifest show ship deliveries. The Ledger shows the next payment and midnight payroll and upkeep.
 
-Use **Build → Company** to place a scouting office. Builders work in order. **Operations → Works** shows time left, repair options and clearing orders. In **Hiring**, click a resident to change jobs or see what they contribute. A 72-hour shortage can cost you a worker.
+Use **Build → Company** to place a scouting office. Builders work in order. **Operations → Works** shows time left, repair options and clearing orders. In **Hiring**, hover over any job to compare output and wages. Click to assign or click the green cell to leave a worker free. A 72-hour shortage can cost you a worker.
 
-Open **Villages** after a scout makes contact. Check the required materials before visiting. Walk up to the chair and press E. Victory earns a partnership for 3% of gross contract sales. Buy or redirect transport under **Fleet** to collect goods. The partner handles subsequent raids using the aid you provide.
+Open **Villages** after a scout makes contact. Check the required materials before visiting. Walk up to the chair and press E. Victory earns a partnership for 3% of gross contract sales. Buy or redirect transport under **Operations → Logistics** to collect goods. The partner handles subsequent raids using the aid you provide.
 
 Watch **Republic** for the five milestone groups and rival progress. The palace requires 20 milestones, at least 3 per group and $500,000. The final battle mobilizes all available residents.
 

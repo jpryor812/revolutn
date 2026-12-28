@@ -1,4 +1,5 @@
 extends Node
+const Founder=preload("res://scripts/town/founder.gd")
 ## A village is contacted by scouts, funded once, then allied only by a win.
 ## Keep stable indices across save/load because the fleet uses them as routes.
 const Chart=preload("res://scripts/hq/council_map.gd")
@@ -79,6 +80,7 @@ func retarget():
 func search_time():
 	if not g.sites("scout") or not g.power("scout"):return INF
 	var speed=(1.+g.power("scout"))*(1.5 if g.sites("embassy") else 1.)
+	if Founder.owned(g.s,35):speed*=1.25
 	return (36. if c.goal==0 else 144.)/speed
 
 func tick(hours):
@@ -165,10 +167,12 @@ func strength(i):
 func soldiers(i,count):
 	return 6+mini(i,8)+mini(18,count*2)
 
+func partner_rate():return 2 if Founder.owned(g.s,32) else 3
+
 func terms(i):
 	var v=villages[i]
 	var d=SITES[i]
-	return DISTRICTS[v.kind][3]+"\n\n"+("Your contribution is paid." if v.pledged else "One-time contribution   •   $%d and %d %s."%[d[7],d[6],d[5]])+"\n%d soldiers   •   3%% of every gross contract payment after victory."%strength(i)+"\n"+benefit(v)
+	return DISTRICTS[v.kind][3]+"\n\n"+("Your contribution is paid." if v.pledged else "One-time contribution   •   $%d and %d %s."%[d[7],d[6],d[5]])+"\n%d soldiers   •   %d%% of every gross contract payment after victory."%[strength(i),partner_rate()]+"\n"+benefit(v)
 
 func benefit(v):
 	var perks=DISTRICTS[v.kind]
@@ -219,12 +223,13 @@ func result(won):
 	if g.mission=="cart" and c.cart_size>0 and c.convoy<0:
 		c.cart_size=0
 		if won:
-			var n=g.reward("crates",24)
-			g.reward("metal",12)
-			g.reward("wood",20)
+			var lots=3 if Founder.owned(g.s,37) else 2
+			var n=g.reward("crates",12*lots)
+			g.reward("metal",6*lots)
+			g.reward("wood",10*lots)
 			g.reward("ammo",90)
 			g.earn(14)
-			g.note("Wagon seized   •   %d/24 crates fit, +12 metal, +20 wood, +90 bananas"%n)
+			g.note("Wagon seized   •   %d/%d crates fit, +%d metal, +%d wood, +90 bananas"%[n,12*lots,6*lots,10*lots])
 		return
 	if g.mission!="village" or c.selected<0:return
 	var i=int(c.selected)
@@ -245,7 +250,7 @@ func result(won):
 	v.attack=g.now()+240.+i*7.
 	v.threat=8+i
 	g.earn(24)
-	g.note(v.name+" joined   •   3% of gross contract sales. Assign a vehicle in Fleet.")
+	g.note(v.name+" joined   •   %d%% of gross contract sales. Assign a vehicle in Logistics."%partner_rate())
 
 # Projection mutates the forecast copy only. Match live harvests, failed
 # defenses and fishing bonuses before each simulated collection.
@@ -333,17 +338,17 @@ func panel(ui,_key):
 	ui.heading("Scout reports    •    %d scouts   /   %d combined levels"%[crew.size(),g.power("scout")])
 	if c.convoy>g.now():
 		ui.row("Government freight   •   %d guards"%c.cart_size,"%.1f h to intercept"%(c.convoy-g.now()))
-		ui.action("Intercept    •    24 crates, wood, metal and ammunition",intercept,g.battle)
+		ui.action("Intercept    •    %d crates, wood, metal and ammunition"%(36 if Founder.owned(g.s,37) else 24),intercept,g.battle)
 	if not g.sites("scout"):ui.text("Build a scouting office in Build → Company. Additional scouts and higher levels shorten searches.")
 	elif not crew:ui.text("Assign a scout in Hiring to start searching.")
 	elif c.goal>=0:
 		ui.row("Survey   •   "+DISTRICTS[villages[int(c.goal)].kind][0],"%d%%    /    %.1f h left"%[floori(100*c.search),speed*(1.-c.search)])
 	else:ui.text("All currently qualified districts have been surveyed.")
-	ui.buttons([["Construction",g.show_page.bind("Build")],["Hiring",g.show_page.bind("Hiring")],["Fleet routes",g.show_page.bind("Fleet")]])
+	ui.buttons([["Construction",g.show_page.bind("Build")],["Hiring",g.show_page.bind("Hiring")],["Logistics",g.show_page.bind("Logistics")]])
 	var n=0
 	for i in villages.size():
 		if villages[i].partner:n+=1
-	ui.heading("Island districts    •    %d partners   /   %d%% of gross sales"%[n,n*3])
+	ui.heading("Island districts    •    %d partners   /   %d%% of gross sales"%[n,n*partner_rate()])
 	if ui.get("body")!=null:
 		var chart=Chart.new()
 		ui.body.add_child(chart)
@@ -397,7 +402,7 @@ func detail(ui,i):
 	ui.row("Waiting for pickup","%d / %d crates   •   %d received"%[v.stock,v.capacity,v.collected])
 	if v.pending>0:ui.row("Waiting for room at HQ","%d extra crates"%v.pending)
 	var assigned=g.s.vehicles.filter(func(rig):return rig.partner==i).size()
-	ui.row("Collection route","%d vehicles"%assigned if assigned else "No vehicle assigned   •   Fleet routes")
+	ui.row("Collection route","%d vehicles"%assigned if assigned else "No vehicle assigned   •   Logistics")
 	ui.row("Loyalty","%d / 100"%v.loyalty+("    •    "+v.last if v.last!="" else ""))
 	ui.row("Patrol strength    •    %d"%(v.security+int(v.loyalty/20)),"Raid strength %d in %.1f h"%[v.threat,v.attack-g.now()] if v.warned else "No recent sighting")
 	ui.text("The village handles its own defense. Each loss costs 20 loyalty. At zero, the village withdraws.")

@@ -1,4 +1,5 @@
 extends Node
+const Founder=preload("res://scripts/town/founder.gd")
 ## A paid shipment is a delivery, never the signature or the dispatch.
 const Routes=preload("res://scripts/hq/econ_routes.gd")
 const Paper=preload("res://scripts/hq/econ_panel.gd")
@@ -83,12 +84,12 @@ func offers():
 	for b in g.sites("farm"):volume+=40
 	var next=mini(6,1+int(day/6.)+int(g.s.level/3.))
 	var variants=g.s.varieties
-	for i in 5:
+	for i in (6 if Founder.owned(g.s,3) else 5):
 		var port=PORTS[i] if i<=1 else PORTS[1+(day+i-1)%next]
 		var fruit="Gros Michel"
 		if i==3 and variants.size()>1:fruit=variants[1+day%(variants.size()-1)]
 		var premium=maxi(0,variants.find(fruit))
-		var n=[50,100,maxi(140,volume),maxi(40,volume/2),maxi(300,volume*3)][i]
+		var n=[50,100,maxi(140,volume),maxi(40,volume/2),maxi(300,volume*3),maxi(50,volume/2)][i]
 		if premium>0:n=mini(500,n)
 		var base=5+(day+i)%3+int(port[2])*3+premium*3
 		if i==1:base+=1
@@ -97,7 +98,9 @@ func offers():
 		e.offers.append({"id":e.id,"city":port[0],"hours":port[1],"tier":port[2],"n":n,"fruit":fruit,"base":base,"sent":0,"delivered":0,"window":72+port[1]+i*12})
 
 func price(o):
-	var rate=roundi(o.base*(1.+minf(.5,.025*g.power("salesperson")))*100.)/100.
+	var bonus=1.05 if Founder.owned(g.s,0) else 1.
+	if Founder.owned(g.s,33) and o.fruit not in ["Gros Michel","Cavendish"]:bonus*=1.2
+	var rate=roundi(o.base*bonus*(1.+minf(.5,.025*g.power("salesperson")))*100.)/100.
 	return minf(rate,6.) if o.fruit=="Cavendish" else rate
 
 func suitable(hull,o):
@@ -112,11 +115,13 @@ func bill():
 	for rig in g.s.vehicles:amount+=Routes.RIGS[rig.kind][4]
 	return amount
 
+func share_rate():return 2 if Founder.owned(g.s,32) else 3
+
 func shares():
-	return mini(100,g.s.villages.filter(func(v):return v.partner).size()*3)
+	return mini(100,g.s.villages.filter(func(v):return v.partner).size()*share_rate())
 
 func slots():
-	return e.fleet.size()*2+int(shares()/3.)
+	return e.fleet.size()*2+g.s.villages.filter(func(v):return v.partner).size()
 
 func propose(o):
 	inspect(o)
@@ -169,11 +174,14 @@ func route(i,dest):
 	rig.travel=0.
 	recompute()
 
+func lot_price(key,n):
+	return roundi(SUPPLIES[key]*n*(.85 if Founder.owned(g.s,1) else 1.))
+
 func supply(key,n):
 	if n<=0:return
 	road.sync(g)
 	if key=="crates" and stockroom()<n:return
-	if not g.pay(SUPPLIES[key]*n):return
+	if not g.pay(lot_price(key,n)):return
 	if key=="crates":add_crates(n)
 	else:g.reward(key,n)
 	g.note("Hale delivered %d %s"%[n,key])
@@ -204,6 +212,7 @@ func recompute():
 		if drivers<workers.size():
 			var w=workers[drivers]
 			hours=road.hours(rig,int(w.skills.get("farmer",w.level)))
+			if Founder.owned(g.s,17) and rig.kind in ["small","large"]:hours*=.8
 			if not is_inf(hours):drivers+=1
 		var throughput=24.*Routes.RIGS[rig.kind][2]/hours
 		if rig.partner<0:capacity+=throughput
@@ -211,9 +220,11 @@ func recompute():
 	var trees=0
 	for n in road.crop.values():trees+=n
 	var factor=g.s.bonus*(1.+.1*g.sites("irrigation").size()+.05*g.sites("fertilizer").size())
+	if Founder.owned(g.s,13):factor*=1.+minf(.2,.002*trees)
+	if Founder.owned(g.s,27):factor*=1.15
 	var possible=(trees+road.disconnected)*4.*factor
 	var farm=(workers.size()*65.+farmers*15.)*factor/(1.+road.farm_distance/250.)
-	var packing=float(road.pack)
+	var packing=float(road.pack)*(1.5 if Founder.owned(g.s,14) else 1.)
 	var vessels=0.
 	var demand=0
 	var unmet={}
@@ -279,6 +290,10 @@ func charge(n):
 	if g.pay(n):return
 	e.arrears=int(e.get("arrears",0))+n
 
+func shelf_life():
+	var hours=48 if road.chill==0 else (144 if Founder.owned(g.s,11) else 96)
+	return hours+(12 if Founder.owned(g.s,29) else 0)
+
 func step(book,vehicles,villages,now,dt,live):
 	# Council ticks before the economy in the campaign. Forecast only into
 	# the cloned villages and lots, never the live council's stock.
@@ -296,7 +311,7 @@ func step(book,vehicles,villages,now,dt,live):
 			if e.get("arrears",0)>0:g.note("Fleet suspended • settle upkeep in Fleet.")
 	if live and e.get("arrears",0)>0 and g.pay(e.arrears):e.arrears=0
 	var today=book.today
-	var spoil=96 if road.chill>0 else 48
+	var spoil=shelf_life()
 	while book.lots and book.lots[0].born+spoil<=now:
 		var bad=book.lots.pop_front().n
 		today.rotted+=bad
@@ -310,6 +325,7 @@ func step(book,vehicles,villages,now,dt,live):
 			var gross=roundi(o.price*o.delivered)-roundi(o.price*(o.delivered-boat.load))
 			var cut=roundi(float(gross)*shares()*.01)
 			today.paid+=gross-cut
+			today.partner=today.get("partner",0)+cut
 			if live:
 				g.reward("cash",gross)
 				g.s.sales+=gross
@@ -324,6 +340,7 @@ func step(book,vehicles,villages,now,dt,live):
 		if o.delivered==o.n:book.signed.erase(o)
 		elif o.due<=now:
 			var fee=ceili((o.n-o.delivered)*o.price*.1)
+			today.fees=today.get("fees",0)+fee
 			book.signed.erase(o)
 			if live:
 				charge(fee)
@@ -392,18 +409,18 @@ func inspect(offer):
 		step(book,vehicles,villages,clock,.25,false)
 	preview={"id":job.id,"tested":g.now(),"sent":job.sent,"landed":job.delivered,"hours":clock-g.now()}
 
-func project():
+func project(days=2):
 	var copy=e.duplicate(true)
 	var vehicles=g.s.vehicles.duplicate(true)
 	var villages=g.s.villages.duplicate(true)
 	var clock=g.now()
 	var day=floori(clock/24.)
 	var totals=[copy.today]
-	var end=(day+2)*24.
+	var end=(day+days)*24.
 	while clock<end-.0001:
 		var dt=minf(.25,end-clock)
 		clock+=dt
 		if clock>=end:break
 		step(copy,vehicles,villages,clock,dt,false)
-		if copy.day!=day and totals.size()<2:totals.append(copy.today)
+		if copy.day==day+totals.size():totals.append(copy.today)
 	return totals

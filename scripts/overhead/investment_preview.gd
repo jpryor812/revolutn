@@ -45,7 +45,7 @@ func schedule():
 	show_comparison()
 
 func show_comparison():
-	as_of=journal.office.town.trade.now()
+	as_of=journal.game.now() if journal.has_method("estate_preview") else journal.office.town.trade.now()
 	popup=make_panel(explanation)
 	if not popup:
 		dismiss()
@@ -308,7 +308,7 @@ static func display(key,v):
 
 func make_panel(original:String) -> PanelContainer:
 	if change.is_empty() or not is_instance_valid(journal): return null
-	var result=compare(journal,change)
+	var result=journal.estate_preview(change) if journal.has_method("estate_preview") else compare(journal,change)
 	if result.is_empty(): return null
 	var panel=PanelContainer.new()
 	panel.add_theme_stylebox_override("panel",Paper.sheet(Color("fff8e6"),Color("175446"),2,12,5))
@@ -335,7 +335,7 @@ func make_panel(original:String) -> PanelContainer:
 			else: cell.size_flags_horizontal=SIZE_EXPAND_FILL
 			grid.add_child(cell)
 	stack.add_child(HSeparator.new())
-	for line in [original,result.note,"Daily profit averages today and four forecast days. Excludes upfront costs and future offers."]:
+	for line in [original,result.note,result.get("footnote","Daily profit averages today and four forecast days. Excludes upfront costs and future offers.")]:
 		if line=="" or line=="Compare before deciding": continue
 		var note=Paper.label(line,12,Color("655942"),ThemeDB.fallback_font,true)
 		note.custom_minimum_size.x=345

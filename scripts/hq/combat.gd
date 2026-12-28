@@ -1,4 +1,5 @@
 extends Node3D
+const Founder=preload("res://scripts/town/founder.gd")
 ## Campaign hours trigger warnings. Movement, volleys and rescues use real seconds.
 const Actor=preload("res://scripts/hq/combat_actor.gd")
 const Site=preload("res://scripts/hq/combat_site.gd")
@@ -24,6 +25,7 @@ var overlay
 var site
 var saved_home=Vector3.ZERO
 var mount={}
+var shooter=preload("res://scripts/hq/estate_shooter.gd").new()
 var motion=preload("res://scripts/hq/founder_motion.gd").new()
 var foes=[]
 var friends=[]
@@ -55,6 +57,8 @@ func setup(game):
 	player=Actor.new()
 	add_child(player)
 	player.outfit("player")
+	add_child(shooter)
+	player.gun=shooter
 	var layer=CanvasLayer.new()
 	add_child(layer)
 	layer.layer=4
@@ -73,6 +77,8 @@ func restore():
 	if not g.s.has("defense"):
 		g.s.defense={"hp":100,"rifle":false,"raids":0,"due":g.now()+54.,"warned":false,"kind":"infantry","size":6,"rescue":0,"last":"No raid yet."}
 	hp=int(raid.hp)
+	shooter.reset_gun()
+	shooter.focus.energy=shooter.focus.MAX
 	player.rig.set_gun("hunting_rifle" if raid.rifle else "38_revolver")
 	raid.rescue=0
 	for p in g.s.people:
@@ -158,6 +164,7 @@ func equip(which):
 				g.s.metal-=8
 				g.s.wood-=5
 				raid.rifle=true
+				shooter.reset_gun()
 				player.rig.set_gun("hunting_rifle")
 
 func ransom(id):
@@ -189,7 +196,7 @@ func panel(ui,key):
 	ui.buttons([["Open 1 crate  +%d"%(50 if g.sites("ammo") else 30),equip.bind("ammo")],["Hale  +60   $30",equip.bind("hale"),g.s.cash<30]])
 	if raid.rifle:ui.row("Equipped","Banana rifle   •   Double damage")
 	else:ui.action("Craft rifle   •   Armory, 5 wood and 8 metal",equip.bind("rifle"),not g.sites("armory") or g.s.metal<8 or g.s.wood<5)
-	ui.text("Hold left click to fire. Shift sprints, Space jumps, C crouches and H uses a banana for 10 HP. Revive a downed resident with E before troops take them.")
+	ui.text("Hold right click to aim. Click to fire. R reloads. Q slows time, E marks, click fires the volley. X takes cover, C crouches and H heals. Revive a downed resident with E before troops take them.")
 	for p in g.s.people:
 		if p.status=="captured":ui.action("Exchange $200 for "+p.name,ransom.bind(p.id),g.s.cash<200)
 
@@ -268,7 +275,11 @@ func camera_point(eye:Vector3,desired:Vector3):
 		var o=solid(pt,true)
 		if o and (o.shape.size.y>1. or o.building.get("kind","")!=""):break
 		at=probe
-	player.visible=at.distance_squared_to(eye)>.64
+	# Pull in immediately at a wall, ease back as the shoulder clears it.
+	var reach=at.distance_to(eye)
+	shooter.camera_reach=minf(reach,shooter.camera_reach+get_process_delta_time()*5.)
+	at=eye.move_toward(at,shooter.camera_reach)
+	player.visible=shooter.camera_reach>.8
 	return at
 
 func solid(pt,friend=false):
@@ -318,6 +329,7 @@ func obstructed(a:Vector3,b:Vector3,high=false,from_muzzle=false):
 	return false
 
 func clear_units():
+	shooter.cancel()
 	motion.reset()
 	for a in foes+friends:a.queue_free()
 	foes.clear()
@@ -344,6 +356,7 @@ func free_spot(pt):
 func start(kind,strength):
 	clear_units()
 	mode=kind
+	shooter.reset_gun()
 	raid.stolen=0
 	rebuild()
 	running=true
@@ -353,6 +366,7 @@ func start(kind,strength):
 	batch=0
 	next_wave=0.
 	pending=maxi(1,int(strength))
+	if not site and Founder.owned(g.s,34):pending=maxi(1,pending-g.s.villages.filter(func(v):return v.partner).size())
 	var towers=g.sites("tower") if not site else []
 	var guards=0
 	var base=Vector2(0,13) if site else Vector2(0,-12)
@@ -366,7 +380,7 @@ func start(kind,strength):
 	for p in g.s.people:
 		if p.status!="active":continue
 		var guard=p.role=="guard"
-		if site and mode!="palace" and (not guard or guards>=3):continue
+		if site and mode!="palace" and (not guard or guards>=(4 if Founder.owned(g.s,18) else 3)):continue
 		var i=friends.size()
 		var a=Actor.new()
 		add_child(a)
@@ -460,23 +474,27 @@ func can_walk(pt):
 func step_hero(dt):
 	if not g.third:player.show()
 	player.velocity=Vector3.ZERO
-	var duck=Input.is_key_pressed(KEY_C) and not mount
+	var duck=(shooter.crouch_toggled or Input.is_key_pressed(KEY_CTRL)) and not mount
 	if mount and (mount.hp<=0 or not g.third):mount={}
 	if not g.third or player_down or mount:
 		motion.reset()
 		motion.fatigue(dt,false)
 	if g.third and not g.page and not player_down:
 		player.rotation.y=g.yaw
+		shooter.advance(dt)
+		duck=duck or (shooter.tucked and not shooter.aiming)
 		if not mount:motion.move(self,dt,duck)
+		shooter.view(dt,duck)
 		if g.has_method("update_camera"):g.update_camera()
 		var forward=-g.camera.global_basis.z
 		player.aim=player.position+Vector3.UP*1.5+forward*50
-		if running and not g.build.selected and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):fire()
+		if running and mount and not g.build.selected and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):fire()
 	player.pose(dt,g.camera,duck,motion)
 	if g.third and not motion.air and player.rig.footfall and player.velocity.length_squared()>1.:
 		Sfx.play(self,"step",player.position,-14.)
 
 func context_hint():
+	if shooter.focus.active or not running:return ""
 	if player_down:return "Knocked out   •   Recovering in %d s"%ceili(player_down)
 	if mount:return ("Mortar   •   Five bananas per blast" if mount.kind=="mortar" else "Gatling   •   Hold fire")+"     E   Leave gun"
 	var downed=aid_target()
@@ -487,11 +505,11 @@ func context_hint():
 		for a in friends:
 			if a.person.status=="down":return "Run to %s with Shift   •   Press E nearby to revive before capture"%a.person.name
 		if elapsed<4.:return "Watch the bend on the right   •   Aim with the mouse"
-		if elapsed<12.:return "Hold the north road   •   Aim with the mouse and hold left click to fire"
+		if elapsed<12.:return "Hold the north road   •   Aim with right click   •   Click to fire   •   Q Split Second"
 		if elapsed<16.:return "Two body hits or one headshot   •   Your guards fire automatically"
 	var gun=near_post()
 	if gun:return "E   Operate "+Catalog.ITEMS[gun.kind].title
-	return "Hold left click   Fire     •     C   Crouch     •     H   Heal     •     E   Revive"
+	return "Left click   Fire     •     C   Crouch     •     H   Heal     •     E   Revive"
 
 func aid_target():
 	for a in friends:
@@ -505,6 +523,10 @@ func near_post():
 
 func input(event):
 	if not g.third or g.page or player_down or g.build.selected or g.paused:return false
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_C and not mount:
+		shooter.crouch_toggled=not shooter.crouch_toggled
+		return true
+	if player.armed and not mount and shooter.input_event(event):return true
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode==KEY_H:
 			if hp<100 and g.s.ammo>0:
@@ -539,9 +561,13 @@ func mortar_landing(origin:Vector3,ray:Vector3,reach:float):
 
 func fire():
 	if player.cooldown>0. or not running:return
+	if not mount:shooter.fire()
+	else:release_shot({})
+
+func release_shot(mark):
 	var mortar=mount and mount.kind=="mortar"
 	var cost=5 if mortar else 1
-	player.cooldown=1.55 if mortar else (.13 if mount else (.38 if raid.rifle else .31))
+	player.cooldown=1.55 if mortar else ((.104 if Founder.owned(g.s,9) else .13) if mount else 1./shooter.weapon.rate)
 	if g.s.ammo<cost:
 		Sfx.play_ui(self,"empty",-9.)
 		return
@@ -552,11 +578,15 @@ func fire():
 	var origin=cam.global_position
 	var muzzle=player.rig.muzzle_position()
 	if mount:muzzle=ground(g.pos(mount))+Vector3.UP*2.2
-	var reach=110. if mount or raid.rifle else RANGE
+	var reach=110. if mount else shooter.weapon.range
 	var hit=null
 	var head=false
 	# Camera-based aim, but the projectile may not cross a wall to reach it.
-	for foe in foes:
+	if mark:
+		if not obstructed(muzzle,mark.point-Vector3.UP*1.35,false,true):
+			hit=mark.alien
+			head=mark.head
+	for foe in ([] if mark else foes):
 		if foe.hp<=0:continue
 		var to=foe.position+Vector3.UP-origin
 		var along=to.dot(ray)
@@ -569,11 +599,21 @@ func fire():
 		hit=foe
 		head=delta.y>1.56
 	var end=hit.position+Vector3.UP*(1.75 if head else 1.2) if hit else g.aim_point()
+	if mark:end=mark.point
 	if mortar and not hit:end=mortar_landing(origin,ray,reach)
 	Fruit.shot(self,muzzle,end,Callable(),1.5 if mount else 1.)
 	Sfx.play(self,"rifle" if mount or raid.rifle else "shot",muzzle,-6.)
 	if mortar:blast(end,6.,3)
-	elif hit:damage(hit,2 if head or raid.rifle else 1)
+	elif hit:
+		var opening=not hit.has_meta("founder_hit")
+		hit.set_meta("founder_hit",true)
+		if opening and Founder.owned(g.s,7):hit.slow=2.
+		var multiplier=2 if opening and Founder.owned(g.s,30) else 1
+		damage(hit,multiplier*(2 if head or raid.rifle else 1))
+		if opening and Founder.owned(g.s,36):
+			for other in foes:
+				if other!=hit and other.position.distance_squared_to(hit.position)<=9.:damage(other,1)
+		if hit.hp<=0:shooter.focus.energy=minf(shooter.focus.MAX,shooter.focus.energy+shooter.focus.KILL_GAIN)
 
 func blast(center,radius,limit):
 	var n=0
@@ -589,6 +629,7 @@ func blast(center,radius,limit):
 
 func damage(a,points):
 	if a.hp<=0:return
+	if a.hero and hp<25 and Founder.owned(g.s,8):points=roundi(points*.6)
 	a.hp=maxi(0,a.hp-points)
 	if a.enemy:
 		overlay.hit=.17
@@ -602,7 +643,8 @@ func damage(a,points):
 		overlay.hurt=.36
 		Sfx.play(self,"hurt",a.position,-10.)
 		if hp==0:
-			player_down=10.
+			player_down=5. if Founder.owned(g.s,19) else 10.
+			shooter.cancel()
 			player.knock()
 			mount={}
 			g.note("Knocked out   •   Use the armory to improve your rifle and bring guards.")
@@ -696,7 +738,7 @@ func march(a,dt):
 	a.position=ground(p+step)
 
 func sheltered(a):
-	if a.hero and Input.is_key_pressed(KEY_C):return true
+	if a.hero and (shooter.crouch_toggled or Input.is_key_pressed(KEY_CTRL) or (shooter.tucked and not shooter.aiming)):return true
 	for t in traps:
 		if t.kind=="trench" and g.pos(t).distance_to(planar(a.position))<2:return true
 	return false
@@ -827,7 +869,7 @@ func frame(dt):
 	if cache_size!=g.s.buildings.size() or structures_revision!=g.land.revision:
 		rebuild()
 		if not can_walk(planar(player.position)):player.position=free_spot(planar(player.position))
-	overlay.visible=running and g.third and not g.page and not g.paused
+	overlay.visible=(running or shooter.aiming or player.recoil>0.) and g.third and not g.page and not g.paused
 	if overlay.visible:
 		overlay.hit=maxf(0.,overlay.hit-dt)
 		overlay.hurt=maxf(0.,overlay.hurt-dt)

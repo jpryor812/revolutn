@@ -16,9 +16,13 @@ var nodes:=[]
 var pending:=[]
 var draft:Dictionary
 var c:Dictionary:
-	get:return community.c
+	get:return skill_state()
 var zoom:=1.
 var origin:=Vector2.ZERO
+
+func skill_state():return community.c
+
+func skill_effect(i):return F.EFFECTS[i]
 
 func _ready():
 	set_meta("dispose_after_close",true)
@@ -222,7 +226,7 @@ func sidebar():
 	stamp(i,center,49,CREAM)
 	txt("HYBRID SKILL" if i>=30 else F.BRANCHES[i/5].to_upper(),924,315,283,13,col,true)
 	txt(F.NAMES[i],924,346,283,22,INK,true,0,2)
-	txt(F.EFFECTS[i],924,396,282,15,INK,false,0,5)
+	txt(skill_effect(i),924,396,282,15,INK,false,0,5)
 	txt("REQUIRES",924,500,282,12,col,true)
 	for j in range(0,pair.size(),2):
 		var b=pair[j]

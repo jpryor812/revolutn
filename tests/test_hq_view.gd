@@ -6,11 +6,12 @@ func snap(key):
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png("user://hq-"+key+".png")
 	print("SAVED ",key," ",ProjectSettings.globalize_path("user://hq-"+key+".png"))
-func measure(key):
+func measure(key,moving=false):
 	var frames=[]
 	var start=Time.get_ticks_usec()
 	var last=start
 	while last<start+5000000:
+		if moving:g.yaw+=.027
 		await process_frame
 		var now=Time.get_ticks_usec()
 		frames.append((now-last)/1000.)
@@ -26,6 +27,9 @@ func run():
 	await snap("Welcome")
 	g.ui.choose(g.quick_start)
 	await snap("Ledger")
+	g.show_page("Skills")
+	await snap("Skills")
+	g.ui.close_skills()
 	for page in ["Production","Shipping","Hiring","Build","Villages","Republic"]:
 		g.show_page(page)
 		await snap(page)
@@ -40,6 +44,11 @@ func run():
 	g.center=Vector2(-12,40)
 	g.set_third(true)
 	await snap("Third")
+	var old_position=g.combat.player.position
+	g.combat.player.position=g.land.ground(Vector2(0,80))
+	await measure("turning on foot",true)
+	g.yaw=0.
+	g.combat.player.position=old_position
 	g.start_home("infantry",25)
 	await snap("Raid")
 	await measure("raid")

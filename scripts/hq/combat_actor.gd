@@ -20,6 +20,7 @@ var velocity=Vector3.ZERO
 var pose_dt=0.
 var slot=0
 var column_lane=0.
+var gun
 var route=PackedVector2Array()
 var blocked=false
 
@@ -57,6 +58,8 @@ func outfit(who,index=0,p={}):
 	hp=2 if enemy else 100
 	aim=position+Vector3(0,1.5,-30)
 
+func is_alive():return hp>0
+
 func knock():
 	if not rig.is_down(): rig.knock_out(global_basis.z)
 	if person:
@@ -91,7 +94,9 @@ func pose(dt,camera,crouched=false,motion=null):
 	var firing=recoil>.001
 	rig.update({"aim_point":aim,"velocity":velocity,"crouch":1. if crouched else 0.,"sprint":motion.sprinting if motion else velocity.length_squared()>42,
 		"air":1. if motion and motion.air else 0.,"land":motion.landing if motion else 0.,
-		"ready":1. if armed else 0.,"aiming":1. if firing else 0.,"recoil":recoil*5.,"flash":maxf(0.,recoil-.14)*16.},minf(.15,pose_dt))
+		"slide":1. if gun and gun.sliding else 0.,
+		"reload":1.-gun._reload_left/gun.weapon.reload if gun and gun.reloading() else -1.,
+		"ready":1. if armed else 0.,"aiming":1. if firing or (gun and gun.aiming) else 0.,"recoil":recoil*5.,"flash":maxf(0.,recoil-.14)*16.},minf(.15,pose_dt))
 	pose_dt=0.
 
 func face(to:Vector3):

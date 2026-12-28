@@ -1,4 +1,5 @@
 extends Node
+const Founder=preload("res://scripts/town/founder.gd")
 ## Daily company accounts and recruiting. The same named competitors bid for
 ## specialists, finance their own growth, and challenge for the palace.
 const NAMES=["Amalia Cruz","Nico Vélez","Mateo Rojas","Inés Duarte","Lola Santos","Jorge Oliva","Salma Vega","Hugo Melo","Rita Casas","Pilar López","Dario Quintero","Andrés Paz","Alma Flores","Rosa Méndez","Alba Silva","Lalo Ríos","Tomás Lago","Julio Fuentes"]
@@ -81,10 +82,16 @@ func daily():
 	if int(g.now()/24.)%8==3:open_contest()
 	if not g.battle and not g.mission and s.level>=2 and g.population()<12 and not g.sites("radio") and int(g.now()/24.)%5==2:arrive()
 
+func recruit_bonus():
+	var base=g.power("recruiter")+3*mini(1,g.sites("embassy").size())
+	if Founder.owned(g.s,20):base+=5
+	if Founder.owned(g.s,22):base+=mini(3,g.sites("park").size())
+	return base
+
 func score(c):
 	var s=g.s
 	var t=clampf((g.now()-c.start)/(c.close-c.start),0.,1.)
-	var scores=[c.daily*1.5+c.bid+floori(s.happy/10.)+g.power("recruiter")+3*mini(1,g.sites("embassy").size())]
+	var scores=[c.daily*1.5+c.bid+floori(s.happy/10.)+recruit_bonus()]
 	for i in 3:
 		var f=s.rivals[i]
 		scores.append(floori(t*(20+(i*7+c.id*11+int(s.seed))%15+mini(8,int(f.score/2.)))))
@@ -139,7 +146,7 @@ func recruitment(ui):
 		ui.table(["Company","Points"],rows)
 		ui.row("Salary   •   1.5 points per dollar","$%d / day   •   %.1f points"%[c.daily,c.daily*1.5])
 		ui.buttons([["− $1",adjust.bind(c,-1),c.daily<=0],["+ $1",adjust.bind(c,1)],["+ $5",adjust.bind(c,5)]])
-		ui.row("Pitches / morale / recruiting","%d   /   %d   /   %d"%[c.bid,int(s.happy/10.),g.power("recruiter")+3*mini(1,g.sites("embassy").size())])
+		ui.row("Pitches / morale / recruiting","%d   /   %d   /   %d"%[c.bid,int(s.happy/10.),recruit_bonus()])
 		ui.text("Highest score wins. Salary locks on signing. One pitch per day, each once.")
 		var buttons=[]
 		for option in [["Letter",15,2],["Call",40,4],["Dinner",90,6],["Boat",400,12]]:
@@ -173,7 +180,7 @@ func eligible():
 
 func tick(h):
 	if g.sites("radio") and g.power("recruiter")>0:
-		r.review+=h*(1.+.2*g.power("recruiter"))
+		r.review+=h*(1.+.2*g.power("recruiter"))*(1.25 if Founder.owned(g.s,21) else 1.)
 		if r.review>=72 and not g.battle and not g.mission:
 			r.review=0.
 			arrive()
@@ -199,6 +206,7 @@ func panel(ui,key):
 	var rows=[["Your company",r.marks.size(),g.s.orders,g.s.villages.filter(func(v):return v.partner).size(),g.s.cash]]
 	for f in g.s.rivals:rows.append([f.name,f.score,f.orders,f.partners,f.cash])
 	ui.table(["Company","Milestones","Orders","Partners","Cash"],rows)
+	if key=="Competition":return
 	var data=progress()
 	for i in 5:
 		ui.heading(GROUPS[i]+"    •    %d / 5"%ready_count(i))

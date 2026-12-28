@@ -536,11 +536,9 @@ func frame(dt):
 		info.wait+=dt
 		var obj=info.body
 		var far=g.camera and g.camera.global_position.distance_squared_to(obj.position)>1500.
-		if not info.first and info.wait<(.15 if far else .019):continue
+		# Move the body every frame. Only the distant bone poses run at a
+		# lower cadence, otherwise walkers jump a quarter metre at a time.
 		var duration=info.wait
-		# Place everyone immediately, then stagger distant skeleton updates.
-		info.wait=.03*(id%5) if info.first else 0.
-		info.first=false
 		var leg=info.travel+3.7+.19*(id%4)
 		var phase=fmod(id*3.21+clock,leg*2.)
 		var returning=phase>=leg
@@ -559,8 +557,11 @@ func frame(dt):
 			else:info.rig.play_gesture(gesture,true)
 			info.gesture=gesture
 		obj.position=ground(pos) if info.floor_y==null else Vector3(pos.x,info.floor_y,pos.y)
-		var turn=angle_difference(obj.rotation.y,yaw)/maxf(duration,.001)
+		var turn=angle_difference(obj.rotation.y,yaw)/maxf(dt,.001)
 		obj.rotation.y=yaw
+		if not info.first and duration<(.15 if far else .019):continue
+		info.wait=.03*(id%5) if info.first and far else 0.
+		info.first=false
 		var v=obj.basis.z*(6.*u*(1.-u)*1.53)
 		info.rig.update({"velocity":v,"yaw_rate":turn},minf(.15,duration))
 

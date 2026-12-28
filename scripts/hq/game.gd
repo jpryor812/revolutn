@@ -14,6 +14,8 @@ var town
 var race
 var ui
 var page=""
+var return_on_foot=false
+var foot_yaw=0.
 var third=false
 var paused=false
 var speed=1.
@@ -234,25 +236,36 @@ func pause_event(title,body,actions):
 
 func next_event():
 	if not battle and not ui.pop.visible and pending:
+		combat.shooter.cancel()
 		var ev=pending.pop_front()
 		ui.modal(ev[0],ev[1],ev[2])
 	cursor()
 
-func frozen():return paused or ui.pop.visible or (third and page!="") or (mission!="" and not battle)
+func frozen():return ui.skills!=null or paused or ui.pop.visible or (third and page!="") or (mission!="" and not battle)
 
 func cursor():
-	Input.mouse_mode=Input.MOUSE_MODE_CAPTURED if third and not paused and not ui.pop.visible and page=="" else Input.MOUSE_MODE_VISIBLE
+	Input.mouse_mode=Input.MOUSE_MODE_CAPTURED if third and not paused and not ui.skills and not ui.pop.visible and page=="" else Input.MOUSE_MODE_VISIBLE
 
 func toggle_page(key):
 	if page==key:close_page()
 	else:show_page(key)
 
 func show_page(key):
-	if landing.opening and key!=landing.required_page():return
+	if landing.opening and key!=landing.required_page() and key!="Ledger":return
 	if (mission!="" or battle) and key!="Defense":
 		note("Return to headquarters to manage the estate." if mission!="" else "Finish the raid to resume estate management.")
 		return
 	if build.selected:build.cancel()
+	if key=="Skills":
+		combat.shooter.cancel()
+		ui.open_skills()
+		return
+	if third and not battle and not mission:
+		foot_yaw=yaw
+		set_third(false)
+		return_on_foot=true
+		center=Vector2(-12,25)
+		zoom=110.
 	page=key
 	ui.refresh()
 	cursor()
@@ -260,22 +273,30 @@ func show_page(key):
 func close_page():
 	page=""
 	ui.refresh()
+	if return_on_foot:
+		return_on_foot=false
+		yaw=foot_yaw
+		set_third(true)
 	cursor()
 
 func draw_panel(book,key):
-	if landing.opening:
+	if landing.opening and key!="Ledger":
 		landing.panel(book)
 		return
 	match key:
-		"Production","Market","Shipping","Fleet":economy.panel(book,key)
+		"Production","Market","Shipping","Manifest","Logistics","Fleet":economy.panel(book,key)
 		"Build","Works":build.panel(book,key)
 		"Villages":council.panel(book,key)
 		"Defense":combat.panel(book,key)
-		"Hiring","Research":town.panel(book,key)
-		"Republic","Recruiting":race.panel(book,key)
+		"Hiring","Settlement","Research":town.panel(book,key)
+		"Republic","Recruiting","Competition":race.panel(book,key)
 		"Ledger":
 			var flow=economy.summary()
-			book.heading("Today   /   Week %d   •   %s"%[s.week,clock_text()])
+			book.sidebar.estate_ledger()
+			if landing.opening:
+				book.action("Return to introduction",close_page)
+				return
+			book.heading("Now   /   Week %d   •   %s"%[s.week,clock_text()])
 			book.table(["Revenue","Spent","Net","Cash"],[["$%d"%s.revenue,"$%d"%s.expenses,"$%d"%(s.revenue-s.expenses),"$%d"%s.cash]])
 			book.row("Midnight costs","$%d wages   •   $%d fleet"%[wages(),economy.bill()])
 			var outstanding=0
@@ -302,7 +323,7 @@ func draw_panel(book,key):
 			book.row("Housing and services",condition_line())
 			book.row("Defense",combat.summary())
 			book.row("Construction","%d waiting   •   %d builders"%[s.buildings.filter(func(b):return b.progress<1).size(),workers("builder").size()])
-			book.row("Village partnerships","%d   •   3%% each of gross contract sales"%s.villages.filter(func(v):return v.partner).size())
+			book.row("Village partnerships","%d   •   %d%% each of gross contract sales"%[s.villages.filter(func(v):return v.partner).size(),economy.share_rate()])
 			book.buttons([["Work queue",show_page.bind("Works")],["Citizen requests",show_page.bind("Hiring")],["Path to the palace",show_page.bind("Republic")]])
 			if s.orders==0 and not s.econ.signed:book.text("First sale    •    Sign a contract in Shipping. Your cart collects fruit automatically. Cash arrives at delivery.")
 			if not sites("scout") and not s.buildings.any(func(b):return b.kind=="scout"):
@@ -313,6 +334,12 @@ func draw_panel(book,key):
 				book.heading("Last seven days")
 				book.table(["Day","Revenue","Spent","Net"],s.books)
 		"History":
+			book.heading("Tasks in progress")
+			book.row("Next patrol",combat.summary())
+			book.row("Construction","%d unfinished"%s.buildings.filter(func(b):return b.progress<1).size())
+			for boat in s.econ.fleet:
+				if boat.load:book.row(boat.city+"   •   %d crates"%boat.load,"%.1f h"%(boat.at-now()))
+			book.buttons([["Work queue",show_page.bind("Works")],["Manifest",show_page.bind("Manifest")]])
 			book.heading("Company wire")
 			if not s.history:book.text("No dispatches yet.")
 			for message in s.history:book.text(message)
@@ -355,11 +382,12 @@ func step(h):
 func _notification(what):
 	if not ready_game or DisplayServer.get_name()=="headless":return
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:
+		combat.shooter.cancel()
 		Engine.max_fps=10
 		paused=true
 		cursor()
 	elif what==NOTIFICATION_APPLICATION_FOCUS_IN:
-		Engine.max_fps=40 if third else 30
+		Engine.max_fps=30
 		if paused and not ui.pop.visible:note("Paused while away   •   Space to resume")
 
 func _process(dt):
@@ -378,7 +406,7 @@ func _process(dt):
 		landing.frame(dt)
 	time_of_day()
 	var axis=Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W))).normalized()
-	if ui.pop.visible:axis=Vector2.ZERO
+	if ui.pop.visible or ui.skills:axis=Vector2.ZERO
 	if not third and not landing.opening:
 		center+=axis*zoom*dt*.57
 		center=center.clamp(Vector2(-400,-680),Vector2(400,120))
@@ -395,17 +423,18 @@ func update_camera():
 	# Keep depth precision over roads and boardwalks at survey heights.
 	camera.near=.12 if third else maxf(.5,zoom*.08)
 	if third:
-		var eye=combat.player.position+Vector3.UP*1.62
+		var gun=combat.shooter
+		var eye=combat.player.position+Vector3.UP*gun.eye
 		var dir=Basis(Vector3.UP,yaw)*Basis(Vector3.RIGHT,pitch)
-		camera.position=combat.camera_point(eye,eye+dir*Vector3(.62,.38,3.5))
+		camera.position=combat.camera_point(eye,eye+dir*Vector3(gun.CAM_SHOULDER,0.,gun.distance))
 		camera.rotation=Vector3(pitch,yaw,0)
 	else:
 		var p=land.ground(center)
 		if page:
-			p.x-=zoom*.31*get_viewport().get_visible_rect().size.aspect()
+			p.x-=zoom*.26*get_viewport().get_visible_rect().size.aspect()
 		camera.position=p+Vector3(0,zoom,zoom*.56)
 		camera.look_at(p)
-	camera.fov=66 if third else 49
+	camera.fov=combat.shooter.field if third else 49
 
 func aim_point(pointer_at=null):
 	var screen=get_viewport().get_visible_rect().size*.5 if third else (get_viewport().get_mouse_position() if pointer_at==null else pointer_at)
@@ -427,10 +456,14 @@ func switch_view():
 		s.erase("frame_estate")
 
 func set_third(value):
+	return_on_foot=false
 	third=value
-	Engine.max_fps=40 if third else 30
-	if third:close_page()
+	Engine.max_fps=30
+	if third:
+		combat.shooter.camera_reach=INF
+		close_page()
 	else:
+		if combat:combat.shooter.cancel()
 		if combat:center=Vector2(combat.player.position.x,combat.player.position.z)
 		yaw=0.
 	zoom=clampf(zoom,15.,650.)
@@ -446,6 +479,9 @@ func focus(p):
 
 func _unhandled_input(event):
 	if not ready_game or ui.pop.visible:return
+	if ui.skills:
+		ui.skills.keys(event)
+		return
 	if landing.opening and event is InputEventKey and event.keycode==KEY_P and event.pressed and not event.echo and landing.stage!="landing":
 		landing.resume_step()
 		return
@@ -453,8 +489,11 @@ func _unhandled_input(event):
 		if event is InputEventKey and event.pressed and event.keycode==KEY_SPACE and not event.echo:landing.finish_landing()
 		return
 	if third and event is InputEventMouseMotion and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
-		yaw-=event.relative.x*.003
-		pitch=clampf(pitch-event.relative.y*.003,-1.24,.72)
+		var sensitivity=combat.shooter.MOUSE_SENS*combat.shooter._zoom_scale(combat.shooter.ADS_SENS_SCALE)
+		yaw-=event.relative.x*sensitivity
+		var delta=-event.relative.y*sensitivity*.85
+		combat.shooter._recoil=maxf(0.,combat.shooter._recoil+minf(0.,delta))
+		pitch=clampf(pitch+delta,-1.2,.55)
 		return
 	if build.selected and build.input(event):return
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -462,15 +501,17 @@ func _unhandled_input(event):
 			KEY_ESCAPE:
 				if page:close_page()
 				elif mission and not battle:leave_site()
-				else:paused=not paused;cursor()
+				else:
+					combat.shooter.cancel()
+					paused=not paused
+					cursor()
 			KEY_SPACE:
 				if third and not paused:
 					if not page and not combat.player_down and not combat.mount:combat.motion.jump()
 				else:paused=not paused;cursor()
 			KEY_TAB:switch_view()
-			KEY_L:
-				if page:close_page()
-				else:show_page("Ledger")
+			KEY_L:toggle_page("Ledger")
+			KEY_U:toggle_page("Skills")
 			KEY_M:toggle_page("Villages")
 			KEY_B:
 				if landing.opening and landing.required_page()=="Build":landing.resume_step()
@@ -478,9 +519,10 @@ func _unhandled_input(event):
 			KEY_F5:save_game()
 			KEY_F9:load_game()
 			KEY_E:
-				if mission=="village" and not battle:council.interact()
+				if mission=="village" and not battle and not combat.shooter.focus.active:council.interact()
 				elif not battle and third and not page and not paused:
-					if not landing.talk() and not landing.opening:inspect_near()
+					if combat.shooter.focus.active:combat.input(event)
+					elif not landing.talk() and not landing.opening:inspect_near()
 				else:combat.input(event)
 			_:
 				if not frozen():combat.input(event)
@@ -518,7 +560,7 @@ func inspect_near():
 		note("Approach a building and press E.")
 		return
 	build.pin=best.id
-	show_page({"dock":"Market","office":"Ledger","scout":"Villages","lab":"Research","farm":"Production","packing":"Production","warehouse":"Production","radio":"Recruiting","stable":"Fleet","tower":"Defense"}.get(best.kind,"Works"))
+	show_page({"dock":"Market","office":"Ledger","scout":"Villages","lab":"Research","farm":"Production","packing":"Production","warehouse":"Production","radio":"Recruiting","stable":"Logistics","garage":"Logistics","station":"Logistics","tower":"Defense"}.get(best.kind,"Works"))
 
 func visit(kind):
 	if battle or mission!="":return

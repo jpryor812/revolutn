@@ -20,6 +20,7 @@ const PROJECTS={
 	"warehouse":["Warehouse   •   160 crates","Place storage between the packing shed and the pier. The cart needs somewhere to collect the harvest.",Vector2(-21,28),50.],
 	"barricade":["Two barricades   •   North road","Cover the bend that leads to the office. Your guards can fire from behind these barricades.",Vector2(5,-14),32.]
 }
+const PLAZA=Vector2(-3.5,14.)
 const DESK=Vector2(1.8,5.4)
 var marker
 
@@ -129,7 +130,17 @@ func set_stage(next):
 	if next=="incoming" and opening:g.yaw=-.68
 	if next in ["landing","hale"]:
 		passenger({"id":-1,"name":"Doña Remedios"})
-		guests[0].position=Vector3(1.14,.95,21.95)
+		guests[0].global_position=g.land.ground(PLAZA)
+		marker=Label3D.new()
+		add_child(marker)
+		marker.global_position=guests[0].global_position+Vector3.UP*3.1
+		marker.no_depth_test=true
+		marker.fixed_size=true
+		marker.pixel_size=.0008
+		marker.font_size=30
+		marker.outline_size=7
+		marker.modulate=Color("ffdf73")
+		marker.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 		guests[0].rig.play_gesture("wave")
 		if next=="landing":skiff("216b79")
 	else:
@@ -152,7 +163,7 @@ func go_to_pier():
 func enqueue(w):
 	g.s.passengers.append(w)
 	if not stage:set_stage("incoming")
-	g.pause_event("Morning ferry",w.name+" is coming to Puerto Platanera to look for work. Meet at the end of the commercial dock to discuss a job.",[["Meet at the dock",go_to_pier,berth==null],["Later   •   Crew",Callable()]])
+	g.pause_event("Morning ferry",w.name+" is coming to Puerto Platanera to look for work. Meet at the end of the commercial dock to discuss a job.",[["Meet at the dock",go_to_pier,berth==null],["Later   •   Hiring",Callable()]])
 
 func send_off():
 	# Back away from the landing to keep the passenger berth clear.
@@ -230,6 +241,10 @@ func frame(dt):
 		foam.hide()
 		for i in guests.size():guests[i].position=Vector3(1.37,.95,15.9+i*1.95)
 	var closest=nearby()
+	if stage in ["landing","hale"]:
+		var distance=ceili(hero.position.distance_to(guests[0].global_position))
+		marker.visible=stage=="hale" and distance>12
+		marker.text="▼   Doña Remedios   •   %d m"%distance
 	for a in guests:
 		a.face(hero.position-position)
 		a.pose(dt,g.camera)
@@ -254,10 +269,10 @@ func hint():
 		return PROJECTS[stage][0]+"    •    B to open construction"
 	if stage=="hiring":return "Assign both passengers a job and confirm." if g.page else "P   Reopen Hiring"
 	if stage=="workshop":return "Follow the road to the yellow office   •   E at the workbench   /   Shift sprint   /   Space jump   /   P go there"
-	if stage!="landing" and (g.combat.player.position-position).distance_to(Vector3(0,1,20))>14.:
+	if stage not in ["landing","hale"] and (g.combat.player.position-position).distance_to(Vector3(0,1,20))>14.:
 		return "The crew is waiting at the dock    •    P to return to the pier"
 	if stage=="landing":return "Puerto Platanera    •    Coming ashore    /    Space to skip crossing"
-	if stage=="hale":return "WASD to walk   •   Mouse to look   •   Meet Doña Remedios   •   E to talk   /   Shift sprint   /   Space jump"
+	if stage=="hale":return "Follow the road into the village   •   E to talk to Doña Remedios by the office   /   Shift sprint   /   Space jump"
 	if stage=="incoming":return "Look to the right of the pier   •   Wait for the passengers to step ashore"
 	return "Walk up to each passenger and press E to welcome them."
 
@@ -280,13 +295,21 @@ func talk():
 			line="The General’s men took my tools. Keep us safe and I’ll build whatever this village needs." if w.name=="Bruno" else "I know these groves. Give us protection from the soldiers and I’ll work for your company."
 			g.pause_event(w.name+"   /   At the pier","“"+line+"”",[["Welcome to the village",welcome.bind(w)],["Talk later",Callable()]])
 			return true
-		var opts=[["Welcome aboard   •   Choose a job",roles.bind(w)],["Talk later",Callable()]]
+		var opts=[["Welcome aboard   •   Open Hiring",hire_at_dock.bind(w)],["Talk later",Callable()]]
 		if not opening:opts.append(["Decline",resolve.bind(w,"")])
 		g.pause_event(w.name+"   /   "+w.role.capitalize()+" level "+str(w.level),"“"+line+"”\n\nSpare beds   %d      Food   %d      Water   %d"%[g.s.beds-g.population(),g.s.food-g.population(),g.s.water-g.population()],opts)
 	return true
 
+func hire_at_dock(w):
+	if opening:
+		roles(w) # Legacy tutorial saves from before the charter.
+		return
+	if w not in g.s.passengers:return
+	resolve(w,"idle")
+	g.show_page("Hiring")
+
 func roles(w):
-	g.pause_event("A job for "+w.name,"Choose a job. Each offer shows skill level and daily pay. You can reassign workers in Crew.",[["Back to the pier",Callable()]])
+	g.pause_event("A job for "+w.name,"Choose a job. Each offer shows skill level and daily pay. You can reassign workers in Hiring.",[["Back to the pier",Callable()]])
 	var grid=GridContainer.new()
 	grid.columns=3
 	g.ui.dialog.add_child(grid)
@@ -311,7 +334,7 @@ func resolve(w,job):
 		g.town.stats()
 		g.land.refresh()
 		g.economy.recompute()
-		g.note(w.name+" joined the "+job+" crew.")
+		g.note(w.name+"   •   Choose a job in Hiring." if job=="idle" else w.name+" joined the "+job+" crew.")
 	if guests:return
 	send_off()
 	reset()
@@ -361,7 +384,9 @@ func resume_step():
 		g.zoom=PROJECTS[stage][3]
 		g.show_page("Build")
 	elif stage=="hiring":
-		go_to_pier()
+		g.set_third(false)
+		g.center=Vector2(-11,24)
+		g.zoom=109.
 		g.show_page("Hiring")
 	elif stage=="workshop":
 		g.combat.motion.reset()
@@ -371,21 +396,7 @@ func resume_step():
 
 func panel(ui):
 	if stage=="hiring":
-		ui.heading("Hiring   /   New arrivals")
-		ui.text("Choose a job for each new arrival. Higher levels improve output and raise daily pay. Hover over a job to see what it does.")
-		var ready=true
-		for id in g.s.arrivals:
-			var w=g.s.people.filter(func(p):return p.id==id)[0]
-			ready=ready and w.role!="idle"
-			ui.heading(w.name+"    /    "+("Choose a job" if w.role=="idle" else w.role.capitalize()+"    $%d per day"%(2+w.level)))
-			var options=[]
-			for role in g.ROLES:
-				if role=="idle":continue
-				var lv=w.skills[role]
-				options.append(["%s   L%d   $%d"%[role.capitalize(),lv,2+lv],g.town.assign.bind(w,role),w.role==role,g.town.JOBS[role],w.role==role])
-			ui.buttons(options)
-		ui.row("Total daily wages","$%d"%g.wages())
-		ui.action("Confirm jobs   •   Speak with Doña Remedios",brief,not ready)
+		ui.sidebar.hiring_chart()
 	elif stage in PROJECTS:
 		var info=PROJECTS[stage]
 		var bill=g.build.price(g.Catalog.ITEMS[stage],plots(info[2]).size())
@@ -458,10 +469,11 @@ func welcome(w):
 	if guests:return
 	send_off()
 	set_stage("hiring")
-	resume_step()
+	g.pause_event("A job for everyone","“You’ve given us a place here. Now tell us where we can help.”\n\nOpen Hiring to see the whole village. Give both new arrivals a job. You can change other assignments here too.",[["Open Hiring   •   All residents",resume_step]])
 
 func brief():
 	g.close_page()
+	go_to_pier()
 	g.s.erase("arrivals")
 	set_stage("workshop")
 	g.pause_event("Doña Remedios   /   A promise to keep","“The General heard you’d landed. Apparently the word ‘corporation’ carries all the way to the palace. He’s sending six soldiers to take the village back.”\n\n“You’ve paid the families. Now prove you can protect them and we’ll stand with your company. There’s a workbench at the office. Make a revolver, put our harvest under cover and fortify the north road.”",[["Walk to the office",face_office],["Go straight to the workbench",resume_step]])

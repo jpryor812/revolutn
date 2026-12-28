@@ -26,6 +26,7 @@ func _draw():
 		draw_colored_polygon(PackedVector2Array([pt+dir*13,pt+n*8,pt-n*8]),Color("ff8563"))
 		draw_string(ThemeDB.fallback_font,pt+Vector2(-55,28),"%d m"%int(unit.position.distance_to(fight.player.position)),HORIZONTAL_ALIGNMENT_CENTER,110,16,Color.WHITE)
 	var info=fight.context_hint()
+	if not info:return
 	var width=minf(size.x-20,ThemeDB.fallback_font.get_string_size(info,0,-1,17).x+38.)
 	draw_rect(Rect2(c.x-width*.5,size.y-137,width,36),Color(.025,.12,.1,.9))
 	draw_string(ThemeDB.fallback_font,Vector2(0,size.y-113),info,HORIZONTAL_ALIGNMENT_CENTER,size.x,17,gold)

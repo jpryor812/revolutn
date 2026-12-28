@@ -64,7 +64,7 @@ func setup(m):
 	label(top,"BUSINESS JOURNAL",16,GREEN,true).add_theme_font_override("font",Paper.stencil())
 	button(top,"Journal guide",start_guide)
 	tabs.Skills=button(top,"Skills   U",open.bind("Skills"))
-	button(top,"Hide   L",hide)
+	button(top,"Hide   L",close_journal)
 	var grid=navigation
 	var main_tabs=GridContainer.new()
 	main_tabs.columns=5
@@ -101,6 +101,9 @@ func setup(m):
 	inset.add_child(body)
 	body.size_flags_horizontal=SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation",7)
+	hide()
+
+func close_journal():
 	hide()
 
 func label(parent,words,pt=14,color=Paper.INK,expand=true):
@@ -402,24 +405,39 @@ const MEANS={
 	"botanist":"Daily research. Needs bench.",
 	"recruiter":"Settlers come sooner. Needs a radio."}
 
-func staff_grid(i):
-	var t=office.town
-	var story=office.main.story
-	var crew=story.crew_book
+func staff_layout(columns,name_width):
 	# Names on the left, jobs beside them, row for row. It all fits: nothing scrolls sideways.
 	var both=HBoxContainer.new()
 	both.add_theme_constant_override("separation",3)
 	body.add_child(both)
 	var names=VBoxContainer.new()
 	names.add_theme_constant_override("separation",4)
-	names.custom_minimum_size.x=112
+	names.custom_minimum_size.x=name_width
 	both.add_child(names)
 	var grid=GridContainer.new()
-	grid.columns=i.grid.size()
+	grid.columns=columns
 	grid.add_theme_constant_override("v_separation",4)
 	grid.add_theme_constant_override("h_separation",3)
 	grid.size_flags_horizontal=SIZE_EXPAND_FILL
 	both.add_child(grid)
+	return [names,grid]
+
+func staff_cell(grid,title,callback,active,locked,tip,request,width,height,pt):
+	var b=button(grid,title,callback,active,locked,tip,request)
+	b.add_theme_font_size_override("font_size",pt)
+	b.custom_minimum_size=Vector2(width,height)
+	if not active and not b.disabled:
+		b.add_theme_stylebox_override("normal",Paper.sheet(CREAM,Color("ceb98f"),1,6,3))
+	b.size_flags_horizontal=SIZE_EXPAND_FILL
+	return b
+
+func staff_grid(i):
+	var t=office.town
+	var story=office.main.story
+	var crew=story.crew_book
+	var chart=staff_layout(i.grid.size(),112)
+	var names=chart[0]
+	var grid=chart[1]
 	var short={"logger":"Timber","shipper":"Sales","botanist":"Botany","recruiter":"Recruit"}
 	var corner=label(names,"Resident / job",13,GREEN,false)
 	corner.custom_minimum_size.y=ROW_HEAD
@@ -449,12 +467,7 @@ func staff_grid(i):
 			var title="%s\n%sL%d%s"%[t.job_output(p,job),"★ " if p.talent==job else "",lv,"" if p.get("special",false) else " · "+Town.wage_text(pay)]
 			var why=crew.job_block(p,job)
 			var opt={"text":title,"do":crew.assign.bind(p.id,job)}
-			var b=button(grid,title,act.bind(opt),active,why!="",(why+"\n" if why!="" else "")+story._job_tip(p,job)+("" if p.get("special",false) else "\n\nLevel %d   •   %s a day."%[lv,Town.wage_text(pay)]),["job",p.id,job] if why=="" else [])
-			b.add_theme_font_size_override("font_size",12)
-			b.custom_minimum_size=Vector2(CELL,ROW_CELL)
-			if not active and not b.disabled:
-				b.add_theme_stylebox_override("normal",Paper.sheet(CREAM,Color("ceb98f"),1,6,3))
-			b.size_flags_horizontal=SIZE_EXPAND_FILL
+			staff_cell(grid,title,act.bind(opt),active,why!="",(why+"\n" if why!="" else "")+story._job_tip(p,job)+("" if p.get("special",false) else "\n\nLevel %d   •   %s a day."%[lv,Town.wage_text(pay)]),["job",p.id,job] if why=="" else [],CELL,ROW_CELL,12)
 
 	var totals=crew.staffing_totals(i.grid)
 	for k in 2:
@@ -1083,7 +1096,7 @@ func assets_table(i):
 	cell.call("WHAT YOU OWN",14,GREEN,false,true)
 	cell.call("Count",12,GREEN,true)
 	cell.call("Value",12,GREEN,true)
-	var cash=office.town.money
+	var cash=i.cash_now if i.has("cash_now") else office.town.money
 	cell.call("    Cash on hand",12,ink)
 	cell.call("",12,ink,true)
 	cell.call("$%d"%cash,12,ink,true)

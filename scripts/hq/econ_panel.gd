@@ -14,7 +14,7 @@ func draw(sim,ui,key):
 				rows.append([pair[1],str(book[0][pair[0]]),str(book[1][pair[0]])])
 			ui.table(["Crates • projected","Today","Tomorrow"],rows)
 			ui.row("Stored now","%d / %d"%[sim.stock(e),sim.road.storage])
-			ui.row("Shelf life","96 hours" if sim.road.chill else "48 hours")
+			ui.row("Shelf life","%d hours"%sim.shelf_life())
 			ui.text("Forecast holds staffing, supply and signed orders constant. Future shop use and raid losses excluded.")
 			ui.heading("Capacity   •   crates per day")
 			ui.table(["Stage","Capacity"],[
@@ -22,7 +22,7 @@ func draw(sim,ui,key):
 				["Picking",str(floori(rates.farm))],["Packing",str(rates.pack)],["Transport",str(floori(rates.haul))],
 				["Fleet • fastest eligible runs",str(floori(rates.vessels))],["Orders left to load",str(rates.demand)]])
 			ui.text("Efficiency measures how much of a day's potential crop the slowest stage and signed demand can cover. 100% means capacity for every crate.")
-			ui.buttons([["Fleet & routes",g.show_page.bind("Fleet")],["Review buyers",g.show_page.bind("Shipping")],["Build",g.show_page.bind("Build")]])
+			ui.buttons([["Logistics",g.show_page.bind("Logistics")],["Fleet",g.show_page.bind("Fleet")],["Review buyers",g.show_page.bind("Shipping")],["Build",g.show_page.bind("Build")]])
 			for fruit in sim.road.crop:ui.row(fruit,"%d trees  •  %d stored"%[sim.road.crop[fruit],sim.stock(e,fruit)])
 		"Shipping":
 			ui.heading("Contracts   •   %d / %d"%( [e.signed.size(),sim.slots()] ))
@@ -62,15 +62,28 @@ func draw(sim,ui,key):
 						ui.text("%d short. Check fruit, cart routes and ship availability before signing."%(o.n-p.landed))
 					ui.text("Includes signed orders and partner routes. Assumes upkeep is paid. Retest after changes.")
 			ui.buttons([["Fleet",g.show_page.bind("Fleet")],["Buy supplies",g.show_page.bind("Market")]])
+		"Manifest":
+			ui.heading("Manifest   /   Signed orders")
+			var rows=[]
+			for order in e.signed:
+				var loaded=0
+				for boat in e.fleet:
+					if boat.load and boat.order==order.id:loaded+=boat.load
+				rows.append([order.city+"  •  "+order.fruit,order.n-order.delivered-loaded,loaded,order.delivered,"%.1f h"%(order.due-g.now())])
+			ui.table(["Destination","To load","At sea","Paid","Due in"],rows)
+			if not rows:ui.action("View open contracts",g.show_page.bind("Shipping"))
+			for boat in e.fleet:
+				if boat.load:ui.row(sim.HULLS[boat.kind][0]+" → "+boat.city,"%d crates   •   %.1f h to delivery"%[boat.load,boat.at-g.now()])
 		"Market":
 			ui.heading("Captain Hale   •   dock market")
 			ui.row("Gros Michel","%d open storage slots"%sim.stockroom())
 			for keyname in sim.SUPPLIES:
-				var price=sim.SUPPLIES[keyname]
+				var price=sim.lot_price(keyname,1)
 				ui.row(keyname.capitalize(),"$%d per unit"%price)
 				var opts=[]
 				for n in [1,10,50]:
-					opts.append(["Buy %d  $%d"%[n,n*price],sim.supply.bind(keyname,n),g.s.cash<n*price or (keyname=="crates" and n>sim.stockroom())])
+					var total=sim.lot_price(keyname,n)
+					opts.append(["Buy %d  $%d"%[n,total],sim.supply.bind(keyname,n),g.s.cash<total or (keyname=="crates" and n>sim.stockroom())])
 				ui.buttons(opts)
 			ui.action("Sell up to 10 crates • $2 each",sim.sell,sim.stock(e)<=e.reserve)
 			ui.row("Reserve at home",str(e.reserve))
@@ -87,6 +100,8 @@ func draw(sim,ui,key):
 				var lock=g.s.level<spec[5] or (spec[5]>=5 and not sim.road.fleet_access)
 				ui.row(spec[0]+" • Lv %d"%spec[5],"%d crates • $%d/day"%[spec[2],spec[4]])
 				ui.action("Buy $%d"%spec[1]+(" • Shipyard" if spec[5]>=5 else ""),sim.buy_ship.bind(kind),lock or e.fleet.size()>=6 or spec[1]>g.s.cash)
+			ui.action("Transport routes",g.show_page.bind("Logistics"))
+		"Logistics":
 			ui.heading("Transport routes")
 			ui.text("One farmer drives each vehicle automatically. Shorter routes and better roads reduce cycle time. A train needs connected tracks near packing, storage and dock.")
 			for i in g.s.vehicles.size():

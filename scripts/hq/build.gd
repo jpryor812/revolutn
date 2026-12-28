@@ -1,4 +1,5 @@
 extends Node3D
+const Founder=preload("res://scripts/town/founder.gd")
 const C=preload("res://scripts/hq/catalog.gd")
 var g
 var selected=""
@@ -227,10 +228,15 @@ func prioritize(b):
 	g.s.buildings.push_front(b)
 
 func rate(role):
-	return g.workers(role).size()*.65+g.power(role)*.35
+	var speed=g.workers(role).size()*.65+g.power(role)*.35
+	if role=="builder":
+		if Founder.owned(g.s,10):speed*=1.15
+		if Founder.owned(g.s,12):speed*=1.25
+	return speed
 
 func work_hours(kind):
 	var base=C.ITEMS[kind].hours
+	if kind=="farm" and Founder.owned(g.s,25):base*=.75
 	return base*.75 if kind=="farm" and not g.sites("nursery").is_empty() else base
 
 func duration(h):
@@ -261,11 +267,11 @@ func tick(h):
 			g.land.set_cleared(Vector2(task.x,task.z))
 			if job=="miner":
 				g.reward("stone",16)
-				g.reward("metal",5)
+				g.reward("metal",10 if Founder.owned(g.s,16) else 5)
 			else:g.reward("wood",24)
 			g.s.clearing.erase(task)
 			g.earn(2)
-			g.note("Cleared %s   •   %s"%[task.zone,"16 stone, 5 metal" if job=="miner" else "24 wood"])
+			g.note("Cleared %s   •   %s"%[task.zone,("16 stone, 10 metal" if Founder.owned(g.s,16) else "16 stone, 5 metal") if job=="miner" else "24 wood"])
 	var budget=h*rate("builder")
 	var changed=false
 	for b in g.s.buildings:

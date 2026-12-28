@@ -1,11 +1,12 @@
 extends RefCounted
 ## The estate uses a sampled height field rather than physics bodies. Use the
 ## original founder's acceleration, launch, air control and fatigue on it.
-const GRACE=.12
-const LAUNCH=8.2
-const GRAVITY=26.
-const SPRINT=7.4
-const RUN=5.2
+const Player=preload("res://scripts/player.gd")
+const GRACE=Player.COYOTE_TIME
+const LAUNCH=Player.JUMP_VELOCITY
+const GRAVITY=Player.GRAVITY
+const SPRINT=Player.SPRINT_SPEED
+const RUN=Player.JOG_SPEED
 var horizontal=Vector2.ZERO
 var vertical=0.
 var air=false
@@ -27,43 +28,55 @@ func reset():
 	sprinting=false
 
 func jump():
-	buffer=GRACE
+	buffer=Player.JUMP_BUFFER
 
 func fatigue(dt,pushing):
-	if stamina>=25.:exhausted=false
+	if stamina>=Player.STAMINA_RESUME:exhausted=false
 	sprinting=pushing and not exhausted
 	if sprinting and horizontal.length_squared()>1.:
-		stamina=maxf(0.,stamina-dt*12.)
-		recovery=1.
+		stamina=maxf(0.,stamina-dt*Player.STAMINA_DRAIN)
+		recovery=Player.STAMINA_REGEN_DELAY
 		if stamina==0.:
 			exhausted=true
 			sprinting=false
 	else:
 		recovery=maxf(0.,recovery-dt)
-		if recovery==0.:stamina=minf(100.,stamina+dt*22.)
+		if recovery==0.:stamina=minf(100.,stamina+dt*Player.STAMINA_REGEN)
 
 func move(c,dt,duck):
 	var dir=c.planar(c.move_dir)
 	var forward=dir.dot(Vector2(-sin(c.g.yaw),-cos(c.g.yaw)))
-	var boost=Input.is_key_pressed(KEY_SHIFT) and forward>.5 and not duck and c.player.recoil<=0.
+	var gun=c.shooter
+	var boost=Input.is_key_pressed(KEY_SHIFT) and forward>.5 and not duck and not gun.aiming and gun._since_shot>.3
+	if duck and sprinting and not air and horizontal.length()>=Player.SLIDE_MIN_SPEED and gun._slide_cooldown<=0.:
+		gun.velocity=Vector3(horizontal.x,0,horizontal.y)
+		gun._start_slide()
+	if gun.sliding:
+		if buffer>0. or not duck or gun.aiming or forward<-.55:
+			gun.sliding=false
+			gun._slide_cooldown=Player.SLIDE_COOLDOWN
+		else:
+			gun._slide(dt,not air,c.move_dir)
+			horizontal=c.planar(gun.velocity)
 	var steps=maxi(1,ceili(dt*120.))
 	for i in steps:
 		var h=dt/steps
 		fatigue(h,boost)
-		var speed=2.6 if duck else (SPRINT if sprinting else RUN)
-		step(c,h,dir*speed*(.8 if forward<-.1 else 1.))
+		var speed=Player.CROUCH_SPEED*(1.3 if gun.Founder.owned(c.g.s,15) else 1.) if duck else (Player.WALK_SPEED if gun.aiming else (SPRINT if sprinting else RUN))
+		step(c,h,dir*speed*(Player.BACKPEDAL_SCALE if forward<-.1 else 1.))
 	c.player.velocity=Vector3(horizontal.x,vertical,horizontal.y)
 
 func step(c,h,target):
 	landing=maxf(0.,landing-h*3.5)
+	if c.shooter.sliding:target=horizontal
 	if not air:
 		coyote=GRACE
-		var accel=62. if target.is_zero_approx() else 68.
+		var accel=Player.GROUND_DECEL if target.is_zero_approx() or (c.shooter.aiming and horizontal.length()>target.length()) else Player.GROUND_ACCEL
 		horizontal=horizontal.move_toward(target,h*accel*(1.45 if horizontal.dot(target)<0. else 1.))
 	elif not target.is_zero_approx():
 		var heading=target.normalized()
 		target=heading*maxf(target.length(),horizontal.dot(heading))
-		horizontal=horizontal.move_toward(target,14.*h)
+		horizontal=horizontal.move_toward(target,Player.AIR_ACCEL*h)
 	if buffer>0. and coyote>0.:
 		vertical=LAUNCH
 		coyote=0.
@@ -71,7 +84,7 @@ func step(c,h,target):
 		air=true
 	buffer=maxf(0.,buffer-h)
 	coyote=maxf(0.,coyote-h)
-	if air:vertical=maxf(-45.,vertical-h*GRAVITY*(1.15 if vertical<0. else 1.))
+	if air:vertical=maxf(-Player.TERMINAL_FALL,vertical-h*GRAVITY*(Player.FALL_GRAVITY_SCALE if vertical<0. else 1.))
 	var pos=c.player.position
 	var p=c.planar(pos)
 	for axis in 2:
