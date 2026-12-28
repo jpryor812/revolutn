@@ -539,7 +539,8 @@ func start_home(kind,strength):
 		combat.rebuild()
 		combat.player.position=combat.free_spot(post)
 	yaw=PI if kind=="naval" else (PI*.5 if kind in ["thieves","saboteurs"] else 0.)
-	pitch=-.018 if s.defense.get("tutorial",false) else -.08
+	if kind in ["infantry","pincer"]:yaw=-.54
+	pitch=-.12 if kind in ["infantry","pincer"] else -.08
 	fight(kind,strength)
 
 func finish_battle(won):

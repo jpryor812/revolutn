@@ -34,14 +34,15 @@ void fragment() {
 	float jitter=tuft-.5+(fleck-.5)*.72;
 	float apron=texture(wear,UV).r;
 	float shoulder=smoothstep(.06,.99,apron+jitter*.32);
-	float x=abs(p.x+.48*jitter);
+	// The CPU records the lane centre and slope correction for each terrain row.
+	float x=abs((p.x-UV2.x)/max(1.,UV2.y)+.48*jitter);
 	float wheel=1.-smoothstep(.19,.69,abs(x-1.02));
-	float track=(1.-smoothstep(1.55,2.85,x+jitter))*smoothstep(6.,15.,-p.y);
+	float track=(1.-smoothstep(1.9,3.1,x+jitter))*smoothstep(6.,15.,-p.y);
 	float plaza=1.-smoothstep(7.,12.,length(p*vec2(.93,.86))+jitter*2.);
 	float wide=smoothstep(55.,220.,CAMERA_POSITION_WORLD.y);
 	// At survey scale the thin wheel tracks otherwise disappear between pixels.
 	track*=mix(1.,1.32,wide);
-	float path=clamp(max(shoulder,max(track*(.53+wheel*.41),plaza*.89)),0.,1.);
+	float path=clamp(max(shoulder,max(track*(.68+wheel*.29),plaza*.89)),0.,1.);
 	vec3 base=mix(pasture,dust,max(straw*.21,path));
 	base*=1.-.17*smoothstep(.78,1.,apron);
 	base*=1.-wide*.18*smoothstep(.1,.94,apron);

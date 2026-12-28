@@ -32,10 +32,10 @@ func run():
 	g.close_page()
 	g.set_third(true)
 	g.build.choose("scout")
-	check(g.build.commit([Vector2(24,-20)]),"Place from third person")
+	check(g.build.commit([Vector2(56,0)]),"Place from third person")
 	g.set_third(false)
 	g.build.choose("church")
-	check(g.build.commit([Vector2(48,-20)]),"Place from overhead")
+	check(g.build.commit([Vector2(72,0)]),"Place from overhead")
 	g.build.cancel()
 	g.economy.sign(g.s.econ.offers[0].id)
 	var initial=g.s.cash

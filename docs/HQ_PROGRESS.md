@@ -36,13 +36,19 @@ After the builder changes, five-second frame samples on M3 Pro at 1280 × 800 av
 
 The dock introduction now continues into the first six-soldier patrol after both hires. The player can join the guards immediately or plan with the clock paused. The one-hour warning survives saves. The patrol uses regular combat and counts once toward the raid schedule. The debrief links to shipping, repairs and crew recovery. Management quick start retains the old schedule. The landing suite covers the countdown, healing, return to shipping and a forced loss. A windowed test confirmed the view down the north road and the transition into trade.
 
+### North road
+
+The village sits 2.35 metres above the low stretch of road. The main spur is 28 metres north of the office. The terrain, wheel tracks and two marching files share the curve in `north_pass.gd`. North patrols and the northern arm of a pincer follow it until close contact. Guards hold position as the column rounds the bend. Direct fire checks the ridge even from a tower. Mortars can fire over it.
+
+The seeded first collection test at 30 FPS recorded the first visible soldier at 5.5 seconds and all six by 7.5 seconds from the default camera. Run `tests/test_hq_pass.gd` in a window to save the approach and overhead views. The build checks use flat plots away from the pass and verify the spur rejects a grove.
+
 ### Timing and test evidence
 
 - One week takes 12 minutes at normal overhead speed. 52 weeks take 10.4 hours before speed controls, slowed play and pauses. Walking uses ¼ campaign speed and battle uses 10% speed with real-time controls. The application pauses and caps rendering at 10 FPS while unfocused.
-- Run `zsh tools/check_hq.zsh` on macOS. All eleven isolated Godot suites passed, recording 263 individual PASS lines plus the year simulation. Sandboxed macOS logged a system certificate lookup error at headless startup. No test uses the network. A teardown warning was traced to WAV playback cut short by a forced battle result. The integration harness now mutes effects during accelerated tests. Windowed play still has sound.
+- Run `zsh tools/check_hq.zsh` on macOS. All twelve isolated Godot suites passed, recording 269 individual PASS lines plus the year simulation. Sandboxed macOS logged a system certificate lookup error at headless startup. No test uses the network. A teardown warning was traced to WAV playback cut short by a forced battle result. The integration harness now mutes effects during accelerated tests. Windowed play still has sound.
 - The controls test drives Godot buttons and keys through a real viewport. It signs a contract, enters placement, handles the warning and plays out the first battle with automated aim. Other integration checks explicitly force battle results to test transitions.
 - The shipping-only 364-day script ended with 780 paid orders and $515,854. A separate 52-week headquarters scenario reached the stake on day 181. El Dorado challenged on day 263 and won uncontested. That scenario pays staff, tracks services, runs the rivals and buys fleet upgrades. It supplies some buildings and staff for free, dismisses prompts, skips attacks and signs simple orders. Neither run validates a human win time or the optimal strategy.
-- Windowed `tests/test_hq_view.gd` on Apple M3 Pro, Metal Forward+, 1280 × 800, used five-second samples. Approximately 30 FPS for the starter estate, 25-soldier patrol, larger estate with 40 citizens, 240 trees and six boats, and opening of a 100-soldier assault arriving in waves. The larger estate had a 34.7 ms 95th percentile frame time. This is a short stress check.
+- Windowed `tests/test_hq_view.gd` on Apple M3 Pro, Metal Forward+, 1280 × 800, used five-second samples. Approximately 30 FPS for the starter estate, 25-soldier patrol, larger estate with 40 citizens, 240 trees and six boats, and opening of a 100-soldier assault arriving in waves. The north road pass averaged 30.3–30.4 FPS across all five samples, with 95th percentile frame times at or below 33.8 ms. This is a short stress check.
 
 ### Next playtest
 

@@ -8,6 +8,7 @@ const Fruit=preload("res://scripts/fx/banana_fx.gd")
 const Sfx=preload("res://scripts/fx/sfx.gd")
 const Coast=preload("res://scripts/town/coastal_art.gd")
 const NAMES={"infantry":"North road patrol","naval":"Beach landing","thieves":"Warehouse thieves","saboteurs":"Demolition squad","pincer":"North and west assault","palace":"Palace guard","village":"Village defense","cart":"Convoy escort"}
+const Pass=preload("res://scripts/hq/north_pass.gd")
 const RANGE=70.
 const CAPTURE_TIME=25.
 const WALLS={"wall":1.,"steel_wall":.4,"stone_wall":.6,"gate":.75,"barricade":1.2}
@@ -85,7 +86,7 @@ func first_warning():
 	raid.warned=true
 	raid.due=g.now()+1.
 	g.pause_event("Captain Hale   /   The first collection",
-		"“Six soldiers are coming down the north road. The General still thinks this harvest belongs to him. Lupe and Beto are heading up there now.”\n\nYou have one game hour to prepare. Join the guards now or pause to review your crew. Your revolver and the guards share "+str(g.s.ammo)+" bananas.",
+		"“Six soldiers are coming around the ridge on the north road. The General still thinks this harvest belongs to him. Lupe and Beto are heading up there now.”\n\nYou have one game hour to prepare. Join the guards now or pause to review your crew. Your revolver and the guards share "+str(g.s.ammo)+" bananas.",
 		[["Join the guards now",join_patrol],["Review defenses   •   Pause time",plan_patrol]])
 
 func plan_patrol():
@@ -274,7 +275,21 @@ func solid(pt,friend=false):
 		if o.area.has_point(pt):return o
 	return {}
 
-func obstructed(a:Vector3,b:Vector3,high=false):
+# Sample the same ground the soldiers stand on. Even elevated positions
+# need a clear line over the ridge, while mortar arcs can still pass over it.
+func terrain_blocks(a:Vector3,b:Vector3)->bool:
+	if site:return false
+	var start=planar(a)
+	var end=planar(b)
+	if not Rect2(start,end-start).abs().grow(.1).intersects(Pass.BOUNDS):return false
+	var steps=ceili(start.distance_to(end)/1.25)
+	for i in range(1,steps):
+		var t=float(i)/steps
+		if g.land.height_at(start.lerp(end,t))>lerpf(a.y,b.y,t):return true
+	return false
+
+func obstructed(a:Vector3,b:Vector3,high=false,from_muzzle=false):
+	if terrain_blocks(a if from_muzzle else a+Vector3.UP*1.35,b+Vector3.UP*1.35):return true
 	if high:return false
 	var p=planar(a)
 	var diff=planar(b)-p
@@ -382,6 +397,7 @@ func send_wave():
 		var lateral=(i%9-4)*2.8+rng.randf_range(-.9,.9)
 		var depth=4.*floorf(i/9.)+rng.randf_range(0.,2.)
 		var pt=Vector2(lateral,-76-depth)
+		var lane=0.
 		if site:
 			pt=Vector2(lateral,-39-depth)
 			if mode=="palace" and batch>1:
@@ -393,6 +409,12 @@ func send_wave():
 		elif mode=="naval":pt=Vector2(-9+lateral,76-depth)
 		elif mode=="saboteurs" or (mode=="pincer" and i%2):pt=Vector2(-82-depth,lateral)
 		elif mode=="thieves":pt=Vector2(-68-depth,28+lateral)
+		elif mode in ["infantry","pincer"]:
+			# One file on each wheel track. Only the northern pincer uses the cut.
+			var rank=int(i/2) if mode=="pincer" else i
+			lane=-.95 if rank%2==0 else .95
+			pt.y=Pass.START-rank*1.68
+			pt.x=Pass.lane(pt.y)+lane
 		var a=Actor.new()
 		add_child(a)
 		a.position=free_spot(pt)
@@ -400,6 +422,7 @@ func send_wave():
 			a.set_meta("deck",Vector3((i%5-2)*.82,.76,-4.1+floori(i/5.)*1.92+.38*(i%2)))
 			a.position=active_ship.to_global(a.get_meta("deck"))
 		a.outfit("soldier",i+batch)
+		a.column_lane=lane
 		a.face(Vector3.ZERO)
 		a.cooldown=rng.randf_range(.5,2.)
 		foes.append(a)
@@ -463,7 +486,8 @@ func context_hint():
 		if hp<=65:return "H   Eat a banana for 10 HP    •    C   Crouch to reduce incoming hits"
 		for a in friends:
 			if a.person.status=="down":return "Run to %s with Shift   •   Press E nearby to revive before capture"%a.person.name
-		if elapsed<8.:return "Hold the north road   •   Aim with the mouse and hold left click to fire"
+		if elapsed<4.:return "Watch the bend on the right   •   Aim with the mouse"
+		if elapsed<12.:return "Hold the north road   •   Aim with the mouse and hold left click to fire"
 		if elapsed<16.:return "Two body hits or one headshot   •   Your guards fire automatically"
 	var gun=near_post()
 	if gun:return "E   Operate "+Catalog.ITEMS[gun.kind].title
@@ -540,7 +564,7 @@ func fire():
 		var delta=origin+ray*along-foe.position
 		var tolerance=.52+along*.012
 		if delta.y<-.18 or delta.y>2.18+tolerance*.2 or planar(delta).length()>tolerance:continue
-		if not mortar and obstructed(muzzle,foe.position,not mount.is_empty()):continue
+		if not mortar and obstructed(muzzle,foe.position,not mount.is_empty(),true):continue
 		reach=along
 		hit=foe
 		head=delta.y>1.56
@@ -687,6 +711,15 @@ func decide_enemy(a):
 		if a.hp<=0:return
 	var victim=closest(a.position,friends)
 	if hp>0 and (not victim or a.position.distance_to(player.position)<a.position.distance_to(victim.position)):victim=player
+	if a.column_lane!=0.:
+		var close=victim and a.position.distance_squared_to(victim.position)<19.*19. and not obstructed(a.position,victim.position,victim.tower)
+		if a.position.z<Pass.MOUTH and not close:
+			var z=a.position.z+1.9
+			var gradient=Pass.slope(z)
+			var x=Pass.lane(z)+a.column_lane*sqrt(1.+gradient*gradient)
+			seek(a,ground(Vector2(x,z)),3.85)
+			return
+		a.column_lane=0.
 	var building=nearest_asset(planar(a.position)) if not site and (mode in ["thieves","saboteurs"] or a.slot%5==0) else null
 	if building and (mode=="thieves" or not victim or a.position.distance_to(victim.position)>10.):
 		seek(a,ground(g.pos(building)),4.3)
@@ -719,11 +752,15 @@ func decide_friend(a):
 	if not enemy:
 		a.velocity=Vector3.ZERO
 		return
+	# Hold the mouth of the pass instead of charging over the blind ridge.
 	var reach=55. if a.tower else (34. if sight_bonus else 27.)
 	var gap=a.position.distance_to(enemy.position)
 	if gap>reach or obstructed(a.position,enemy.position,a.tower):
 		if not a.tower:
-			if not site and enemy.position.z>76. and a.position.z>=69.:a.velocity=Vector3.ZERO
+			if enemy.column_lane!=0.:
+				a.velocity=Vector3.ZERO
+				a.face(enemy.position)
+			elif not site and enemy.position.z>76. and a.position.z>=69.:a.velocity=Vector3.ZERO
 			else:seek(a,enemy.position,3.8)
 		return
 	a.velocity=Vector3.ZERO
@@ -743,7 +780,7 @@ func auto_fire():
 		if b.kind!="auto" or b.hp<=0 or gun_cool.get(b.id,0.)>elapsed or g.s.ammo<=0:continue
 		var at=ground(g.pos(b))+Vector3.UP*2.2
 		var a=closest(at,foes,46.)
-		if not a:continue
+		if not a or terrain_blocks(at,a.position+Vector3.UP*1.3):continue
 		gun_cool[b.id]=elapsed+.51
 		g.s.ammo-=1
 		Fruit.shot(self,at,a.position+Vector3.UP)

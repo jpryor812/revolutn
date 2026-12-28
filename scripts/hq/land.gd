@@ -8,6 +8,7 @@ const GroundShader=preload("res://scripts/hq/land_ground.gdshader")
 const Detail=preload("res://scripts/hq/land_detail.gd")
 const WaterShader=preload("res://scripts/hq/land_water.gdshader")
 const Houses=preload("res://scripts/hq/land_houses.gd")
+const Pass=preload("res://scripts/hq/north_pass.gd")
 const NW=Vector2(-440,-720)
 const STEP=2.
 const SIDE=441
@@ -69,7 +70,7 @@ func elevation(x:float,z:float,bank:float)->float:
 	var foothills=smoothstep(135.,360.,-z)*smoothstep(25.,115.,absf(x))
 	var mountains=foothills*(15.+36.*n+13.*sin(x*.033-z*.02))
 	var ridge=smoothstep(475.,690.,-z)*(29.+48.*n+10.*cos(.042*x))
-	var h=1.85+inland*maxf(-.4,2.+3.*n+mountains+ridge)
+	var h=1.85+inland*maxf(-.4,2.+3.*n+mountains+ridge)+Pass.rise(x,z)
 	# A gradual approach to the river valley and raised pasture.
 	var dx=absf(x-bank)
 	h=lerpf(.93,h,smoothstep(14.,90.,dx))
@@ -135,6 +136,8 @@ func surface():
 	var vs=PackedVector3Array()
 	var ns=PackedVector3Array()
 	var uv=PackedVector2Array()
+	var road=PackedVector2Array()
+	road.resize(SIDE*SIDE)
 	detail=Detail.new(NW,int((SIDE-1)*STEP))
 	var ind=PackedInt32Array()
 	vs.resize(SIDE*SIDE)
@@ -145,10 +148,14 @@ func surface():
 	for j in SIDE:
 		var z=NW.y+j*STEP
 		var bank=river(z)
+		var center=Pass.lane(z)
+		var gradient=Pass.slope(z)
+		var width=sqrt(1.+gradient*gradient)
 		for i in SIDE:
 			var x=NW.x+i*STEP
 			var k=j*SIDE+i
 			uv[k]=(Vector2(i,j)*STEP+Vector2.ONE*.5)/detail.width
+			road[k]=Vector2(center,width)
 			heights[k]=elevation(x,z,bank)
 			vs[k]=Vector3(x,heights[k],z)
 	for j in SIDE:
@@ -172,6 +179,8 @@ func surface():
 	arr[Mesh.ARRAY_NORMAL]=ns
 	arr[Mesh.ARRAY_INDEX]=ind
 	arr[Mesh.ARRAY_TEX_UV]=uv
+	road.resize(vs.size())
+	arr[Mesh.ARRAY_TEX_UV2]=road
 	var mesh=ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr)
 	var mat=ShaderMaterial.new()
@@ -232,6 +241,12 @@ func _extend_horizon(vs,ns,uv,ind):
 		for i in rim.size():rim[i]=row+i
 
 func _garden(batches:Dictionary,r:RandomNumberGenerator,id:String,p:Vector2,size:float):
+	if p.y< -7. and p.y>Pass.ENTRY and absf(Pass.distance_from_road(p))<3.8:return
+	if Pass.BOUNDS.has_point(p):
+		# Keep foliage rooted on ledges and off exposed cliff faces.
+		var dx=height_at(p+Vector2.RIGHT)-height_at(p-Vector2.RIGHT)
+		var dz=height_at(p+Vector2.DOWN)-height_at(p-Vector2.DOWN)
+		if dx*dx+dz*dz>3.:return
 	if id in ["bush","elephant"]:size*=.73
 	if height_at(p)<.48:return
 	var label=id+":garden"
@@ -270,6 +285,7 @@ func jungle():
 				var basis=Basis(Vector3.UP,TAU*r.randf()).scaled(Vector3.ONE*size)
 				if id=="ore":
 					basis=basis.rotated(Vector3.RIGHT,r.randf_range(-.52,.52)).scaled(Vector3(r.randf_range(1.85,3.2),r.randf_range(1.15,3.),r.randf_range(1.4,2.95)))
+				if q.y< -7. and q.y>Pass.ENTRY and absf(Pass.distance_from_road(q))<3.2:continue
 				pos.y-=.17 if id!="grass" else .01
 				var xf=Transform3D(basis,pos)
 				var label="%s:%d:%d"%[id,floori(q.x/120.),floori(q.y/120.)]
@@ -312,6 +328,18 @@ func jungle():
 			var q=p+Vector2.from_angle(r.randf()*TAU)*r.randf_range(.2,1.85)
 			if absf(q.x)>3.15:
 				_garden(batches,r,"flowers" if j<2 else "grass",q,r.randf_range(.64,1.23))
+	# Crown the spur and break up the cut with palms, ferns and flowering
+	# trees. Use a separate stream so the rest of the forest stays seeded.
+	var grove=RandomNumberGenerator.new()
+	grove.seed=seed_used+907
+	for anchor in [Vector2(-12,-32),Vector2(-6,-27),Vector2(1,-34),Vector2(-22,-48),Vector2(31,-39),Vector2(38,-33),Vector2(26,-29),Vector2(-10,-21),Vector2(23,-19)]:
+		for j in 4:
+			var q=anchor+Vector2.from_angle(grove.randf()*TAU)*grove.randf_range(.7,5.)
+			_garden(batches,grove,["palm_1","mango","palm_2","flametree"][j],q,grove.randf_range(.68,1.05))
+	for j in 112:
+		var z=grove.randf_range(Pass.ENTRY,-19.)
+		var x=Pass.lane(z)+(-1. if j%2 else 1.)*grove.randf_range(4.,12.)
+		_garden(batches,grove,["fern","elephant","grass","hibiscus","bush"][j%5],Vector2(x,z),grove.randf_range(.65,1.15))
 	var shape=SphereMesh.new()
 	shape.radial_segments=6
 	shape.rings=3

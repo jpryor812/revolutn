@@ -19,6 +19,7 @@ var aim=Vector3.ZERO
 var velocity=Vector3.ZERO
 var pose_dt=0.
 var slot=0
+var column_lane=0.
 var route=PackedVector2Array()
 var blocked=false
 
