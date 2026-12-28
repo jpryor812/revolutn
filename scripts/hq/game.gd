@@ -128,12 +128,16 @@ func fresh(seed_value):
 	place("office",Vector2.ZERO)
 	for x in [16,28]:
 		for z in [0,13]:place("cottage",Vector2(x,z))
-	for x in [-46,-64]:
-		for z in [0,18]:place("farm",Vector2(x,z))
-	for i in [["well",13,24],["coop",31,26],["lumber",-28,-24],["warehouse",-20,28],["packing",-24,7],["stable",16,40],["dock",0,70]]:
+	if not intro:established_estate()
+	for i in [["well",13,24],["coop",31,26],["lumber",-28,-24],["packing",-24,7],["stable",16,40],["dock",0,70]]:
 		place(i[0],Vector2(i[1],i[2]))
 	for z in range(8,61,4):place("dirt",Vector2(0,z))
 	for x in range(-12,0,4):place("dirt",Vector2(x,28))
+
+func established_estate():
+	for x in [-46,-64]:
+		for z in [0,18]:place("farm",Vector2(x,z))
+	place("warehouse",Vector2(-21,28))
 
 func module(file):
 	var obj=load("res://scripts/hq/"+file+".gd").new()
@@ -171,13 +175,18 @@ func _ready():
 		var opts=[["Land at the dock",begin],["Start in management   •   Skip introductions",quick_start]]
 		if FileAccess.file_exists(auto_path):opts.append(["Resume last morning",load_game.bind(auto_path)])
 		if FileAccess.file_exists(save_path):opts.push_front(["Continue saved campaign",load_game])
-		pause_event("Banana Company   /   Puerto Platanera","Captain Hale is bringing you to the growers’ dock. Meet the crew, put the harvest to work and keep the General out of Puerto Platanera.",opts)
+		pause_event("Banana Company   /   Puerto Platanera","Captain Hale is bringing you to the growers’ dock. Meet Doña Remedios, plant the first grove and prove you can protect the village.",opts)
 
 func begin():
 	paused=false
 	landing.start()
 
 func quick_start():
+	if not sites("farm"):
+		established_estate()
+		land.refresh()
+		economy.offers()
+		economy.recompute()
 	paused=false
 	show_page("Ledger")
 
@@ -239,7 +248,7 @@ func toggle_page(key):
 	else:show_page(key)
 
 func show_page(key):
-	if landing.opening:return
+	if landing.opening and key!=landing.required_page():return
 	if (mission!="" or battle) and key!="Defense":
 		note("Return to headquarters to manage the estate." if mission!="" else "Finish the raid to resume estate management.")
 		return
@@ -254,6 +263,9 @@ func close_page():
 	cursor()
 
 func draw_panel(book,key):
+	if landing.opening:
+		landing.panel(book)
+		return
 	match key:
 		"Production","Market","Shipping","Fleet":economy.panel(book,key)
 		"Build","Works":build.panel(book,key)
@@ -347,8 +359,8 @@ func _notification(what):
 		paused=true
 		cursor()
 	elif what==NOTIFICATION_APPLICATION_FOCUS_IN:
-		Engine.max_fps=30
-		if paused:note("Paused while away   •   Space to resume")
+		Engine.max_fps=40 if third else 30
+		if paused and not ui.pop.visible:note("Paused while away   •   Space to resume")
 
 func _process(dt):
 	if not ready_game:return
@@ -367,12 +379,13 @@ func _process(dt):
 	time_of_day()
 	var axis=Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W))).normalized()
 	if ui.pop.visible:axis=Vector2.ZERO
-	if not third:
+	if not third and not landing.opening:
 		center+=axis*zoom*dt*.57
 		center=center.clamp(Vector2(-400,-680),Vector2(400,120))
 	combat.move_dir=Vector3(axis.x,0,axis.y).rotated(Vector3.UP,yaw) if third else Vector3.ZERO
-	update_camera()
-	if (active or visit_walk) and landing.stage!="landing":combat.frame(dt)
+	var moving=(active or visit_walk) and landing.stage!="landing"
+	if not third or not moving or combat.player_down:update_camera()
+	if moving:combat.frame(minf(.1,dt))
 	if build.selected and not ui.pop.visible:build.frame(dt)
 	evening.sync(self)
 	wildlife.update(self)
@@ -394,8 +407,8 @@ func update_camera():
 		camera.look_at(p)
 	camera.fov=66 if third else 49
 
-func aim_point():
-	var screen=get_viewport().get_visible_rect().size*.5 if third else get_viewport().get_mouse_position()
+func aim_point(pointer_at=null):
+	var screen=get_viewport().get_visible_rect().size*.5 if third else (get_viewport().get_mouse_position() if pointer_at==null else pointer_at)
 	var ray=camera.project_ray_normal(screen)
 	var start=camera.project_ray_origin(screen)
 	if third and not build.selected:return start+ray*180.
@@ -415,6 +428,7 @@ func switch_view():
 
 func set_third(value):
 	third=value
+	Engine.max_fps=40 if third else 30
 	if third:close_page()
 	else:
 		if combat:center=Vector2(combat.player.position.x,combat.player.position.z)
@@ -433,10 +447,10 @@ func focus(p):
 func _unhandled_input(event):
 	if not ready_game or ui.pop.visible:return
 	if landing.opening and event is InputEventKey and event.keycode==KEY_P and event.pressed and not event.echo and landing.stage!="landing":
-		landing.go_to_pier()
+		landing.resume_step()
 		return
 	if landing.stage=="landing" and not paused:
-		if event is InputEventKey and event.pressed and event.keycode==KEY_SPACE:landing.finish_landing()
+		if event is InputEventKey and event.pressed and event.keycode==KEY_SPACE and not event.echo:landing.finish_landing()
 		return
 	if third and event is InputEventMouseMotion and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
 		yaw-=event.relative.x*.003
@@ -449,13 +463,18 @@ func _unhandled_input(event):
 				if page:close_page()
 				elif mission and not battle:leave_site()
 				else:paused=not paused;cursor()
-			KEY_SPACE:paused=not paused;cursor()
+			KEY_SPACE:
+				if third and not paused:
+					if not page and not combat.player_down and not combat.mount:combat.motion.jump()
+				else:paused=not paused;cursor()
 			KEY_TAB:switch_view()
 			KEY_L:
 				if page:close_page()
 				else:show_page("Ledger")
 			KEY_M:toggle_page("Villages")
-			KEY_B:toggle_page("Build")
+			KEY_B:
+				if landing.opening and landing.required_page()=="Build":landing.resume_step()
+				else:toggle_page("Build")
 			KEY_F5:save_game()
 			KEY_F9:load_game()
 			KEY_E:
@@ -467,6 +486,7 @@ func _unhandled_input(event):
 				if not frozen():combat.input(event)
 		return
 	if not third:
+		if landing.opening:return
 		if event is InputEventMouseButton and event.pressed:
 			if event.button_index==MOUSE_BUTTON_WHEEL_UP:zoom=maxf(15.,zoom*.86)
 			if event.button_index==MOUSE_BUTTON_WHEEL_DOWN:zoom=minf(650.,zoom*1.16)
@@ -555,9 +575,10 @@ func finish_battle(won):
 			s.defense.erase("tutorial")
 			s.erase("frame_estate")
 			center=Vector2(-12,40)
+			zoom=162.
 			speed=1.
-			var report="“Our first harvest is still ours. Now let’s find a buyer.”" if won else "“We took a beating. Check Works for repairs and Defense for anyone missing.”"
-			pause_event("Captain Hale   /   First sailing",s.defense.last+"\n\n"+report+"\n\nSign an order in Shipping. Farmers pick the fruit, the cart takes it to the dock and the buyer pays on delivery.\n\nTab switches views. B opens construction. L opens your books.",
+			var report="“You paid us, kept your word and sent the General packing. Puerto Platanera is with you. Now let’s find a buyer.”" if won else "“We took a beating. Check Works for repairs and Defense for anyone missing. We’ll stand together at the next attack.”"
+			pause_event("Doña Remedios   /   First sailing",s.defense.last+"\n\n"+report+"\n\nSign an order in Shipping. Farmers pick the fruit, the cart takes it to the dock and the buyer pays on delivery.\n\nTab switches views. B opens construction. L opens your books.",
 				[["Open Shipping",show_page.bind("Shipping")],["Inspect damage",show_page.bind("Works")],["Check the crew",show_page.bind("Defense")],["Return to the estate",Callable()]])
 		else:
 			pause_event("After the raid",s.defense.last+"\nCheck Works for damage and Defense for missing citizens and ammunition.",[["Inspect the estate",show_page.bind("Works")],["Defense",show_page.bind("Defense")],["Continue",Callable()]])

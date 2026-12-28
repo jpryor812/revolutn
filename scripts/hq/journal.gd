@@ -32,6 +32,8 @@ var since=0.
 var hover_at=0.
 var flash_time=0.
 var working=false
+var stamina:ProgressBar
+var endurance:Label
 
 func edge(node,anchors,offsets):
 	for i in 4:
@@ -94,6 +96,21 @@ func setup(game):
 	alert.add_theme_color_override("font_color",CREAM)
 	alert.add_theme_stylebox_override("normal",Paper.sheet(GREEN,GOLD,2,12))
 	alert.hide()
+	stamina=ProgressBar.new()
+	endurance=Label.new()
+	add_child(stamina)
+	edge(stamina,[0,1,0,1],[18,-80,232,-64])
+	add_child(endurance)
+	edge(endurance,[0,1,0,1],[18,-107,232,-82])
+	endurance.add_theme_font_size_override("font_size",15)
+	endurance.add_theme_color_override("font_color",CREAM)
+	endurance.add_theme_color_override("font_outline_color",GREEN)
+	endurance.add_theme_constant_override("outline_size",6)
+	endurance.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	stamina.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	stamina.show_percentage=false
+	stamina.add_theme_stylebox_override("background",Paper.sheet(GREEN,CREAM,1,0,4))
+	stamina.add_theme_stylebox_override("fill",Paper.sheet(GOLD,GREEN,1,0,4))
 	add_child(pop)
 	pop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	pop.color=Color(0.03,.08,.06,.6)
@@ -185,7 +202,7 @@ func buttons(options):
 	var line=HFlowContainer.new()
 	body.add_child(line)
 	for a in options:
-		make_button(line,a[0],a[1],a[2] if a.size()>2 else false,a[3] if a.size()>3 else "",false)
+		make_button(line,a[0],a[1],a[2] if a.size()>2 else false,a[3] if a.size()>3 else "",false,a[4] if a.size()>4 else false)
 
 func table(headers,rows):
 	var grid=GridContainer.new()
@@ -217,12 +234,12 @@ func refresh():
 		current=g.page
 		empty(nav)
 		empty(tabs)
-		for group in GROUPS:
+		for group in ([] if g.landing.opening else GROUPS):
 			var pages=GROUPS[group]
 			make_button(nav,group,g.show_page.bind(pages[0]),false,"",true,current in pages)
 			if current in pages:
 				for key in pages:make_button(tabs,key,g.show_page.bind(key),false,"",true,current==key)
-		make_button(nav,"Close",g.close_page,false,"Esc",false)
+		if not g.landing.opening:make_button(nav,"Close",g.close_page,false,"Esc",false)
 	empty(body)
 	g.draw_panel(self,current)
 	scroll.set_deferred("scroll_vertical",old)
@@ -230,6 +247,13 @@ func refresh():
 	since=0.
 
 func frame(dt):
+	var motion=g.combat.motion
+	stamina.visible=g.third and not pop.visible and not g.page and (motion.sprinting or motion.stamina<100.)
+	endurance.visible=stamina.visible
+	if stamina.visible:
+		endurance.text="Catching breath" if motion.exhausted else "Stamina"
+		stamina.value=motion.stamina
+		stamina.get_theme_stylebox("fill").bg_color=Color("ee7353") if motion.exhausted else GOLD
 	since+=dt
 	flash_time-=dt
 	alert.visible=flash_time>0.
@@ -238,10 +262,10 @@ func frame(dt):
 	var s=g.s
 	var n=g.population()
 	var rate="0.1×" if g.battle else ("¼×" if g.third else "%d×"%g.speed)
-	clock.text="BANANA COMPANY    •    Week %d   %s    %s"%[s.week,g.clock_text(),"Paused" if g.frozen() else rate]
+	clock.text="BANANA COMPANY    •    Week %d   %s    %s"%[s.week,g.clock_text(),"Paused" if g.frozen() else ("Welcome" if g.landing.opening else rate)]
 	stats.text="$%d    Wood %d    Stone %d    Metal %d    •    Lv %d    %d / %d XP"%[s.cash,s.wood,s.stone,s.metal,s.level,s.xp,g.goal()]
 	conditions.text="People %d   Beds %d   Food %d   Water %d   Joy %d / %d\n%s"%[n,s.beds,s.food,s.water,s.happy,g.need(),g.condition_line()]
 	conditions.add_theme_color_override("font_color",Paper.LABEL_RED if s.short_since>=0 else GREEN)
 	banner.text=g.status()
-	if sidebar.visible and since>1.5 and not pop.visible and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+	if sidebar.visible and not g.landing.opening and since>1.5 and not pop.visible and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		refresh()

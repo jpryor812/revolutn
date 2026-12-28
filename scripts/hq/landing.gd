@@ -1,5 +1,5 @@
 extends Node3D
-## Only the interview queue belongs in a save. Actors, boat motion and dock
+## The current task and pending hires travel with the save. Actors, boats and dock
 ## coordinates are reconstructed against the current working pier.
 const Actor=preload("res://scripts/hq/combat_actor.gd")
 const Art=preload("res://scripts/town/town_art.gd")
@@ -14,6 +14,14 @@ var guests=[]
 var berth=null
 var opening=false
 var pier_revision=-1
+const LAND_PRICE=1000
+const PROJECTS={
+	"farm":["Plantation   •   40 Gros Michel trees","Plant four ten-tree plots together on the west field. The growers will plant them immediately.",Vector2(-55,9),67.],
+	"warehouse":["Warehouse   •   160 crates","Place storage between the packing shed and the pier. The cart needs somewhere to collect the harvest.",Vector2(-21,28),50.],
+	"barricade":["Two barricades   •   North road","Cover the bend that leads to the office. Your guards can fire from behind these barricades.",Vector2(5,-14),32.]
+}
+const DESK=Vector2(1.8,5.4)
+var marker
 
 func setup(game):
 	g=game
@@ -23,17 +31,23 @@ func restore():
 	reset()
 	if not g.s.has("passengers"):g.s.passengers=[]
 	opening=g.s.get("landing","")!=""
-	g.combat.player.armed=not opening
+	g.combat.player.armed=not opening or g.s.get("crafted",false)
 	if opening:
 		g.set_third(true)
-		g.combat.player.rig.set_gun("")
+		g.combat.player.rig.set_gun("38_revolver" if g.combat.player.armed else "")
 	if opening or g.s.passengers:
 		set_stage(g.s.landing if opening else "incoming")
-		if opening:go_to_pier()
+		if opening:
+			if stage=="landing":
+				g.yaw=0.
+				g.pitch=-.18
+				frame(0.)
+			else:resume_step()
 
 func reset():
 	for obj in get_children():obj.free()
 	boat=null
+	marker=null
 	guests.clear()
 	berth=null
 	stage=""
@@ -44,6 +58,8 @@ func start():
 	for p in [g.s.people[9],g.s.people[11]]:
 		g.s.people.erase(p)
 		g.s.passengers.append(p)
+	g.s.charter=false
+	g.s.crafted=false
 	g.town.stats()
 	g.land.refresh()
 	g.economy.recompute()
@@ -61,7 +77,7 @@ func start():
 func passenger(w):
 	var a=Actor.new()
 	add_child(a)
-	a.outfit("villager",w.id,w)
+	a.outfit("matriarch" if w.id==-1 else "villager",w.id,w)
 	a.label.modulate=Color("ffdf73")
 	a.label.font_size=30
 	guests.append(a)
@@ -94,9 +110,25 @@ func set_stage(next):
 	if not docks:return
 	berth=g.pos(docks[0])
 	position=Vector3(berth.x,0,berth.y)
+	if next in PROJECTS:
+		mark_site()
+		return
+	if next=="hiring":return
+	if next=="workshop":
+		marker=Label3D.new()
+		add_child(marker)
+		marker.global_position=g.land.ground(DESK)+Vector3.UP*2.7
+		marker.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+		marker.no_depth_test=true
+		marker.fixed_size=true
+		marker.pixel_size=.00086
+		marker.font_size=32
+		marker.outline_size=7
+		marker.modulate=Color("ffdf73")
+		return
 	if next=="incoming" and opening:g.yaw=-.68
 	if next in ["landing","hale"]:
-		passenger({"id":3,"name":"Captain Hale"})
+		passenger({"id":-1,"name":"Doña Remedios"})
 		guests[0].position=Vector3(1.14,.95,21.95)
 		guests[0].rig.play_gesture("wave")
 		if next=="landing":skiff("216b79")
@@ -110,6 +142,7 @@ func go_to_pier():
 		g.note("Reopen a commercial dock to receive passengers.")
 		return
 	g.build.cancel()
+	g.combat.motion.reset()
 	g.paused=false
 	g.combat.player.position=position+Vector3(0,.95,21. if stage!="hale" else 26.)
 	g.yaw=-.64 if stage=="incoming" else 0.
@@ -150,6 +183,13 @@ func frame(dt):
 		var current=g.pos(docks[0]) if docks else null
 		if current!=berth:set_stage("incoming")
 	if berth==null:return
+	if stage in PROJECTS:
+		marker.visible=not g.build.selected
+		return
+	if stage=="workshop":
+		var dist=g.combat.planar(g.combat.player.position).distance_to(DESK)
+		marker.text="E   Office workbench" if dist<4.5 else "▼   Oficina   •   %d m"%ceili(dist)
+		return
 	elapsed+=dt
 	var hero=g.combat.player
 	if boat:
@@ -208,23 +248,38 @@ func nearby():
 	return best
 
 func hint():
+	if stage in PROJECTS:
+		if g.page:return "Choose your own site or use the site with gold flags. The clock waits while you build."
+		if g.build.selected:return "Click to place   •   "+g.build.message+"   /   Right click to cancel"
+		return PROJECTS[stage][0]+"    •    B to open construction"
+	if stage=="hiring":return "Assign both passengers a job and confirm." if g.page else "P   Reopen Hiring"
+	if stage=="workshop":return "Follow the road to the yellow office   •   E at the workbench   /   Shift sprint   /   Space jump   /   P go there"
 	if stage!="landing" and (g.combat.player.position-position).distance_to(Vector3(0,1,20))>14.:
 		return "The crew is waiting at the dock    •    P to return to the pier"
 	if stage=="landing":return "Puerto Platanera    •    Coming ashore    /    Space to skip crossing"
-	if stage=="hale":return "WASD to walk   •   Mouse to look   •   Walk over to Captain Hale and press E"
+	if stage=="hale":return "WASD to walk   •   Mouse to look   •   Meet Doña Remedios   •   E to talk   /   Shift sprint   /   Space jump"
 	if stage=="incoming":return "Look to the right of the pier   •   Wait for the passengers to step ashore"
-	return "Walk up to each passenger and press E to welcome them and choose a job."
+	return "Walk up to each passenger and press E to welcome them."
 
 func talk():
+	if stage=="workshop":
+		if g.combat.planar(g.combat.player.position).distance_to(DESK)>=4.5:return false
+		g.pause_event("Oficina   /   Workbench","A brass cylinder, a hardwood grip and a barrel just wide enough for a banana.\n\nThe guards share your supply of %d bananas. Save a few for healing with H."%g.s.ammo,[["Craft banana revolver   •   2 wood, 2 metal",craft],["Step away",Callable()]])
+		return true
 	var a=nearby()
 	if not a:return false
 	if stage=="hale":
-		g.pause_event("Captain Hale   /   Puerto Platanera","“Welcome ashore! The growers have forty banana trees, one schooner and a general who thinks he owns both. Keep the crew paid and the soldiers out, and the harvest is yours to sell.”\n\n“Here comes the early boat. Bruno and Emilio heard you were hiring. There are two spare beds in town.”",[["I’ll meet them here",set_stage.bind("incoming")]])
+		if not g.s.has("charter"):
+			set_stage("incoming") # Original landing saves already own their grove.
+			return true
+		g.pause_event("Doña Remedios   /   Village matriarch","“The General took our last harvest, right down to the saplings. You want to buy the village and start a company? Pay our families $%d for the land, replant the field and promise to protect us.”\n\n“Start with forty trees. We’ll plant them as soon as you mark the ground.”"%LAND_PRICE,[["Buy the village   •   $%d"%LAND_PRICE,buy_land],["Let me look around",Callable()]])
 	else:
 		var w=a.person
 		var line="I heard you’re hiring. Is there a place for me here?"
-		if opening:
-			line="I built those green shutters up the hill. I can put up a whole cottage if you’ve got the wood." if w.name=="Bruno" else "I grew up in the groves. I know when to pick a bunch so it ripens on the voyage."
+		if opening and g.s.has("charter"):
+			line="The General’s men took my tools. Keep us safe and I’ll build whatever this village needs." if w.name=="Bruno" else "I know these groves. Give us protection from the soldiers and I’ll work for your company."
+			g.pause_event(w.name+"   /   At the pier","“"+line+"”",[["Welcome to the village",welcome.bind(w)],["Talk later",Callable()]])
+			return true
 		var opts=[["Welcome aboard   •   Choose a job",roles.bind(w)],["Talk later",Callable()]]
 		if not opening:opts.append(["Decline",resolve.bind(w,"")])
 		g.pause_event(w.name+"   /   "+w.role.capitalize()+" level "+str(w.level),"“"+line+"”\n\nSpare beds   %d      Food   %d      Water   %d"%[g.s.beds-g.population(),g.s.food-g.population(),g.s.water-g.population()],opts)
@@ -268,3 +323,161 @@ func resolve(w,job):
 		g.combat.player.rig.set_gun("38_revolver")
 		g.combat.first_warning()
 	elif g.s.passengers:set_stage("incoming")
+
+# Keep the paid placement option and its suggested footprint in sync.
+func mark_site():
+	var pt=PROJECTS[stage][2]
+	var size={"farm":Vector2(34,34),"warehouse":Vector2(14,12),"barricade":Vector2(4,1)}[stage]
+	marker=Node3D.new()
+	add_child(marker)
+	for x in [-1,1]:
+		for z in [-1,1]:
+			var v=pt+size*Vector2(x,z)*.5
+			var corner=g.land.ground(v)-position
+			var length=minf(3.,size.y*.4)
+			Art._box(marker,Vector3(.14,1.9,.14),"683d28",corner+Vector3.UP*.95)
+			Art._box(marker,Vector3(.85,.52,.08),"ffce43",corner+Vector3(x*.39,1.68,0))
+			Art._box(marker,Vector3(length,.09,.18),"fff1b4",corner+Vector3(-x*length*.5,.15,0))
+			Art._box(marker,Vector3(.18,.09,length),"fff1b4",corner+Vector3(0,.15,-z*length*.5))
+
+func buy_land():
+	if stage!="hale" or g.s.charter or not g.pay(LAND_PRICE):return
+	g.s.charter=true
+	g.note("Village purchase   •   $%d paid to the families"%LAND_PRICE)
+	set_stage("farm")
+	resume_step()
+
+func required_page():
+	if stage in PROJECTS:return "Build"
+	if stage=="hiring":return "Hiring"
+	return ""
+
+func resume_step():
+	g.paused=false
+	g.build.cancel()
+	if stage in PROJECTS:
+		g.set_third(false)
+		g.center=PROJECTS[stage][2]
+		g.zoom=PROJECTS[stage][3]
+		g.show_page("Build")
+	elif stage=="hiring":
+		go_to_pier()
+		g.show_page("Hiring")
+	elif stage=="workshop":
+		g.combat.motion.reset()
+		g.combat.player.position=g.land.ground(DESK+Vector2(0,3))
+		face_office()
+	else:go_to_pier()
+
+func panel(ui):
+	if stage=="hiring":
+		ui.heading("Hiring   /   New arrivals")
+		ui.text("Choose a job for each new arrival. Higher levels improve output and raise daily pay. Hover over a job to see what it does.")
+		var ready=true
+		for id in g.s.arrivals:
+			var w=g.s.people.filter(func(p):return p.id==id)[0]
+			ready=ready and w.role!="idle"
+			ui.heading(w.name+"    /    "+("Choose a job" if w.role=="idle" else w.role.capitalize()+"    $%d per day"%(2+w.level)))
+			var options=[]
+			for role in g.ROLES:
+				if role=="idle":continue
+				var lv=w.skills[role]
+				options.append(["%s   L%d   $%d"%[role.capitalize(),lv,2+lv],g.town.assign.bind(w,role),w.role==role,g.town.JOBS[role],w.role==role])
+			ui.buttons(options)
+		ui.row("Total daily wages","$%d"%g.wages())
+		ui.action("Confirm jobs   •   Speak with Doña Remedios",brief,not ready)
+	elif stage in PROJECTS:
+		var info=PROJECTS[stage]
+		var bill=g.build.price(g.Catalog.ITEMS[stage],plots(info[2]).size())
+		ui.heading("Build   /   "+info[0])
+		ui.text(info[1])
+		ui.row("Cost",bill)
+		ui.action("Choose site   •   "+info[0],g.build.choose.bind(stage))
+		ui.action("Build at the marked site",place_here)
+		ui.text("Your neighbors finish these first projects immediately. Later builds take time and need builders.")
+
+func place_here():
+	g.build.choose(stage)
+	g.build.commit(plots(PROJECTS[stage][2]))
+
+func plots(p):
+	if stage=="farm":return [p+Vector2(-9,-9),p+Vector2(9,-9),p+Vector2(-9,9),p+Vector2(9,9)]
+	if stage=="barricade":
+		var offset=Vector2(0,1) if g.build.turn%2 else Vector2(1,0)
+		return [p-offset,p+offset]
+	return [p]
+
+func site_error(points):
+	if not stage in PROJECTS or g.build.selected!=stage:return "Choose the current project"
+	var p=(points[0]+points[-1])*.5
+	if plots(p)!=points:return "Place the entire project together"
+	match stage:
+		"farm":
+			if p.x> -50. or p.x< -72. or absf(p.y-9.)>15.:return "Use the open west field"
+		"warehouse":
+			if p.x> -12. or p.x< -25. or p.y<19. or p.y>41.:return "Choose land south of the packing shed"
+		"barricade":
+			if p.y> -8. or p.y< -19. or p.x<1. or p.x>12.:return "Cover the north approach beside the bend"
+	return ""
+
+func built():
+	g.build.cancel()
+	g.economy.recompute()
+	match stage:
+		"farm":
+			g.economy.offers()
+			g.pause_event("The first forty trees","The field is planted. A skiff is pulling up to the pier with two people looking for work.",[["Meet the arrivals",meet_arrivals]])
+		"warehouse":
+			set_stage("barricade")
+			resume_step()
+		"barricade":
+			opening=false
+			g.s.landing=""
+			g.s.frame_estate=true
+			reset()
+			g.combat.first_warning()
+
+func meet_arrivals():
+	set_stage("incoming")
+	go_to_pier()
+
+func welcome(w):
+	if stage!="meet" or not w in g.s.passengers:return
+	if not g.s.has("arrivals"):g.s.arrivals=[]
+	g.s.arrivals.append(w.id)
+	g.s.passengers.erase(w)
+	w.role="idle"
+	w.level=1
+	g.s.people.append(w)
+	for a in guests.duplicate():
+		if a.person==w:
+			guests.erase(a)
+			a.queue_free()
+	g.town.stats()
+	g.land.refresh()
+	if guests:return
+	send_off()
+	set_stage("hiring")
+	resume_step()
+
+func brief():
+	g.close_page()
+	g.s.erase("arrivals")
+	set_stage("workshop")
+	g.pause_event("Doña Remedios   /   A promise to keep","“The General heard you’d landed. Apparently the word ‘corporation’ carries all the way to the palace. He’s sending six soldiers to take the village back.”\n\n“You’ve paid the families. Now prove you can protect them and we’ll stand with your company. There’s a workbench at the office. Make a revolver, put our harvest under cover and fortify the north road.”",[["Walk to the office",face_office],["Go straight to the workbench",resume_step]])
+
+func face_office():
+	g.yaw=0.
+	g.pitch=-.1
+	g.set_third(true)
+
+func craft():
+	if stage!="workshop" or g.s.crafted:return
+	g.s.wood-=2
+	g.s.metal-=2
+	g.s.crafted=true
+	g.combat.player.armed=true
+	g.combat.player.rig.set_gun("38_revolver")
+	g.note("Banana revolver crafted   •   2 wood and 2 metal used")
+	set_stage("warehouse")
+	resume_step()

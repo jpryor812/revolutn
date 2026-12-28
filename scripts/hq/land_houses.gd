@@ -243,6 +243,10 @@ func make(b,land):
 			prop(p,"hut_b" if id=="cottage" and n%2 else "hut_a",Vector3.ZERO,size).set_instance_shader_parameter("tint",tint)
 			prop(p,"flowerbed",Vector3(-d.x*.3,.08,d.y*.36),.87)
 			if id=="office":
+				var bench=Node3D.new()
+				p.add_child(bench)
+				bench.position=Vector3(1.8,.1,5.4)
+				Pieces.build_meshes(bench,Pieces.get_def("workbench"))
 				prop(p,"sign_oficina",Vector3(0,3.53,4.21),1.4)
 				prop(p,"flagpole",Vector3(4.8,0,3))
 				prop(p,"company_flag",Vector3(4.8,0,3),1.,PI).set_instance_shader_parameter("flutter",1.)

@@ -28,13 +28,19 @@ Run `tests/test_hq_scenery.gd` as a windowed Godot script in a disposable projec
 
 ### Builder visibility and arrivals
 
-The survey camera compensates for fog, uses a longer shadow range, marks the estate limits and outlines the building footprint. Valid single-building plans render the actual model before purchase. The new landing uses two people from the original 12. Speak to Hale and welcome each by choosing a job. The clock waits for introductions. Radio applicants use the same interviews. The game saves passenger data and the meeting stage and rebuilds the boat on load. Quick start and existing saves bypass the new opening. Knockouts give XP without loot. Convoy cargo stays a mission reward.
+The survey camera compensates for fog, uses a longer shadow range, marks the estate limits and outlines the building footprint. Valid single-building plans render the actual model before purchase. Knockouts give XP without loot. Convoy cargo stays a mission reward.
 
-After the builder changes, five-second frame samples on M3 Pro at 1280 × 800 averaged 30.39 FPS overhead, 30.38 at maximum zoom, 30.39 in the first raid, 30.39 on the large estate and 30.30 during the pincer attack. The slowest 95th-percentile frame time was 34.75 ms. The landing test also passed in a window, including resuming between job assignments.
+### The village agreement
 
-### First collection
+Choose **Land at the dock** to start the guided opening. Talk to Doña Remedios with E. The village begins without banana groves or a warehouse. The land costs $1,000. A single $440 and 32 wood placement creates four regular ten-tree plots. Two of the original twelve residents arrive by skiff. Welcome them individually, assign both jobs in Hiring, then confirm. Their wages and skills apply immediately. Later radio arrivals still use individual dock interviews.
 
-The dock introduction now continues into the first six-soldier patrol after both hires. The player can join the guards immediately or plan with the clock paused. The one-hour warning survives saves. The patrol uses regular combat and counts once toward the raid schedule. The debrief links to shipping, repairs and crew recovery. Management quick start retains the old schedule. The landing suite covers the countdown, healing, return to shipping and a forced loss. A windowed test confirmed the view down the north road and the transition into trade.
+Walk up the pier road to the workbench on the front porch of the yellow office. Press E to craft the revolver for two wood and two metal. Place a warehouse and a pair of barricades. The neighbors finish these three opening projects immediately. Choose your own sites within the indicated areas or use the gold flags. P returns to the current step. The clock waits for preparation. Saves restore the current stage and any hires, purchases and placements already made. Management quick start retains the established estate and skips the tutorial.
+
+### Movement and first collection
+
+Space jumps on foot and pauses overhead. Esc pauses on foot. Shift while moving forward sprints. The stamina meter turns red on exhaustion and sprinting resumes at 25%. Motion uses the previous founder's jump velocity, air steering, fall acceleration and 120 ms grace and buffer windows on the estate height field.
+
+After the barricades, the six-soldier patrol gives one game hour of warning. The player can join immediately or plan with the clock paused. The patrol uses regular combat and counts once toward the raid schedule. The debrief links to shipping, repairs and crew recovery. The landing test covers the opening, save and load, walking the pier road, the countdown, healing, live defense, shipping and a forced loss.
 
 ### North road
 
@@ -45,10 +51,10 @@ The seeded first collection test at 30 FPS recorded the first visible soldier at
 ### Timing and test evidence
 
 - One week takes 12 minutes at normal overhead speed. 52 weeks take 10.4 hours before speed controls, slowed play and pauses. Walking uses ¼ campaign speed and battle uses 10% speed with real-time controls. The application pauses and caps rendering at 10 FPS while unfocused.
-- Run `zsh tools/check_hq.zsh` on macOS. All twelve isolated Godot suites passed, recording 269 individual PASS lines plus the year simulation. Sandboxed macOS logged a system certificate lookup error at headless startup. No test uses the network. A teardown warning was traced to WAV playback cut short by a forced battle result. The integration harness now mutes effects during accelerated tests. Windowed play still has sound.
+- Run `zsh tools/check_hq.zsh` on macOS. All twelve isolated Godot suites passed, recording 285 individual PASS lines plus the year simulation. Sandboxed macOS logged a system certificate lookup error at headless startup. No test uses the network. A teardown warning was traced to WAV playback cut short by a forced battle result. The integration harness now mutes effects during accelerated tests. Windowed play still has sound.
 - The controls test drives Godot buttons and keys through a real viewport. It signs a contract, enters placement, handles the warning and plays out the first battle with automated aim. Other integration checks explicitly force battle results to test transitions.
 - The shipping-only 364-day script ended with 780 paid orders and $515,854. A separate 52-week headquarters scenario reached the stake on day 181. El Dorado challenged on day 263 and won uncontested. That scenario pays staff, tracks services, runs the rivals and buys fleet upgrades. It supplies some buildings and staff for free, dismisses prompts, skips attacks and signs simple orders. Neither run validates a human win time or the optimal strategy.
-- Windowed `tests/test_hq_view.gd` on Apple M3 Pro, Metal Forward+, 1280 × 800, used five-second samples. Approximately 30 FPS for the starter estate, 25-soldier patrol, larger estate with 40 citizens, 240 trees and six boats, and opening of a 100-soldier assault arriving in waves. The north road pass averaged 30.3–30.4 FPS across all five samples, with 95th percentile frame times at or below 33.8 ms. This is a short stress check.
+- Windowed `tests/test_hq_view.gd` on Apple M3 Pro at 1280 × 800 with Metal Forward+ uses five-second samples. The 40 FPS third-person cap gave 39.58 FPS with 25 troops and 40.19 FPS in the opening of a 100-troop raid with 40 residents. Overhead, maximum zoom and the large estate averaged 30.39, 30.38 and 30.39 FPS under the 30 FPS cap. These runs do not measure sustained thermal load.
 
 ### Next playtest
 

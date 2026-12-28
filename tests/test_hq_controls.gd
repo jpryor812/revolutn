@@ -54,6 +54,22 @@ func run():
 	verify(not g.page,"Escape closes scout chart")
 	await key(KEY_TAB)
 	verify(g.third,"Tab walks the estate")
+	var motion=g.combat.motion
+	var y=g.combat.player.position.y
+	await key(KEY_SPACE)
+	verify(not g.paused and motion.air and motion.vertical>0.,"Space launches the founder on foot")
+	for i in 8:g.combat.step_hero(1./30.)
+	var apex=g.combat.player.position.y
+	motion.jump()
+	for i in 16:g.combat.step_hero(1./30.)
+	verify(apex>y+1.1 and apex<y+1.4 and not motion.air and is_equal_approx(y,g.combat.player.position.y),"Original jump arc, no midair jump, lands on terrain")
+	motion.horizontal=Vector2(5.,0.)
+	for i in 270:motion.fatigue(1./30.,true)
+	g.ui.frame(.01)
+	verify(motion.exhausted and g.ui.stamina.visible and not motion.sprinting,"Visible sprint meter and exhaustion")
+	for i in 100:motion.fatigue(1./30.,false)
+	verify(not motion.exhausted and motion.stamina>25.,"Sprint recovers after a delay")
+	motion.reset()
 	await key(KEY_B)
 	verify(g.page=="Build" and g.frozen(),"Builder from third person")
 	await click(button(g.ui.body,"Place "))

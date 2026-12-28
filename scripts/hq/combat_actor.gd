@@ -31,6 +31,7 @@ func outfit(who,index=0,p={}):
 	armed=who!="villager"
 	var body
 	if hero:body=Art.person("cast/player","")
+	elif who=="matriarch":body=Art.person("elder","")
 	elif enemy:body=Art.person("cast/soldier_"+"abc"[index%3],"")
 	else:body=Art.person("villager_"+"abcd"[index%4],"")
 	add_child(body)
@@ -77,7 +78,7 @@ func revive():
 		label.modulate=Color("8cf7ba")
 		label.visibility_range_end=28.
 
-func pose(dt,camera,crouched=false):
+func pose(dt,camera,crouched=false,motion=null):
 	cooldown=maxf(0.,cooldown-dt)
 	recoil=maxf(0.,recoil-dt)
 	slow=maxf(0.,slow-dt)
@@ -85,10 +86,11 @@ func pose(dt,camera,crouched=false):
 	if not hero:
 		var d=position.distance_squared_to(camera.position)
 		if person and hp>0:label.visible=d>22.0 and (armed or d<180.)
-		if pose_dt<(.16 if d>1600 else (.065 if d>400 else .03)):return
+		if pose_dt<(.16 if d>1600 else (.055 if d>400 else .019)):return
 		if not camera.is_position_in_frustum(position) and pose_dt<.4:return
 	var firing=recoil>.001
-	rig.update({"aim_point":aim,"velocity":velocity,"crouch":1. if crouched else 0.,"sprint":velocity.length_squared()>42,
+	rig.update({"aim_point":aim,"velocity":velocity,"crouch":1. if crouched else 0.,"sprint":motion.sprinting if motion else velocity.length_squared()>42,
+		"air":1. if motion and motion.air else 0.,"land":motion.landing if motion else 0.,
 		"ready":1. if armed else 0.,"aiming":1. if firing else 0.,"recoil":recoil*5.,"flash":maxf(0.,recoil-.14)*16.},minf(.15,pose_dt))
 	pose_dt=0.
 

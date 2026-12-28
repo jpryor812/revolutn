@@ -42,7 +42,24 @@ func plan_model(points,size,valid):
 		var p=points[0].lerp(points[-1],.5)+d*(size+(points[0]-points[-1]).abs())*.5
 		corners.append(g.land.ground(p)+Vector3.UP*.2)
 	allowed=valid
-	if not valid or selected=="clear" or selected in C.LINES:return
+	if not valid or selected=="clear" or (selected in C.LINES and not guided()):return
+	if guided() and points.size()>1:
+		var middle=(points[0]+points[-1])*.5
+		var key=[selected,turn,g.s.next_id]
+		if key!=preview_code:
+			if preview:preview.free()
+			preview_code=key
+			preview=Node3D.new()
+			add_child(preview)
+			for i in points.size():
+				var p=points[i]
+				var model=g.land.materials.make({"id":g.s.next_id+i,"kind":selected,"x":p.x,"z":p.y,"progress":1.,"hp":100,"turn":turn},g.land)
+				preview.add_child(model)
+				model.position=Vector3(p.x-middle.x,0,p.y-middle.y)
+		for i in points.size():preview.get_child(i).position.y=g.land.height_at(points[i])
+		preview.position=Vector3(middle.x,0,middle.y)
+		preview.show()
+		return
 	var location=g.land.ground(points[0])
 	var code=[selected,g.s.next_id,variety]
 	if selected in ["dock","shipyard"]:code.append(location.y)
@@ -285,8 +302,12 @@ func rect(b):
 	var size=C.size_of(b)
 	return Rect2(g.pos(b)-size*.5,size)
 
+func guided():
+	return g.get("landing") and g.landing.opening
+
 func path(target):
 	var end=snap(target)
+	if guided():return g.landing.plots(end)
 	var start=origin if dragging else end
 	if not selected in C.LINES and selected!="clear":return [end]
 	var delta=end-start
@@ -312,6 +333,9 @@ func path(target):
 func problem(points):
 	if points.is_empty():return "No new tiles in this line"
 	if not selected:return "Choose a structure"
+	if guided():
+		var msg=g.landing.site_error(points)
+		if msg:return msg
 	if selected=="farm" and variety not in g.s.varieties:return "Research the variety first"
 	if selected!="clear":
 		var d=C.ITEMS[selected]
@@ -371,11 +395,14 @@ func commit(points):
 					previous=old
 					g.s.buildings.erase(old)
 					break
-		var b=g.place(selected,p,0.)
+		var b=g.place(selected,p,1. if guided() else 0.)
 		b.turn=turn
 		if previous:b.replaces=previous
 		if selected=="farm":b.strain=variety
 	g.land.refresh()
+	if guided():
+		g.landing.built()
+		return true
 	g.note("%d queued   •   %s"%[points.size(),"Works shows clearing times" if selected=="clear" else duration(work_hours(selected)*points.size())])
 	last=""
 	return true
@@ -393,7 +420,7 @@ func input(event):
 			cancel()
 			return true
 		if event.button_index==MOUSE_BUTTON_LEFT:
-			var at=g.aim_point()
+			var at=g.aim_point(event.position) if guided() else g.aim_point()
 			var p=Vector2(at.x,at.z)
 			if event.pressed:
 				dragging=true

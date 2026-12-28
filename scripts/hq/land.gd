@@ -506,7 +506,7 @@ func _route(data,b,kind,job,lane:int):
 		"office":
 			# Keep the centre of the road and the steps open.
 			if lane<2:
-				a=Vector2(side*1.9,depth+.38)
+				a=Vector2(3.65 if side>0 else -1.9,depth+.38)
 				z=Vector2(side*5.55,depth)
 				facing=-side*.46
 			else:
@@ -536,7 +536,7 @@ func frame(dt):
 		info.wait+=dt
 		var obj=info.body
 		var far=g.camera and g.camera.global_position.distance_squared_to(obj.position)>1500.
-		if not info.first and info.wait<(.15 if far else .03):continue
+		if not info.first and info.wait<(.15 if far else .019):continue
 		var duration=info.wait
 		# Place everyone immediately, then stagger distant skeleton updates.
 		info.wait=.03*(id%5) if info.first else 0.

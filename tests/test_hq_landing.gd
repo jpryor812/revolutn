@@ -23,7 +23,29 @@ func run():
 	verify(pier.stage=="hale" and g.combat.can_walk(g.combat.planar(hero.position)),"Safe landing")
 	await snap("Pier")
 	await key(KEY_E)
-	await click(button(g.ui.pop,"I’ll meet"))
+	verify(not g.sites("farm") and not g.sites("warehouse") and not hero.armed,"No farm, storage or revolver on arrival")
+	await snap("Charter")
+	await click(button(g.ui.pop,"Buy the village"))
+	verify(g.s.charter and g.page=="Build" and g.s.cash==7000,"Matriarch sells the land and opens Build")
+	await snap("Plantation")
+	await click(button(g.ui.body,"Choose site"))
+	verify(not g.build.commit(g.build.path(Vector2.ZERO)) and g.s.cash==7000,"No charge for invalid planting")
+	var pt=Vector2(-55,9)
+	var pixel=g.camera.unproject_position(g.land.ground(pt))
+	var move=InputEventMouseMotion.new()
+	move.position=pixel
+	root.push_input(move,true)
+	await process_frame
+	for down in [true,false]:
+		var event=InputEventMouseButton.new()
+		event.position=pixel
+		event.button_index=MOUSE_BUTTON_LEFT
+		event.pressed=down
+		root.push_input(event,true)
+	await process_frame
+	verify(g.sites("farm").size()==4 and g.economy.insights.trees==40 and g.s.cash==6560,"One field placement plants 40 productive trees")
+	await snap("Grove")
+	await click(button(g.ui.pop,"Meet the arrivals"))
 	verify(pier.stage=="incoming" and pier.guests.size()==2,"Two interviewees on the ferry")
 	pier.frame(2.2)
 	verify(pier.guests.all(func(a):return a.global_position.distance_to(pier.boat.global_position)<2.3),"Passengers ride on the moving boat")
@@ -35,17 +57,42 @@ func run():
 	await snap("Arrivals")
 	await key(KEY_E)
 	await click(button(g.ui.pop,"Welcome"))
-	await snap("Offer")
-	await click(button(g.ui.pop,"Farmer"))
-	verify(g.population()==11 and g.s.people.back().role=="farmer" and g.s.passengers.size()==1,"First hire has a job")
+	verify(g.population()==11 and g.s.people.back().role=="idle" and g.s.passengers.size()==1,"First arrival awaits assignment")
 	verify(g.save_game() and g.load_game() and pier.guests.size()==1,"Resume between interviews")
 	await process_frame
 	hero.position=pier.position+Vector3(0,.95,18.)
 	await key(KEY_E)
 	await click(button(g.ui.pop,"Welcome"))
-	await click(button(g.ui.pop,"Builder"))
-	verify(g.population()==12 and g.s.people.back().role=="builder" and not pier.opening and not g.mission,"Return to estate play without a mission")
-	verify(g.ui.pop.visible and g.s.defense.warned and g.s.defense.due==g.now()+1.,"Hale warns of the first collection after both hires")
+	verify(g.page=="Hiring" and g.population()==12 and button(g.ui.body,"Confirm jobs").disabled,"Hiring requires two jobs")
+	await snap("Jobs")
+	await click(button(g.ui.body,"Farmer"))
+	var jobs=g.ui.body.find_children("*","Button",true,false).filter(func(b):return b.text.begins_with("Builder"))
+	await click(jobs[1])
+	verify(g.s.people[-2].role=="farmer" and g.s.people[-1].role=="builder","Hiring actually assigns both workers")
+	await click(button(g.ui.body,"Confirm jobs"))
+	verify(pier.stage=="workshop" and not hero.armed and not g.s.defense.warned,"Protection briefing precedes the clock")
+	await click(button(g.ui.pop,"Walk to"))
+	await key(KEY_E)
+	verify(not g.ui.pop.visible,"Crafting requires visiting the office")
+	# Walk the pier, ramp and avenue instead of bypassing them with P.
+	g.combat.move_dir=Vector3.FORWARD
+	for i in 700:
+		g.combat.step_hero(.025)
+		if hero.position.z<=8.5:break
+	g.combat.move_dir=Vector3.ZERO
+	verify(hero.position.z<=8.5,"The path from the pier to the office is walkable")
+	await key(KEY_P)
+	await snap("Bench")
+	await key(KEY_E)
+	await click(button(g.ui.pop,"Craft banana"))
+	verify(hero.armed and g.s.crafted and g.s.wood==86 and g.s.metal==43,"Bench consumes materials to equip revolver")
+	verify(g.save_game() and g.load_game() and g.page=="Build" and hero.armed,"Save keeps workshop completion and reopens next project")
+	for i in 3:await process_frame
+	await click(button(g.ui.body,"Build at"))
+	verify(g.sites("warehouse").size()==1 and g.economy.road.storage==160,"Warehouse connects the fruit supply")
+	await click(button(g.ui.body,"Build at"))
+	verify(g.sites("barricade").size()==2 and not pier.opening,"Barricades complete preparation")
+	verify(g.ui.pop.visible and g.s.defense.warned and g.s.defense.due==g.now()+1.,"One-hour countdown after preparation")
 	await snap("FirstWarning")
 	await click(button(g.ui.pop,"Review defenses"))
 	verify(g.paused and not g.third and g.page=="Defense","Optional defense planning stops the clock")

@@ -24,6 +24,7 @@ var overlay
 var site
 var saved_home=Vector3.ZERO
 var mount={}
+var motion=preload("res://scripts/hq/founder_motion.gd").new()
 var foes=[]
 var friends=[]
 var obstacles=[]
@@ -66,6 +67,7 @@ func setup(game):
 	restore()
 
 func restore():
+	motion.stamina=100.
 	clear_units()
 	arena("")
 	if not g.s.has("defense"):
@@ -85,7 +87,7 @@ func first_warning():
 	raid.tutorial=true
 	raid.warned=true
 	raid.due=g.now()+1.
-	g.pause_event("Captain Hale   /   The first collection",
+	g.pause_event("Doña Remedios   /   The first collection",
 		"“Six soldiers are coming around the ridge on the north road. The General still thinks this harvest belongs to him. Lupe and Beto are heading up there now.”\n\nYou have one game hour to prepare. Join the guards now or pause to review your crew. Your revolver and the guards share "+str(g.s.ammo)+" bananas.",
 		[["Join the guards now",join_patrol],["Review defenses   •   Pause time",plan_patrol]])
 
@@ -187,11 +189,12 @@ func panel(ui,key):
 	ui.buttons([["Open 1 crate  +%d"%(50 if g.sites("ammo") else 30),equip.bind("ammo")],["Hale  +60   $30",equip.bind("hale"),g.s.cash<30]])
 	if raid.rifle:ui.row("Equipped","Banana rifle   •   Double damage")
 	else:ui.action("Craft rifle   •   Armory, 5 wood and 8 metal",equip.bind("rifle"),not g.sites("armory") or g.s.metal<8 or g.s.wood<5)
-	ui.text("Hold left click to fire. Shift runs, C crouches and H uses a banana for 10 HP. Revive a downed resident with E before troops take them.")
+	ui.text("Hold left click to fire. Shift sprints, Space jumps, C crouches and H uses a banana for 10 HP. Revive a downed resident with E before troops take them.")
 	for p in g.s.people:
 		if p.status=="captured":ui.action("Exchange $200 for "+p.name,ransom.bind(p.id),g.s.cash<200)
 
 func arena(which):
+	motion.reset()
 	if site:
 		site.queue_free()
 		site=null
@@ -242,6 +245,8 @@ func rebuild():
 		if b.kind in ["dirt","gravel","paved","bridge","rail","trench","peel","mine_trap","farm","field","park","dock","pool"]:continue
 		var size=Catalog.size_of(b)
 		add_obstacle(Rect2(g.pos(b)-size*.5,size),b)
+		if b.kind=="office":
+			add_obstacle(Rect2(g.pos(b)+Vector2(.7,5.),Vector2(2.2,.86)),b)
 
 # Broad phase for character movement and the shoulder camera in crowded towns.
 func add_obstacle(shape:Rect2,building):
@@ -313,6 +318,7 @@ func obstructed(a:Vector3,b:Vector3,high=false,from_muzzle=false):
 	return false
 
 func clear_units():
+	motion.reset()
 	for a in foes+friends:a.queue_free()
 	foes.clear()
 	friends.clear()
@@ -456,24 +462,18 @@ func step_hero(dt):
 	player.velocity=Vector3.ZERO
 	var duck=Input.is_key_pressed(KEY_C) and not mount
 	if mount and (mount.hp<=0 or not g.third):mount={}
+	if not g.third or player_down or mount:
+		motion.reset()
+		motion.fatigue(dt,false)
 	if g.third and not g.page and not player_down:
 		player.rotation.y=g.yaw
-		if not mount and move_dir.length_squared()>.001:
-			var rate=2.8 if duck else (10. if Input.is_key_pressed(KEY_SHIFT) else 5.7)
-			var p=planar(player.position)
-			var v=planar(move_dir).normalized()*rate*dt
-			# Axis-separated steps let the player slide along a building.
-			for d in [Vector2(v.x,0),Vector2(0,v.y)]:
-				if can_walk(p+d):p+=d
-			var pos=ground(p)
-			if not site:pos.y=maxf(pos.y,.62)
-			player.velocity=(pos-player.position)/maxf(dt,.001)
-			player.position=pos
+		if not mount:motion.move(self,dt,duck)
+		if g.has_method("update_camera"):g.update_camera()
 		var forward=-g.camera.global_basis.z
 		player.aim=player.position+Vector3.UP*1.5+forward*50
 		if running and not g.build.selected and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):fire()
-	player.pose(dt,g.camera,duck)
-	if g.third and player.rig.footfall and player.velocity.length_squared()>1.:
+	player.pose(dt,g.camera,duck,motion)
+	if g.third and not motion.air and player.rig.footfall and player.velocity.length_squared()>1.:
 		Sfx.play(self,"step",player.position,-14.)
 
 func context_hint():
