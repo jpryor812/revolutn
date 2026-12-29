@@ -11,7 +11,14 @@ var staffed=true
 var free_slots=100
 func player_count():return 12
 func population():return player_count()
-func workers(_job):return [1] if staffed else []
+var scout={"role":"scout","scout_focus":"village","level":2}
+var other={"role":"scout","scout_focus":"specialist","level":10}
+var race=self
+var leads=0
+var both=false
+func open_contest():leads+=1
+func arrive():pass
+func workers(_job):return ([scout,other] if both else [scout]) if staffed else []
 func power(_job):return 2 if staffed else 0
 func sites(k):return [1] if k=="scout" else []
 func now():return time
@@ -42,13 +49,25 @@ func _initialize():
 	for i in 3:s.rivals.append({"name":"Firm","cash":10000,"partners":0})
 	var council=Council.new()
 	council.setup(self)
+	var types=s.villages.map(func(x):return x.kind)
+	for key in Council.DISTRICTS:
+		check(types.count(key) in [1,2,3],"District type bounds "+key)
+	check(s.villages.all(func(x):return x.population>=15 and x.population<=50),"Starting population range")
 	var v=s.villages.front()
+	v.kind="fish" # Exercise the fishing perk regardless of seeded district order.
+	check(council.search_time()==72. and is_inf(council.search_time("specialist")),"One scout covers only one assignment")
+	both=true
 	staffed=false
 	council.tick(24)
 	check(not v.seen,"No unstaffed office discovery")
 	staffed=true
-	council.tick(12)
+	council.tick(71)
+	check(not v.seen,"Office requires three staffed days")
+	council.tick(1)
 	check(v.seen and council.eligible().is_empty(),"First lead early; gates on later villages")
+	council.tick(0.)
+	check(leads==1 and council.search_time("specialist")==180. and council.search_time()==276.,"Specialist and village surveys run independently")
+	both=false
 	actions[0][1].call()
 	check(mission=="village","Travel from scout report")
 	actions=[]
@@ -69,6 +88,8 @@ func _initialize():
 	council.result(true)
 	leave_site()
 	check(v.partner and v.stock==36 and s.cash==8780,"Win without duplicate investment")
+	check(v.migrants==5 and v.population>=v.migrants+10,"Five movers available with ten remaining")
+	check(council.market_demand()==12+v.population,"Partner residents contribute daily demand")
 	v.stock-=12
 	council.tick(.25)
 	check(v.collected==12 and s.crates==3,"Only delivered freight earns supplies")
@@ -88,8 +109,13 @@ func _initialize():
 	s.orders=1
 	council.tick(1)
 	check(council.c.goal==1,"First sale unlocks next prospect")
-	time=council.c.next_cart
+	time+=1.
+	council.c.village_event=0.
 	council.tick(.25)
+	check(council.c.village_event>315 and council.c.village_event<355,"Scout opportunity every two weeks")
+	council.c.convoy=time+24
+	council.c.cart_source=-1
+	council.c.cart_size=6
 	council.intercept()
 	check(mission=="cart" and battle,"Opt-in supply wagon")
 	council.result(true)
@@ -101,9 +127,8 @@ func _initialize():
 	council.visit(s.villages.find(owned[0]))
 	check(not mission,"Cannot travel to another firm’s village")
 	staffed=false
-	council.c.next_envoy=time
 	council.tick(.25)
-	check(s.villages[1].seen,"Delegation can introduce a village without active scouts")
+	check(not s.villages[1].seen,"Unstaffed scouts cannot discover districts")
 	var prior=s.crates
 	free_slots=1
 	v.stock-=12
@@ -119,12 +144,18 @@ func _initialize():
 	council.tick(.25)
 	check(s.crates==prior+3 and v.pending==0,"Saved pending bonus clears when storage opens")
 	s.vehicles=[{"kind":"train","partner":0,"travel":.5}]
-	var chart=Council.Chart.new()
-	chart.size=Vector2(690,258)
-	chart.setup(council)
-	check(chart.points.size()==21 and chart.points[0].route=="rail","Chart shows active rail routes")
-	check(chart.hit(chart.location(Vector2(0,2)))==0 and chart.hit(chart.location(Vector2(2,1)))==-1,"Chart resolves a known council separately from HQ")
-	chart.free()
+	check(council.collection_route(0)=="Road   0   •   Rail   1","Partner details show the assigned train")
+	check(council.collection_route(1).begins_with("No vehicle"),"Other villages do not inherit the route")
+	council.c.convoy=time+24
+	council.c.cart_source=0
+	council.c.cart_size=4
+	council.intercept()
+	council.result(true)
+	leave_site()
+	var loyalty=v.loyalty
+	council.settle_cargo(true)
+	council.settle_cargo(true)
+	check(v.loyalty==loyalty+15,"Return stolen cargo once for loyalty")
 	v.loyalty=20
 	v.attack=time
 	v.threat=50

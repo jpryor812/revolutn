@@ -2,15 +2,17 @@ extends Node
 const Founder=preload("res://scripts/town/founder.gd")
 ## A village is contacted by scouts, funded once, then allied only by a win.
 ## Keep stable indices across save/load because the fleet uses them as routes.
-const Chart=preload("res://scripts/hq/council_map.gd")
+const EstateTime=preload("res://scripts/hq/estate_time.gd")
 const DISTRICTS={
-	"fish":["Fishing",36,"3 extra crates per 12 collected","A trawler caught the General’s customs men cutting our nets. We want the pier back."],
-	"farm":["Growing",96,"96 crates per day","The army is taking the whole harvest. Help us keep the next one."],
+	"fish":["Fishing",36,"+4 food and 3 extra crates per 12 collected","A trawler caught the General’s customs men cutting our nets. We want the pier back."],
+	"farm":["Agricultural",96,"96 crates per day","The army is taking the whole harvest. Help us keep the next one."],
 	"mine":["Mining",32,"4 metal per 12 collected","Our ore carts never make it past the checkpoint. Help us open the road."],
-	"timber":["Forestry",40,"12 wood per 12 collected","They took our saws and are cutting the valley bare. We can rebuild together."],
-	"military":["Frontier",28,"30 ammunition per 12 collected","Our sentries are outnumbered. Stand with us and we will share our ammunition."],
-	"stone":["Quarry",40,"8 stone per 12 collected","The army wants the stone for its prison. We want it for homes. Help us hold the quarry."]}
-# Name, district, scout milestone, threshold, route metres, material, quantity, investment, map cell.
+	"timber":["Logging",40,"12 wood per 12 collected","They took our saws and are cutting the valley bare. We can rebuild together."],
+	"military":["Mountain",28,"4 h attack warning (6 h with radio) and 30 ammunition per 12 collected","Our sentries are outnumbered. Stand with us and we will share our ammunition."],
+	"stone":["Quarry",40,"8 stone per 12 collected","The army wants the stone for its prison. We want it for homes. Help us hold the quarry."],
+	"industrial":["Industrial",32,"5% off equipment","The garrison shut down our machine shop. Hold the bridge while we restart the presses."],
+	"commercial":["Commercial",36,"Twice the local customers","The General blocked our market road. Help the merchants get back to the square."]}
+# Name, historical district (unused), scout milestone, threshold, route metres, material, quantity, investment, map cell.
 const SITES=[
 	["Bahía Bonita","fish","Orders",0,160,"wood",8,220,0,2],
 	["Caña Clara","farm","Orders",1,290,"wood",12,400,1,1],
@@ -44,17 +46,41 @@ func setup(game):
 	g=game
 	restore()
 
+# Keep chart coordinates, milestones and route IDs stable. Roll only the
+# district and starting population once, with no dependence on global RNG.
+func district_deck(rng):
+	var deck=DISTRICTS.keys()
+	var extra=deck+deck
+	while deck.size()<SITES.size():
+		deck.append(extra.pop_at(rng.randi_range(0,extra.size()-1)))
+	for i in range(deck.size()-1,0,-1):
+		var j=rng.randi_range(0,i)
+		var first=deck[i]
+		deck[i]=deck[j]
+		deck[j]=first
+	return deck
+
 func restore():
+	choosing=-1
+	var rng=RandomNumberGenerator.new()
+	rng.seed=int(g.s.seed)+7109
+	var deck=district_deck(rng)
 	if not g.s.has("council"):
-		g.s.council={"selected":-1,"search":0.,"goal":-1,"convoy":-1.,"next_cart":74.,"next_envoy":144.,"cart_size":0}
+		g.s.council={"selected":-1,"search":0.,"goal":-1,"convoy":-1.,"cart_size":0}
 		for site in SITES:
-			villages.append({"name":site[0],"kind":site[1],"distance":site[4],"seen":false,"partner":false,"pledged":false,
+			villages.append({"name":site[0],"kind":deck.pop_back(),"distance":site[4],"seen":false,"partner":false,"pledged":false,
 				"stock":0,"capacity":120,"produced":0.,"prior":0,"collected":0,"loyalty":0,"security":0,
 				"threat":0,"warned":false,"attack":0.,"retry":0.,"last":""})
 	c=g.s.council
-	c.merge({"next_bid":504.,"bidder":0})
+	c.merge({"next_bid":504.,"bidder":0,"contacts":int(villages.any(func(v):return v.seen)),
+		"leads":0,"specialist_progress":0.,"village_event":168.,"specialist_event":336.,
+		"report":0,"cart_source":-1,"cart_cash":0,"recovery":-1,"recovered":0})
+	normalize_scouts()
 	for v in villages:
-		v.merge({"owner":-1,"survey":0.,"pending":0,"release":0.})
+		v.merge({"owner":-1,"survey":0.,"pending":0,"release":0.,
+			"population":rng.randi_range(15,50),"growth":0.,"migrants":0,
+			"offered":v.partner,"resettled":0})
+		if not v.has("founding_population"):v.founding_population=v.population
 		if v.owner>=0:v.seen=true
 	inspected=-1
 	retarget()
@@ -77,18 +103,43 @@ func retarget():
 		c.goal=options.front() if options else -1
 		c.search=villages[int(c.goal)].survey if c.goal>=0 else 0.
 
-func search_time():
-	if not g.sites("scout") or not g.power("scout"):return INF
-	var speed=(1.+g.power("scout"))*(1.5 if g.sites("embassy") else 1.)
-	if Founder.owned(g.s,35):speed*=1.25
-	return (36. if c.goal==0 else 144.)/speed
+func normalize_scouts():
+	var free=["village","specialist"]
+	for worker in g.s.get("people",[]):
+		if worker.role!="scout":continue
+		if free.is_empty():
+			worker.role="idle"
+			worker.level=1
+			continue
+		if worker.get("scout_focus","") not in free:worker.scout_focus=free[0]
+		free.erase(worker.scout_focus)
+
+func survey_hours(focus,level):
+	var first=c.leads==0 if focus=="specialist" else c.contacts==0
+	if first:return 72.
+	var duration=288.-12.*(clampi(level,1,10)-1)
+	if focus=="village":
+		if g.sites("embassy"):duration/=1.5
+		if Founder.owned(g.s,35):duration/=1.25
+	return duration
+
+func search_time(focus="village"):
+	for person in g.workers("scout"):
+		if person.get("scout_focus","village")==focus:return survey_hours(focus,person.level)
+	return INF
 
 func tick(hours):
 	if c.goal<0:retarget()
 	var time=search_time()
-	if c.goal>=0 and is_finite(time):
-		c.search=minf(1.,c.search+hours/time)
-		villages[int(c.goal)].survey=c.search
+	if is_finite(time):
+		c.village_event-=hours
+		if c.goal>=0:
+			c.search=minf(1.,c.search+hours/time)
+			villages[int(c.goal)].survey=c.search
+	var headhunt=search_time("specialist")
+	if is_finite(headhunt):
+		c.specialist_event-=hours
+		c.specialist_progress=minf(1.,c.specialist_progress+hours/headhunt)
 	for i in villages.size():
 		var v=villages[i]
 		if v.partner:maintain(i,v,hours,g.now())
@@ -98,22 +149,60 @@ func tick(hours):
 	if c.convoy>=0 and c.convoy<=g.now():
 		c.convoy=-1.
 		g.note("The government wagon has passed.")
-	if c.search>=1. and c.goal>=0:
+	if c.search>=.9999999 and c.goal>=0:
 		discover(int(c.goal),false)
 		return
-	if g.now()>=c.next_envoy:
-		c.next_envoy=g.now()+336.
-		var options=eligible()
-		options.erase(0)
-		if is_finite(time):options.erase(int(c.goal))
-		if options:
-			discover(options.back(),true)
-			return
-	if g.now()>=c.next_cart and is_finite(time):
-		c.next_cart=g.now()+336.+int(g.s.seed+g.s.week*37)%145
-		c.convoy=g.now()+24.
-		c.cart_size=mini(22,5+int(g.s.week/2.))
-		g.note("Scouts spotted government freight. Villages • 24 h to intercept.")
+	if c.specialist_progress>=.9999999:
+		c.specialist_progress=0.
+		c.leads+=1
+		g.race.open_contest()
+		return
+	if c.village_event<=0 and is_finite(time):report("village")
+	elif c.specialist_event<=0 and is_finite(headhunt):report("specialist")
+
+func report(focus):
+	var rng=RandomNumberGenerator.new()
+	rng.seed=int(g.s.seed)+int(c.report)*137
+	var key=focus+"_event"
+	c[key]+=336.+rng.randi_range(-18,18)
+	c.report+=1
+	var who=focus.capitalize()+" scout"
+	var roll=rng.randi_range(0,3)
+	if (focus=="specialist" and roll<2) or (c.convoy>=0 or c.recovery>=0):
+		if roll==0:
+			g.note(who+" found a displaced worker.")
+			g.pause_event("A new passenger","A worker at the crossing needs a home and a job. Invite them to interview at the dock?",[["Arrange passage",g.race.arrive],["Decline",Callable()]])
+		else:
+			g.note(who+" found an abandoned crew wagon.")
+			g.pause_event("Abandoned crew wagon","The axle broke on the jungle road. There’s room to carry one bundle back.",[
+				["40 wood",g.reward.bind("wood",40)],["20 stone",g.reward.bind("stone",20)],["10 metal",g.reward.bind("metal",10)]])
+		return
+	var allies=villages.filter(func(v):return v.partner)
+	c.cart_source=villages.find(allies[rng.randi_range(0,allies.size()-1)]) if allies and roll<2 else -1
+	c.cart_cash=0 if c.cart_source>=0 else rng.randi_range(125,350)
+	c.convoy=g.now()+24.
+	c.cart_size=mini(22,5+int(g.s.week/2.))
+	g.note(who+" spotted government freight. Villages • 24 h to intercept.")
+	g.pause_event("Government freight",cart_text()+"\n%d guards. Intercept within 24 hours."%c.cart_size,[
+		["Intercept now",intercept],["Later   •   Villages",Callable()]])
+
+func cart_text():
+	var n=36 if Founder.owned(g.s,37) else 24
+	if c.cart_source>=0:return "%d crates stolen from %s. Keep the cargo or return it for +15 loyalty."%[n,villages[int(c.cart_source)].name]
+	return "%d crates, $%d, wood, metal and ammunition"%[n,c.cart_cash]
+
+func settle_cargo(give_back):
+	if c.recovery<0:return
+	var v=villages[int(c.recovery)]
+	var n=c.recovered
+	c.recovery=-1
+	c.recovered=0
+	if give_back:
+		v.loyalty=mini(100,v.loyalty+15)
+		g.note("%s received the fruit. Loyalty %d/100."%[v.name,v.loyalty])
+	else:
+		var accepted=g.reward("crates",n)
+		g.note("%d of %d recovered crates fit at home."%[accepted,n])
 
 func rival_bid():
 	# Stagger three firms. The two nearest villages stay available to the player.
@@ -149,6 +238,7 @@ func discover(i,envoy):
 	var v=villages[i]
 	if v.seen or v.owner>=0:return
 	v.seen=true
+	c.contacts+=1
 	if c.goal==i:c.search=0.
 	retarget()
 	g.earn(6)
@@ -167,6 +257,109 @@ func strength(i):
 func soldiers(i,count):
 	return 6+mini(i,8)+mini(18,count*2)
 
+func partners(kind):
+	return villages.filter(func(v):return v.partner and v.kind==kind).size()
+
+func market_demand():
+	var demand=float(g.population())
+	for v in villages:
+		if v.partner:demand+=v.population*(2 if v.kind=="commercial" else 1)
+		elif v.seen:demand+=v.population*.5
+	return demand
+
+func equipment_cost(price):
+	return roundi(price*(1.-.05*partners("industrial")))
+
+func food_bonus():return 4*partners("fish")
+func intel_hours():return 4 if partners("military") else 0
+
+# The classic village volunteer list. Save the actual candidates, including
+# unconfirmed choices, so reopening the offer never rerolls their skills.
+var choosing=-1
+
+func choose_residents(i):
+	var v=villages[i]
+	if not v.partner or not v.migrants:return
+	choosing=i
+	inspect_site(i)
+	if not v.has("picks"):
+		var names=["Marta","Elisa","Carlos","Óscar","Alicia","Inés","Héctor","Sofía","Miguel","Raúl","Ana","José","Lola","Lidia","Rosa","Jaime","Diego","Isa","Omar","Clara","Nelson","Lina","Berta","César","Julio","Anaís","Sol","Jean"]
+		var jobs=g.ROLES.slice(1)
+		v.picks=[]
+		for j in mini(v.population,v.migrants+2):
+			var main=jobs[(i+j)%jobs.size()]
+			var second=jobs[(i+j+2+j%4)%jobs.size()]
+			var star=j<2 and not v.get("took_expert",false)
+			v.picks.append({"name":names[(i+j)%names.size()],"on":false,"star":star,
+				"levels":{main:5 if star else 3,second:2}})
+	g.ui.scroll.scroll_vertical=0
+	g.show_page("Villages")
+
+func can_pick(v,p):
+	if not v.partner or not v.migrants:return false
+	if p.on:return true
+	if p.star and (v.get("took_expert",false) or v.picks.any(func(w):return w.star and w.on)):return false
+	return v.picks.filter(func(w):return w.on).size()<mini(v.migrants,v.population-10)
+
+func toggle_pick(i,p):
+	var v=villages[i]
+	if v.picks.has(p) and can_pick(v,p):p.on=not p.on
+
+func leave_list():
+	choosing=-1
+	g.ui.scroll.scroll_vertical=0
+
+func volunteer_list(ui,i):
+	var v=villages[i]
+	var n=v.picks.filter(func(p):return p.on).size()
+	var projected=v.duplicate()
+	projected.population-=n
+	ui.heading("Choose residents   /   "+v.name)
+	ui.text("Select a name to invite them. Select it again to undo. Other skills start at level 1. "+("Your expert has already moved." if v.get("took_expert",false) else "You may welcome one expert from this village."))
+	var beds=g.s.beds-g.population()-n
+	ui.row("%d of %d chosen"%[n,v.migrants],"Free beds after move   %d"%beds if beds>=0 else "Short by %d beds after move"%(-beds))
+	if beds<0:ui.body.get_child(-1).get_child(-1).add_theme_color_override("font_color",Color("a52f17"))
+	ui.row("Village harvest","%d → %d crates/day"%[production(v),production(projected)])
+	var rows=[]
+	for p in v.picks:
+		var jobs=p.levels.keys()
+		jobs.sort_custom(func(a,b):return p.levels[a]>p.levels[b])
+		rows.append(["","%s L%d"%[jobs[0].capitalize(),p.levels[jobs[0]]],"%s L%d"%[jobs[1].capitalize(),p.levels[jobs[1]]]])
+	ui.table(["Resident","Primary","Secondary"],rows)
+	var grid=ui.body.get_child(-1)
+	for j in v.picks.size():
+		var p=v.picks[j]
+		var slot=(j+1)*3
+		var label=grid.get_child(slot)
+		grid.remove_child(label)
+		label.queue_free()
+		var btn=ui.make_button(grid,("✓ " if p.on else "")+("Expert • " if p.star else "")+p.name,toggle_pick.bind(i,p),not can_pick(v,p),"Choose or remove this resident",true,p.on)
+		grid.move_child(btn,slot)
+	ui.text("New residents join payroll immediately. Anyone else stays here. You can fill unused places later.")
+	ui.primary("Welcome new citizens   •   %d"%n,welcome.bind(i),not n)
+	ui.action("Back to Villages",leave_list)
+
+func welcome(i):
+	var v=villages[i]
+	var picked=v.get("picks",[]).filter(func(p):return p.on)
+	var n=picked.size()
+	if not v.partner or n<=0 or n>v.migrants or v.population-n<10:return
+	if picked.filter(func(p):return p.star).size()>int(not v.get("took_expert",false)):return
+	v.population-=n
+	v.migrants-=n
+	for p in picked:
+		if p.star:v.took_expert=true
+		v.resettled+=1
+		var person=g.add_worker("%s · %s"%[p.name,v.name],"idle",1)
+		for job in person.skills:person.skills[job]=p.levels.get(job,1)
+		v.picks.erase(p)
+	leave_list()
+	g.town.stats()
+	g.land.refresh()
+	g.economy.recompute()
+	g.note("%d residents joined from %s. Assign their jobs in Hiring."%[n,v.name])
+	g.show_page("Hiring")
+
 func partner_rate():return 2 if Founder.owned(g.s,32) else 3
 
 func terms(i):
@@ -174,9 +367,13 @@ func terms(i):
 	var d=SITES[i]
 	return DISTRICTS[v.kind][3]+"\n\n"+("Your contribution is paid." if v.pledged else "One-time contribution   •   $%d and %d %s."%[d[7],d[6],d[5]])+"\n%d soldiers   •   %d%% of every gross contract payment after victory."%[strength(i),partner_rate()]+"\n"+benefit(v)
 
+func production(v):
+	var base=DISTRICTS[v.kind][1]
+	return roundi(base*v.population/float(maxi(v.population,v.get("founding_population",v.population))))
+
 func benefit(v):
 	var perks=DISTRICTS[v.kind]
-	return "%d crates/day at their warehouse"%perks[1]+("   •   "+perks[2] if v.kind!="farm" else "")
+	return "%d crates/day at their warehouse"%production(v)+("   •   "+perks[2] if v.kind!="farm" else "")
 
 func visit(i):
 	if g.battle or g.mission!="":return
@@ -224,12 +421,21 @@ func result(won):
 		c.cart_size=0
 		if won:
 			var lots=3 if Founder.owned(g.s,37) else 2
+			if c.cart_source>=0:
+				c.recovery=c.cart_source
+				c.recovered=12*lots
+				var village=villages[int(c.recovery)]
+				g.earn(14)
+				g.pause_event("Recovered cargo","%s marked these %d crates. Return them to the village or keep what fits in storage?"%[village.name,c.recovered],[
+					["Return   •   +15 loyalty",settle_cargo.bind(true)],["Keep the fruit",settle_cargo.bind(false)]])
+				return
 			var n=g.reward("crates",12*lots)
+			g.reward("cash",c.cart_cash)
 			g.reward("metal",6*lots)
 			g.reward("wood",10*lots)
 			g.reward("ammo",90)
 			g.earn(14)
-			g.note("Wagon seized   •   %d/%d crates fit, +%d metal, +%d wood, +90 bananas"%[n,12*lots,6*lots,10*lots])
+			g.note("Wagon seized   •   +$%d   •   %d/%d crates fit, +%d metal, +%d wood, +90 bananas"%[c.cart_cash,n,12*lots,6*lots,10*lots])
 		return
 	if g.mission!="village" or c.selected<0:return
 	var i=int(c.selected)
@@ -241,16 +447,22 @@ func result(won):
 		g.note(v.name+" will regroup for 24 hours. Your pledge stands.")
 		return
 	v.partner=true
+	if not v.offered:
+		v.offered=true
+		v.migrants=mini(v.population-10,4+villages.filter(func(a):return a.partner).size())
+		inspect_site(i)
+		g.pause_event(v.name+" joined","Up to %d residents would move to your settlement. Each new worker needs a bed, food and water. A smaller workforce slows local production. Choose how many to welcome in Villages."%v.migrants,[
+			["Choose residents",choose_residents.bind(i)],["Later",Callable()]])
 	v.last=""
 	v.warned=false
 	v.loyalty=70
 	v.security=12 if v.kind=="military" else 6
-	v.stock=DISTRICTS[v.kind][1]
+	v.stock=production(v)
 	v.prior=v.stock
 	v.attack=g.now()+240.+i*7.
 	v.threat=8+i
 	g.earn(24)
-	g.note(v.name+" joined   •   %d%% of gross contract sales. Assign a vehicle in Logistics."%partner_rate())
+	g.note(v.name+" joined   •   %d%% of gross contract sales. Assign a vehicle in Operations → Vehicles."%partner_rate())
 
 # Projection mutates the forecast copy only. Match live harvests, failed
 # defenses and fishing bonuses before each simulated collection.
@@ -280,7 +492,11 @@ func maintain(i,v,hours,clock,room=-1):
 				v.pending-=added
 			else:v.pending=0
 			v.release=clock+1.
-	v.produced+=hours*DISTRICTS[v.kind][1]/24.
+	v.growth+=hours
+	if v.growth>=672.:
+		v.growth-=672.
+		v.population=mini(50,v.population+1)
+	v.produced+=hours*production(v)/24.
 	var harvest=floori(v.produced)
 	v.produced-=harvest
 	v.stock=mini(v.capacity,v.stock+harvest)
@@ -333,33 +549,42 @@ func choose_goal(i):
 		c.search=villages[i].survey
 
 func panel(ui,_key):
+	if choosing>=0:
+		if villages[choosing].partner and villages[choosing].migrants:
+			volunteer_list(ui,choosing)
+			return
+		choosing=-1
 	var speed=search_time()
 	var crew=g.workers("scout")
-	ui.heading("Scout reports    •    %d scouts   /   %d combined levels"%[crew.size(),g.power("scout")])
+	ui.heading("Scout reports    •    %d / 2 scouts"%crew.size())
+	if c.recovery>=0:
+		ui.row("Recovered crates",str(c.recovered))
+		ui.buttons([["Return   •   +15 loyalty",settle_cargo.bind(true)],["Keep the fruit",settle_cargo.bind(false)]])
+	var launch=g.s.get("launch_week",{})
+	if launch.get("cart")=="offered":
+		ui.action("Intercept supply cart   •   %.1f h left"%(launch.morning+36-g.now()),g.launch_week.intercept.bind(g))
 	if c.convoy>g.now():
 		ui.row("Government freight   •   %d guards"%c.cart_size,"%.1f h to intercept"%(c.convoy-g.now()))
-		ui.action("Intercept    •    %d crates, wood, metal and ammunition"%(36 if Founder.owned(g.s,37) else 24),intercept,g.battle)
-	if not g.sites("scout"):ui.text("Build a scouting office in Build → Company. Additional scouts and higher levels shorten searches.")
-	elif not crew:ui.text("Assign a scout in Hiring to start searching.")
+		ui.text(cart_text())
+		ui.action("Intercept the wagon",intercept,g.battle)
+	if not crew:ui.text("Assign a scout in Hiring to start searching.")
+	elif not is_finite(speed):ui.text("Village search paused. Select a scout’s name in Hiring to switch focus.")
 	elif c.goal>=0:
-		ui.row("Survey   •   "+DISTRICTS[villages[int(c.goal)].kind][0],"%d%%    /    %.1f h left"%[floori(100*c.search),speed*(1.-c.search)])
+		ui.row("Village survey   •   "+DISTRICTS[villages[int(c.goal)].kind][0],"%d%%    /    %s left"%[floori(100*c.search),EstateTime.days(speed*(1.-c.search))])
 	else:ui.text("All currently qualified districts have been surveyed.")
-	ui.buttons([["Construction",g.show_page.bind("Build")],["Hiring",g.show_page.bind("Hiring")],["Logistics",g.show_page.bind("Logistics")]])
+	var headhunt=search_time("specialist")
+	ui.row("Specialist search","%d%%    /    %s left"%[floori(100*c.specialist_progress),EstateTime.days(headhunt*(1.-c.specialist_progress))] if is_finite(headhunt) else "Paused   •   Assign in Hiring")
+	ui.text("Each working scout also reports an opportunity roughly every two weeks. Switch assignments in Hiring without losing progress.")
 	var n=0
 	for i in villages.size():
 		if villages[i].partner:n+=1
-	ui.heading("Island districts    •    %d partners   /   %d%% of gross sales"%[n,n*partner_rate()])
-	if ui.get("body")!=null:
-		var chart=Chart.new()
-		ui.body.add_child(chart)
-		chart.setup(self)
-		chart.picked.connect(func(index):
-			inspect_site(index)
-			ui.refresh.call_deferred())
-		ui.text("Select a district   •   Green partner   /   Gold council   /   Violet rival   /   Red raid")
-	if inspected>=0 and villages[inspected].seen:detail(ui,inspected)
+	ui.heading("Villages    •    %d partners   /   %d%% of gross sales"%[n,n*partner_rate()])
+	if inspected>=0 and villages[inspected].seen:
+		detail(ui,inspected)
+		ui.action("Back to village list",inspect_site.bind(-1))
+	else:
+		if not villages.any(func(v):return v.seen):ui.text("Your first scout report will reveal a village and its partnership terms.")
 	var stats=evidence()
-	var targets=[]
 	for i in villages.size():
 		var v=villages[i]
 		if v.seen:
@@ -371,21 +596,33 @@ func panel(ui,_key):
 			elif v.owner>=0:status=g.s.rivals[int(v.owner)].name
 			elif v.retry>g.now():status="Regrouping    %.1f h"%(v.retry-g.now())
 			elif v.pledged:status="Pledge paid   •   Defend again"
-			ui.buttons([[v.name+"    •    "+status,inspect_site.bind(i)]])
+			ui.buttons([[v.name+"    •    "+DISTRICTS[v.kind][0]+"    •    "+status,inspect_site.bind(i)]])
 		else:
 			if v.owner>=0:continue
 			var d=SITES[i]
 			if stats[d[2]]>=d[3]:
 				if c.goal!=i:ui.buttons([["Survey "+DISTRICTS[v.kind][0]+" district   •   %d m"%v.distance,choose_goal.bind(i)]])
-			else:targets.append([DISTRICTS[v.kind][0],d[2],"%d / %d"%[stats[d[2]],d[3]]])
-	if targets:
-		ui.heading("Unlock more leads")
-		ui.table(["District","Milestone","Progress"],targets)
-		ui.text("Qualified villages can also send delegates on their own.")
+	ui.heading("Types of villages you could meet")
+	var bonuses=[]
+	for kind in DISTRICTS:bonuses.append([DISTRICTS[kind][0],DISTRICTS[kind][2]])
+	ui.table(["Village type","Partner bonus"],bonuses)
+	ui.text("Keep one scout looking for villages. In Hiring, assign a second resident to Scout, click their name to select Specialists, then confirm jobs. The two searches run independently.")
+
+
+func collection_route(i):
+	var road=0
+	var rail=0
+	for rig in g.s.vehicles:
+		if rig.partner!=i:continue
+		if rig.kind=="train":rail+=1
+		else:road+=1
+	if not road and not rail:return "No vehicle assigned   •   Operations → Vehicles"
+	return "Road   %d   •   Rail   %d"%[road,rail]
 
 func detail(ui,i):
 	var v=villages[i]
 	ui.heading(v.name+"    •    "+DISTRICTS[v.kind][0]+"    /    %d m"%v.distance)
+	ui.row("Residents",str(v.population))
 	if v.owner>=0:
 		ui.text("Aligned with "+g.s.rivals[int(v.owner)].name)
 		return
@@ -394,15 +631,21 @@ func detail(ui,i):
 		if not can_pay(i):
 			var d=SITES[i]
 			ui.row("Still needed","$%d   •   %d %s"%[maxi(0,d[7]-g.s.cash),maxi(0,d[6]-g.s[d[5]]),d[5]])
-			ui.action("Visit Captain Hale’s market",g.show_page.bind("Market"))
+			ui.action("Buy materials",g.show_page.bind("Market"))
 		if v.retry>g.now():ui.text("Regrouping   •   %.1f h left"%(v.retry-g.now()))
 		else:ui.action("Visit council   •   Approach the chair and press E",visit.bind(i),g.battle)
 		return
 	ui.text(benefit(v))
+	if v.migrants>0:
+		ui.row("Ready to move   •   %d"%v.migrants,"Free beds   %d"%(g.s.beds-g.population()))
+		var projected=v.duplicate()
+		projected.population-=v.migrants
+		ui.row("Local harvest if all move","%d → %d crates/day"%[production(v),production(projected)])
+		ui.text("They join your payroll immediately. One new local resident arrives every four weeks, up to 50.")
+		ui.buttons([["Choose residents",choose_residents.bind(i)],["Hiring",g.show_page.bind("Hiring")]])
 	ui.row("Waiting for pickup","%d / %d crates   •   %d received"%[v.stock,v.capacity,v.collected])
 	if v.pending>0:ui.row("Waiting for room at HQ","%d extra crates"%v.pending)
-	var assigned=g.s.vehicles.filter(func(rig):return rig.partner==i).size()
-	ui.row("Collection route","%d vehicles"%assigned if assigned else "No vehicle assigned   •   Logistics")
+	ui.row("Collection route",collection_route(i))
 	ui.row("Loyalty","%d / 100"%v.loyalty+("    •    "+v.last if v.last!="" else ""))
 	ui.row("Patrol strength    •    %d"%(v.security+int(v.loyalty/20)),"Raid strength %d in %.1f h"%[v.threat,v.attack-g.now()] if v.warned else "No recent sighting")
 	ui.text("The village handles its own defense. Each loss costs 20 loyalty. At zero, the village withdraws.")

@@ -11,6 +11,7 @@ func run():
 	g.paused=true
 	g.s.defense.due=100000.
 	var sim=g.economy
+	sim.buy_rig("small")
 	var first=-1
 	var challenge=-1
 	for day in 364:

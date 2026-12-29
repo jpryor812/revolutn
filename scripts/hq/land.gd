@@ -1,4 +1,5 @@
 extends Node3D
+const Posts=preload("res://scripts/hq/guard_posts.gd")
 ## Home is a continuous height field, sampled at the same triangles for cursor,
 ## actor and road placement. Vegetation can be removed without rebuilding a forest.
 const Art=preload("res://scripts/town/town_art.gd")
@@ -24,6 +25,7 @@ var detail:Detail
 var heights=PackedFloat32Array()
 var flora={}
 var gardens=[]
+var forest_cover=[]
 var garden_revision=-1
 var noise=FastNoiseLite.new()
 var seed_used=-1
@@ -46,12 +48,26 @@ func restore():
 		for c in terrain.get_children(): c.free()
 		flora.clear()
 		gardens.clear()
+		forest_cover.clear()
 		garden_revision=-1
 		noise.seed=seed_used
 		noise.frequency=.012
 		noise.fractal_octaves=3
 		surface()
 		jungle()
+	# On older saves the coastal meadow reached farther inland. Respect every
+	# building and pending worksite that already occupies a newly wooded tile.
+	if not g.s.get("compact_estate",false):
+		for b in g.s.buildings:
+			var half=Site.size_of(b)*.5-Vector2.ONE*.04
+			var center=Vector2(b.x,b.z)
+			var a=((center-half)*.1).round()
+			var z=((center+half)*.1).round()
+			for i in range(int(a.x),int(z.x)+1):
+				for j in range(int(a.y),int(z.y)+1):
+					var key="%d,%d"%[i,j]
+					if flora.has(key):g.s.cleared[key]=true
+		g.s.compact_estate=true
 	for key in flora: _apply_clear(key)
 	for store in [town,residents]:
 		for c in store.get_children(): c.free()
@@ -115,7 +131,23 @@ func zone(p:Vector2)->String:
 	return _wild(tile)
 
 func _wild(p:Vector2)->String:
-	if absf(p.x)<10. or p.length()<108. or p.y>68.:return "plain"
+	if p.y>68.:return "plain"
+	if p.length()<108.:
+		# Keep the north pass and south pier clear. The west field, the
+		# cottages and small service lots are the only developed ground.
+		if absf(Pass.distance_from_road(p))<10.:return "plain"
+		if p.y<=-20. and Pass.BOUNDS.has_point(p) and absf(p.x)<21.:return "plain"
+		if p.x>=-70 and p.x<=-40 and p.y>=-20 and p.y<=40:return "plain"
+		if p.x>=-30 and p.x<=30 and p.y>=-10 and p.y<=40:return "plain"
+		if p.x in [-30.,-20.] and p.y==-20.:return "plain"
+		if p.x==40. and p.y>=0. and p.y<=30.:return "plain"
+		if p.x>=-10 and p.x<=20 and p.y==50.:return "plain"
+		if absf(p.x)<=10. and p.y==60.:return "plain"
+		# A rocky shelf above the cottages and timber beyond the orchard.
+		if (p.x>=50 and p.y<24 and p.x<=70) or (p.x<-30 and p.y<0 and p.x>=-60):return "rock"
+		if p.x==-80 and p.y>=0 and p.y<=40:return "forest"
+		return "rock" if noise.get_noise_2d(p.x+73.,p.y+28.)>.22 else "forest"
+	if absf(p.x)<10.:return "plain"
 	var patch=noise.get_noise_2d(p.x*1.64+47,p.y*1.64)
 	if p.distance_to(Vector2(-126,-52))<26. or p.distance_to(Vector2(100,-117))<32.: return "rock"
 	if p.distance_to(Vector2(113,5))<32. or p.distance_to(Vector2(-61,-123))<30.: return "forest"
@@ -123,10 +155,34 @@ func _wild(p:Vector2)->String:
 	if patch<-.03 and absf(p.x-river(p.y))>12.:return "forest"
 	return "plain"
 
+# A raised crown or outcrop can project beyond the edge of its ground
+# patch. Test neighbouring resource meshes only on a click in open space.
+func resource_patch(p:Vector2,eye:Vector3)->Vector2:
+	var tile=p.snapped(Vector2(10,10))
+	if zone(p) in ["forest","rock"]:return tile
+	var target=ground(p)
+	var closest=INF
+	var result=Vector2.INF
+	for i in range(-1,2):
+		for j in range(-1,2):
+			var point=tile+Vector2(i,j)*10.
+			var key=_tile(point)
+			if g.s.cleared.has(key):continue
+			for ref in flora.get(key,[]):
+				var inverse=ref[2].affine_inverse()
+				var hit=ref[0].mesh.get_aabb().intersects_segment(inverse*eye,inverse*target)
+				if hit==null:continue
+				var distance=eye.distance_squared_to(ref[2]*hit)
+				if distance<closest:
+					result=point
+					closest=distance
+	return result
+
 func set_cleared(p:Vector2):
 	var key=_tile(p)
 	g.s.cleared[key]=true
 	_apply_clear(key)
+	revision+=1
 
 func _apply_clear(key):
 	for ref in flora.get(key,[]):
@@ -285,14 +341,14 @@ func jungle():
 				var basis=Basis(Vector3.UP,TAU*r.randf()).scaled(Vector3.ONE*size)
 				if id=="ore":
 					basis=basis.rotated(Vector3.RIGHT,r.randf_range(-.52,.52)).scaled(Vector3(r.randf_range(1.85,3.2),r.randf_range(1.15,3.),r.randf_range(1.4,2.95)))
-				if q.y< -7. and q.y>Pass.ENTRY and absf(Pass.distance_from_road(q))<3.2:continue
+				if q.y< -7. and q.y>Pass.ENTRY and absf(Pass.distance_from_road(q))<5.:continue
 				pos.y-=.17 if id!="grass" else .01
 				var xf=Transform3D(basis,pos)
 				var label="%s:%d:%d"%[id,floori(q.x/120.),floori(q.y/120.)]
 				if not batches.has(label):batches[label]=[]
 				batches[label].append(["garden" if region=="plain" else _tile(p),xf])
-	# Small groves and planted borders give the central clearing a recognizable
-	# waterfront. Kept separate from harvestable forest so expansion stays free.
+	# Decorative borders only appear on plain ground. A cleared resource
+	# patch must not reveal a second layer of non-harvestable trees.
 	var anchors=[[-79,16],[-75,-12],[-62,-19],[-42,33],[-31,44],[-39,-15],[-16,-12],[-15,17],
 		[-9,5],[8,9],[20,-8],[36,6],[38,17],[23,28],[10,34],[28,46],[8,51],[-11,47]]
 	# Clusters of uneven heights frame the dock and leave gaps for the sand.
@@ -306,6 +362,7 @@ func jungle():
 		if absf(p.x)>10 and (p.x>8 or p.y< -26 or p.x< -80):anchors.append([p.x,p.y])
 	for a in anchors:
 		var anchor=Vector2(a[0],a[1])
+		if _wild(anchor.snapped(Vector2(10,10)))!="plain":continue
 		var coast=anchor.y>55.
 		var tree="palm_1"
 		if coast:tree="palm_%d"%r.randi_range(0,2)
@@ -336,10 +393,54 @@ func jungle():
 		for j in 4:
 			var q=anchor+Vector2.from_angle(grove.randf()*TAU)*grove.randf_range(.7,5.)
 			_garden(batches,grove,["palm_1","mango","palm_2","flametree"][j],q,grove.randf_range(.68,1.05))
+	# Reserve a pair of broad trunks on the inside shoulders of the bend.
+	# The file can break left into cover without crossing the wheel tracks.
+	for trunk in [Vector2(3,-23),Vector2(-1,-19)]:
+		_garden(batches,grove,"ceiba",trunk,1.16)
 	for j in 112:
 		var z=grove.randf_range(Pass.ENTRY,-19.)
 		var x=Pass.lane(z)+(-1. if j%2 else 1.)*grove.randf_range(4.,12.)
 		_garden(batches,grove,["fern","elephant","grass","hibiscus","bush"][j%5],Vector2(x,z),grove.randf_range(.65,1.15))
+	var stone=stone_mesh()
+	for key in batches:
+		var id=key.get_slice(":",0)
+		var trees=id.begins_with("palm_") or id in ["mango","jacaranda","flametree","ceiba","raintree"]
+		var data=batches[key]
+		var mm=MultiMesh.new()
+		mm.transform_format=MultiMesh.TRANSFORM_3D
+		var lod="_2" if trees and data[0][1].origin.length()>255 else "_1"
+		if id=="flowers":lod="_0"
+		mm.mesh=stone if id=="ore" else load(PLANTS+id+lod+".res")
+		mm.instance_count=data.size()
+		for i in data.size():
+			var tile=data[i][0]
+			mm.set_instance_transform(i,data[i][1])
+			var garden=null
+			if tile=="garden":
+				var center=data[i][1].origin
+				garden=[mm,i,data[i][1],Vector2(center.x,center.z),false]
+				gardens.append(garden)
+			if trees or id=="ore":
+				var xf=data[i][1]
+				var pt=Vector2(xf.origin.x,xf.origin.z)
+				if pt.length()<110. and pt.y<72. and absf(Pass.distance_from_road(pt))>3.8:
+					var size=xf.basis.get_scale()
+					var radius=.68*minf(size.x,size.z) if id=="ore" else (.29 if id.begins_with("palm") else .48)*size.x
+					var height=.8*size.y-.17 if id=="ore" else 7.
+					forest_cover.append([Rect2(pt-Vector2.ONE*radius,Vector2.ONE*2.*radius),height,tile,garden])
+			if garden:
+				continue
+			if not flora.has(tile):flora[tile]=[]
+			flora[tile].append([mm,i,data[i][1]])
+		var stand=MultiMeshInstance3D.new()
+		stand.multimesh=mm
+		if id!="ore":stand.material_override=preload("res://assets/models/village/foliage.tres")
+		if not trees and id!="ore":
+			stand.visibility_range_end=180.
+			stand.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		terrain.add_child(stand)
+
+static func stone_mesh():
 	var shape=SphereMesh.new()
 	shape.radial_segments=6
 	shape.rings=3
@@ -358,32 +459,7 @@ func jungle():
 	var mineral=preload("res://assets/textures/terrain/village_ground.tres").duplicate()
 	mineral.set_shader_parameter("stone",true)
 	stone.surface_set_material(0,mineral)
-	for key in batches:
-		var id=key.get_slice(":",0)
-		var trees=id.begins_with("palm_") or id in ["mango","jacaranda","flametree","ceiba","raintree"]
-		var data=batches[key]
-		var mm=MultiMesh.new()
-		mm.transform_format=MultiMesh.TRANSFORM_3D
-		var lod="_2" if trees and data[0][1].origin.length()>255 else "_1"
-		if id=="flowers":lod="_0"
-		mm.mesh=stone if id=="ore" else load(PLANTS+id+lod+".res")
-		mm.instance_count=data.size()
-		for i in data.size():
-			var tile=data[i][0]
-			mm.set_instance_transform(i,data[i][1])
-			if tile=="garden":
-				var point=data[i][1].origin
-				gardens.append([mm,i,data[i][1],Vector2(point.x,point.z),false])
-				continue
-			if not flora.has(tile):flora[tile]=[]
-			flora[tile].append([mm,i,data[i][1]])
-		var stand=MultiMeshInstance3D.new()
-		stand.multimesh=mm
-		if id!="ore":stand.material_override=preload("res://assets/models/village/foliage.tres")
-		if not trees and id!="ore":
-			stand.visibility_range_end=180.
-			stand.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		terrain.add_child(stand)
+	return stone
 
 func refresh():
 	var live={}
@@ -422,9 +498,9 @@ func refresh():
 		detail.update_yards(g.s.buildings,gardens,disabled)
 	_populate()
 
-const JOBS={"farmer":"farm","lumberjack":"lumber","miner":"mine","recruiter":"radio","scout":"scout","salesperson":"dock","botanist":"lab","guard":"tower","builder":"mill","idle":"well"}
+const JOBS={"farmer":"farm","recruiter":"radio","scout":"office","salesperson":"dock","botanist":"lab","guard":"tower","builder":"mill","idle":"well"}
 const Site=preload("res://scripts/hq/catalog.gd")
-const BACKUP={"builder":"packing","miner":"warehouse","botanist":"farm","salesperson":"market","lumberjack":"warehouse"}
+const BACKUP={"scout":"well","builder":"lumber","botanist":"farm","salesperson":"market"}
 const TASKS={
 	"farm":["wipe_brow","pick"],"mine":["wipe_brow","hoe"],"construction":["point","hoe"],
 	"lab":["hip","plant"],"dock":["count_coins","wave"],"tower":["salute","fold_arms"],
@@ -432,10 +508,13 @@ const TASKS={
 }
 
 func _populate():
+	var guards=g.s.people.filter(func(p):return p.role=="guard" and p.status=="active")
+	var duty=Posts.assignments(guards,g.s.buildings)
 	var stations={}
 	for b in g.s.buildings:
 		if b.hp<=0: continue
 		var kind="construction" if b.progress<1 else b.kind
+		if kind in ["small_warehouse","cold","depot"]:kind="warehouse"
 		if not stations.has(kind):stations[kind]=[]
 		stations[kind].append(b)
 	var assigned={}
@@ -447,14 +526,20 @@ func _populate():
 		var id=int(person.id)
 		var job=person.role
 		var kind=JOBS.get(job,"well")
+		if job=="salesperson" and person.get("focus","shipping")!="shipping":kind=person.focus
 		if job=="builder" and stations.has("construction"):kind="construction"
+		if job=="guard":
+			kind="dock" if person.get("watch","")=="dock" else duty.get(id,{}).get("kind","office")
+		# Population runs before landing.restore() on load. The saved
+		# charter and stage are already correct on both new and resumed games.
+		if kind=="dock" and (not g.s.get("charter",true) or g.s.get("landing","")):kind="office"
 		if not stations.has(kind):kind=BACKUP.get(job,"office")
 		if not stations.has(kind):kind="office"
 		if not stations.has(kind):continue
 		if live.size()>=48:break
 		live[id]=true
 		var slot=assigned.get(kind,0)
-		var b=stations[kind][slot%stations[kind].size()]
+		var b=duty.get(id,stations[kind][slot%stations[kind].size()])
 		assigned[kind]=slot+1
 		if not bodies.has(id):
 			var host=Node3D.new()
@@ -471,11 +556,55 @@ func _populate():
 		var data=bodies[id]
 		data.rig.fabric.set_instance_shader_parameter("outfit",1. if job=="guard" else 0.)
 		data.rig.fabric.set_instance_shader_parameter("ribbon",1. if job in ["guard","builder"] else 0.)
+		var held=person.get("gun","")
+		if data.get("gun","")!=held:
+			data.gun=held
+			data.rig.set_gun(held)
+		data.guard=job=="guard"
 		_route(data,b,kind,job,floori(float(slot)/stations[kind].size()))
+		data.delivery=false
+		if job=="farmer" and kind=="farm" and stations.has("warehouse"):_delivery(data,b,stations.warehouse,slot)
+		if data.guard and person.get("watch","")=="road":
+			var at=preload("res://scripts/hq/collection_route.gd").ROAD
+			data.start=at+Vector2(-3.+3.2*(slot%3),2.+floori(slot/3.)*1.8)
+			data.path=Vector2(2.4,0)
+			data.heading=PI*.5
+			data.facing=PI
+			data.tasks=["salute","fold_arms"]
+			data.travel=1.6
+			data.floor_y=null
 	for id in bodies.keys():
 		if live.has(id): continue
 		bodies[id].body.free()
 		bodies.erase(id)
+
+# Leave the grove along the nearest aisle, then approach the receiving side.
+# These trips animate the picking rate. Only the economy credits inventory.
+func _delivery(data,farm,stores,slot):
+	var origin=Vector2(farm.x,farm.z)
+	var store=stores[0]
+	for b in stores:
+		if origin.distance_squared_to(Vector2(b.x,b.z))<origin.distance_squared_to(Vector2(store.x,store.z)):store=b
+	var dest=Vector2(store.x,store.z)
+	var half=Site.size_of(store)*.5+Vector2.ONE*.7
+	var direction=(dest-origin).sign()
+	var lane=(slot%3-1)*.65
+	if absf(dest.x-origin.x)>half.x+8.:
+		data.start=origin+Vector2(8.45*direction.x,lane)
+		dest+=Vector2(-direction.x*half.x,lane)
+		data.bend=Vector2(data.start.x,dest.y)
+	else:
+		data.start=origin+Vector2(lane,8.45*direction.y)
+		dest+=Vector2(lane,-direction.y*half.y)
+		data.bend=Vector2(dest.x,data.start.y)
+	data.delivery=true
+	data.line=dest-data.bend
+	data.path=data.bend-data.start
+	data.length=data.path.length()+data.line.length()
+	data.travel=maxf(1.,data.length/1.53)
+	data.floor_y=null
+	data.tasks=["pick","load_cart"]
+	data.facing=atan2(data.line.x,data.line.y)
 
 # Work in the building's local axes so paths turn with the structure.
 func _route(data,b,kind,job,lane:int):
@@ -492,12 +621,18 @@ func _route(data,b,kind,job,lane:int):
 	var tasks=TASKS.get(kind,["hip","wipe_brow"])
 	match kind:
 		"dock":
-			# Beyond the ramp, inside the bollards and alongside the cargo.
+			# Beyond the ramp, inside the bollards.
 			var x=[.55,-.84,1.66][lane%3]
 			a=Vector2(x,10.2)
 			z=Vector2(x,21.6)
 			floor_y=.95
 			facing=-PI*.5
+			if job=="guard":
+				# Watch the ramp, leaving the far pier free for Hale and arrivals.
+				a=Vector2(x,2.)
+				z=Vector2(x,6.)
+				floor_y=null
+				tasks=["salute","fold_arms"]
 		"farm":
 			a=Vector2(-5.82,1.32*side)
 			z=Vector2(5.82,1.32*side)
@@ -516,9 +651,14 @@ func _route(data,b,kind,job,lane:int):
 			if job=="guard":tasks=["salute","fold_arms"]
 			elif job=="scout":tasks=["point","wave"]
 			else:tasks=["talk","hip"]
-		"tower","scout":
+		"tower":
+			a=Vector2(-.5,0.)
+			z=Vector2(.5,0.)
+			floor_y=structures[int(b.id)].node.position.y+Posts.deck_height()
+			tasks=["salute","fold_arms"]
+		"scout":
 			facing+=PI
-			if kind=="scout":tasks=["point","wave"]
+			tasks=["point","wave"]
 	data.start=center+a.rotated(-yaw)
 	data.path=(z-a).rotated(-yaw)
 	data.heading=atan2(data.path.x,data.path.y)
@@ -533,6 +673,7 @@ func frame(dt):
 	clock+=dt
 	for id in bodies:
 		var info=bodies[id]
+		if info.guard and g.get("landing") and g.landing.stage in g.landing.drill.STAGES:continue
 		info.wait+=dt
 		var obj=info.body
 		var far=g.camera and g.camera.global_position.distance_squared_to(obj.position)>1500.
@@ -547,11 +688,19 @@ func frame(dt):
 		var progress=smoothstep(0.,1.,u)
 		var pos=info.start+info.path*(1.-progress if returning else progress)
 		var heading=info.heading+(PI if returning else 0.)
+		if info.delivery:
+			var dist=info.length*(1.-progress if returning else progress)
+			var first=dist<info.path.length()
+			var delta=info.path if first else info.line
+			pos=(info.start if first else info.bend)+delta.normalized()*(dist if first else dist-info.path.length())
+			heading=atan2(delta.x,delta.y)+(PI if returning else 0.)
+			info.facing=heading
 		# Turn towards the work on arrival, then lead the departure with the shoulders.
 		var rest=t-info.travel
 		var yaw=lerp_angle(heading,info.facing,smoothstep(-.08,.38,rest))
 		yaw=lerp_angle(yaw,heading+PI,smoothstep(leg-.52,leg,t))
 		var gesture=info.tasks[0 if returning else 1] if rest>.22 and t<leg-.52 else ""
+		if info.delivery and not returning and rest<=.22:gesture="carry_crate"
 		if info.gesture!=gesture:
 			if gesture=="":info.rig.stop_gesture()
 			else:info.rig.play_gesture(gesture,true)

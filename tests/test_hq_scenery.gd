@@ -42,12 +42,12 @@ func run():
 			g.place(row[i],Vector2(i*18.-43.,z))
 		g.land.refresh()
 		await photo(row[0],Vector3(-39,10,z+27),Vector3(-10,3,z),15.)
-	g.s.council.selected=0
+	g.s.council.selected=g.s.villages.find_custom(func(v):return v.kind=="fish")
 	for mission in ["village","cart","palace"]:
 		g.visit(mission)
 		await photo(mission,Vector3(4,5,10),Vector3(0,3,-28),9.)
 		g.leave_site()
-	g.s.council.selected=2
+	g.s.council.selected=g.s.villages.find_custom(func(v):return v.kind=="mine")
 	g.visit("village")
 	await photo("Mining",Vector3(-9,8,10),Vector3(0,2,-16),16.)
 	quit()

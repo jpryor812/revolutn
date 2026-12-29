@@ -22,12 +22,12 @@ const ESTATE={
 	24:"Complete a citizen petition to earn +10% productivity for 24 hours.",
 	25:"New ten-tree plots take 25% less time to plant.",
 	27:"Harvest productivity rises by 15%.",
-	28:"Each active partner contributes a research point per day at a staffed lab.",
+	28:"Each active partner adds one effective botanist level at a staffed lab.",
 	30:"Your first hit on each soldier deals double damage.",
-	31:"Staffed storefronts earn 30% more, rounded per sale.",
+	31:"Staffed storefronts earn 30% more, rounded to cents.",
 	33:"Add 20% to new export quotes for varieties beyond Cavendish.",
 	34:"Partner patrols turn back one attacker each before home raids, leaving at least one.",
-	35:"Scouts survey villages 25% faster.",
+	35:"Village surveys after your first contact run 25% faster.",
 	36:"Your first hit on each soldier also deals one damage to others within three metres.",
 	37:"Intercepted wagons yield 50% more crates and materials."
 }

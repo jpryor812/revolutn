@@ -17,7 +17,8 @@ func _frames(n: int) -> void:
 		await process_frame
 
 func _run() -> void:
-	var main: Node = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
+	# This fixture exercises the legacy world director. The estate has its own HUD tests.
+	var main: Node = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	current_scene = main
 	await _frames(5)

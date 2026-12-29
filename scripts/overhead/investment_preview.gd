@@ -60,6 +60,9 @@ func show_comparison():
 	var anchor=get_global_rect()
 	var screen=get_viewport_rect().size
 	var size_needed=popup.get_combined_minimum_size()
+	if journal.has_method("estate_preview") and screen.x*.5>=size_needed.x+12:
+		popup.global_position=Vector2((screen.x*1.5-size_needed.x)*.5,maxf(6,(screen.y-size_needed.y)*.5))
+		return
 	var x=anchor.end.x+10
 	if x+size_needed.x>screen.x: x=anchor.position.x-size_needed.x-10
 	popup.global_position=Vector2(maxf(6,x),clampf(anchor.get_center().y-size_needed.y/2,6,maxf(6,screen.y-size_needed.y-6)))

@@ -2,22 +2,48 @@ extends Control
 var fight
 var hit=0.
 var hurt=0.
+var edges=ShaderMaterial.new()
+var vignette=ColorRect.new()
+var arrows=preload("res://scripts/ui/damage_indicator.gd").new()
+
+var reticle
+var sight=preload("res://scripts/town/gatling_sight.gd").new()
+var marker_color=Color.WHITE
+func _ready():
+	edges.shader=preload("res://assets/fx/rider_damage.gdshader")
+	vignette.material=edges
+	vignette.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	vignette.color=Color.TRANSPARENT
+	add_child(vignette)
+	add_child(arrows)
+	vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(sight)
+	sight.show_behind_parent=true
+	sight.hide()
+	var hud=load("res://scripts/ui/game_hud.gd")
+	reticle=hud.Reticle.new()
+	reticle.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	add_child(reticle)
+
+func hitmarker(kind):
+	hit=.3 if kind=="kill" else .18
+	marker_color={"hit":Color("ff6a4d"),"head":Color("ffd34d"),"kill":Color("ff2a1a")}[kind]
 
 func _draw():
 	var c=size*.5
 	var gold=Color("ffde78")
-	var tone=gold if hit>0 else Color.WHITE
-	var radius=24. if fight.mount else 11.
-	draw_arc(c,radius,0.,TAU,48,Color(0,0,0,.6),3.,true)
-	draw_arc(c,radius,0.,TAU,48,tone,1.25,true)
-	for i in 4:
-		var dir=Vector2.RIGHT.rotated(i*PI/2)
-		draw_line(c+dir*4,c+dir*(radius+6),Color.BLACK,3.)
-		draw_line(c+dir*4,c+dir*(radius+6),tone,1.)
-	draw_circle(c,1.8,tone)
-	if hurt>0:draw_rect(Rect2(Vector2.ZERO,size),Color(1,.2,.12,hurt),false,18.)
+	reticle.position=c
+	reticle.visible=not fight.mount
+	var gun=fight.shooter
+	reticle.dot=gun.aiming
+	reticle.target_gap=clampf(tan(deg_to_rad(gun.current_spread()))*c.y/tan(deg_to_rad(gun.field*.5)),6.,90.)
+	if hit>0.:
+		for i in 4:
+			var dir=Vector2.RIGHT.rotated(i*PI/2+.7854)
+			draw_line(c+dir*4,c+dir*12,marker_color,2.,true)
+	vignette.color.a=hurt*.78
 	var g=fight.g
-	var unit=fight.closest(fight.player.position,fight.foes)
+	var unit=fight.closest(fight.player.position,fight.alive)
 	if unit and not g.camera.is_position_in_frustum(unit.position):
 		var v=g.camera.to_local(unit.position)
 		var dir=Vector2(v.x, v.z if v.z>0 else -v.y).normalized()

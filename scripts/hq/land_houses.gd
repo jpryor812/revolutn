@@ -6,7 +6,7 @@ const Pieces=preload("res://scripts/build/piece_catalog.gd")
 const Services=preload("res://scripts/build/service_art.gd")
 const C=preload("res://scripts/hq/catalog.gd")
 const Plans=preload("res://scripts/hq/land_architecture.gd")
-const SERVICE={"field":"pitch","park":"park","rum":"rum","stand":"stand","restaurant":"bakery","ranch":"dairy","coop":"coop","radio":"radio_post","auto":"auto_peel","gatling":"hand_peel","mortar":"mortar","warehouse":"warehouse","cold":"icehouse","depot":"depot","fertilizer":"compost","packing":"extension","purifier":"purifier","lab":"research_bench","garage":"rack","mill":"generator","irrigation":"well_house","armory":"arms","foundry":"industrial"}
+const SERVICE={"generator":"generator","field":"pitch","park":"park","rum":"rum","stand":"stand","restaurant":"bakery","ranch":"dairy","coop":"coop","radio":"radio_post","auto":"auto_peel","gatling":"hand_peel","mortar":"mortar","warehouse":"warehouse","cold":"icehouse","depot":"depot","fertilizer":"compost","purifier":"purifier","lab":"research_bench","garage":"rack","mill":"generator","irrigation":"well_house","armory":"arms","foundry":"industrial"}
 const DEFENSE={"wall":"wood_wall","steel_wall":"scrap_wall","stone_wall":"stone_wall","barricade":"barricade","tower":"guard_tower","pump":"water_pump"}
 var kit={}
 var plants={}
@@ -162,12 +162,19 @@ func scaffold(host,b,d):
 		prop(host,"coffee_sacks",Vector3(-d.x*.28,.14,d.y*.25))
 		prop(host,"crate_stack_b",Vector3(-d.x*.17,.14,0))
 	sign_at(host,"%d%%"%floori(100*b.progress),h+.7)
+	var timer=host.get_child(-1)
+	timer.name="Completion"
+	timer.fixed_size=true
+	timer.font_size=20
+	timer.pixel_size=.00095
+	timer.visibility_range_end=280
 
 func make(b,land):
 	load_kit()
 	var p=Node3D.new()
 	var id=b.kind
 	var d=C.ITEMS[id].size
+	if id=="small_warehouse":id="warehouse"
 	p.position=land.ground(Vector2(b.x,b.z))
 	if id in ["dock","shipyard"]:p.position.y=maxf(.95,land.height_at(Vector2(b.x,b.z)))
 	if id in C.ROADS and b.progress>=1 and b.hp>0:
@@ -191,7 +198,7 @@ func make(b,land):
 			paving.uv1_scale=Vector3(d.x*.24,d.y*.24,1)
 			pavers[id]=paving
 		footing.material_override=pavers[id]
-	if id in Plans.FACADES or id in ["farm","nursery","office","cottage","dock","shipyard","mine","quarry","pool","peel","mine_trap","light","trench","warehouse","packing","cold","depot"]:
+	if id in Plans.FACADES or id in ["farm","nursery","office","cottage","dock","shipyard","mine","quarry","pool","peel","mine_trap","light","trench"]:
 		Plans.install(p,id,d)
 	if id in SERVICE or id in DEFENSE or id in ["church","lumber","stable","scout","statue","well","gate"]:
 		standard(p,id,d)
@@ -199,15 +206,54 @@ func make(b,land):
 			"stable":prop(p,"donkey",Vector3(0,.15,d.y*.29),1.1)
 			"lumber":prop(p,"firewood",Vector3(-2.21,.1,3.),1.3)
 			"coop":prop(p,"hen",Vector3(d.x*.32,.1,d.y*.35))
-			"packing","warehouse":prop(p,"crate_stack_b",Vector3(-d.x*.14,.71,d.y*.337),1.18)
 			"park":
 				prop(p,"bandstand",Vector3(0,.22,-1.85))
 				for side in [-1,1]:prop(p,"flowerbed",Vector3(3.7*side,.21,-1.5))
+		if id in ["warehouse","depot","cold"]:
+			# The shelves reflect the stock ledger, including empty new stores.
+			var cargo=Node3D.new()
+			cargo.name="Inventory"
+			p.add_child(cargo)
+			for i in 8:
+				var unit=minf(1.15,d.x*.18)
+				var at=Vector3((i%4-1.5)*unit,.13+floori(i/4.)*unit*.75,d.y*.39)
+				var bundle=Node3D.new()
+				cargo.add_child(bundle)
+				var key="estate_case_"+id
+				if not Plans.Batch.cache.has(key):
+					var case_model=Node3D.new()
+					Plans.cargo(case_model,0.,0.,0.,1.,id=="cold")
+					Plans.Batch.store(key,case_model)
+				Plans.Batch.install(bundle,key,null)
+				bundle.position=at
+				bundle.scale=Vector3.ONE*unit*.94
+				bundle.hide()
 		return p
 	match id:
+		"packing":
+			# Open work tables, not another cargo shed.
+			for side in [-1,1]:
+				var x=side*2.4
+				A._box(p,Vector3(3.5,.14,1.45),"c68849",Vector3(x,.98,0))
+				for leg in [-1,1]:
+					for end in [-1,1]:
+						A._box(p,Vector3(.14,.96,.14),"64452c",Vector3(x+leg*1.5,.52,end*.55))
+				for j in 9:
+					A._box(p,Vector3(.42,.08,2.45),"ffe4ac" if j%2 else "238275",Vector3(x+(j-4)*.42,2.6,0),Vector3(.12,0,0))
+				for leg in [-1,1]:
+					A._box(p,Vector3(.10,2.68,.10),"734527",Vector3(x+leg*1.6,1.36,-.85))
 		"farm","nursery":
 			var factor=d.x/16.
 			grove(p,b,factor)
+			if id=="farm":
+				sign_at(p,"",6.3)
+				var timer=p.get_child(-1)
+				timer.name="Bloom"
+				timer.modulate=Color.WHITE
+				timer.fixed_size=true
+				timer.font_size=23
+				timer.pixel_size=.0009
+				timer.visibility_range_end=115
 			prop(p,"scarecrow",Vector3(-d.x*.39,.1,d.y*.4),factor)
 			prop(p,"sign_field",Vector3(-d.x*.16,.08,d.y*.42),factor)
 			if id=="farm" and b.get("strain","Gros Michel")!="Gros Michel":
@@ -222,7 +268,6 @@ func make(b,land):
 				A._box(p,Vector3(5.6,.12,sqrt(4.+drop*drop)),"9a6038",Vector3(0,.09-drop*.5,7.6),Vector3(atan(drop*.5),0,0))
 			prop(pier,"mast",Vector3(2.6,0,19))
 			prop(pier,"rope_coil",Vector3(-2,0,14))
-			prop(pier,"crate_stack_a",Vector3(-1.2,0,23))
 			prop(pier,"pelican",Vector3(2.79,.82,27.36))
 			prop(p,"sign_dock",Vector3(2.8,.17,-4.9),1.,PI)
 			if id=="shipyard":prop(p,"boat_upturned",Vector3(-4.25,.18,-2.3))
@@ -245,7 +290,7 @@ func make(b,land):
 			if id=="office":
 				var bench=Node3D.new()
 				p.add_child(bench)
-				bench.position=Vector3(1.8,.1,5.4)
+				bench.position=Vector3(C.BENCH.x,.1,C.BENCH.y)
 				Pieces.build_meshes(bench,Pieces.get_def("workbench"))
 				prop(p,"sign_oficina",Vector3(0,3.53,4.21),1.4)
 				prop(p,"flagpole",Vector3(4.8,0,3))

@@ -1,9 +1,14 @@
 extends Node3D
 const Founder=preload("res://scripts/town/founder.gd")
 const C=preload("res://scripts/hq/catalog.gd")
+const Inspection=preload("res://scripts/hq/inspection.gd")
 var g
+var belt
 var selected=""
 var category="Village"
+var requested=""
+var materials=false
+var land_pin=Vector2.ZERO
 var turn=0
 var variety="Gros Michel"
 var dragging=false
@@ -13,6 +18,7 @@ var preview
 var preview_code=[]
 var outline=Control.new()
 var corners=[]
+var grove_sites=[]
 var allowed=false
 var message=""
 var last=""
@@ -20,25 +26,80 @@ var pin=0
 
 func setup(game):
 	g=game
+	g.s.upgrades=[]
 	add_child(outline)
 	outline.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	outline.draw.connect(draw_footprint)
 	outline.hide()
+	set_process(false)
+
+# The inspection uses the same footprint as placement, with a gold outline.
+func _process(_dt):
+	if g.page=="Inspect":
+		outline.queue_redraw()
+	else:
+		set_process(false)
+		if not selected:outline.hide()
 
 # A screen-space rim stays legible even when a wall is only one pixel wide.
 func draw_footprint():
+	for site in grove_sites:
+		var guide=PackedVector2Array()
+		for corner in [Vector2(-8,-8),Vector2(8,-8),Vector2(8,8),Vector2(-8,8)]:
+			guide.append(g.camera.unproject_position(g.land.ground(site+corner)))
+		outline.draw_colored_polygon(guide,Color("76ffac40"))
+		guide.append(guide[0])
+		outline.draw_polyline(guide,Color("194f38"),4.,true)
+		outline.draw_polyline(guide,Color("a5ffbe"),2.,true)
+		var anchor=g.camera.unproject_position(g.land.ground(site))
+		var text="Plant 10 trees"
+		var font=ThemeDB.fallback_font
+		if guide[0].distance_to(guide[1])>font.get_string_size(text).x:
+			anchor-=Vector2(font.get_string_size(text).x*.5,-6.)
+			outline.draw_string_outline(font,anchor,text,HORIZONTAL_ALIGNMENT_LEFT,-1,16,5,Color("194f38"))
+			outline.draw_string(font,anchor,text)
 	if not corners:return
 	var line=PackedVector2Array()
 	for p in corners:
 		line.append(g.camera.unproject_position(p))
+	if pin==-1 and not selected: outline.draw_colored_polygon(line,Color("ffda6555"))
 	line.append(line[0])
 	outline.draw_polyline(line,Color("1a302c"),4.,true)
-	outline.draw_polyline(line,Color("77ffb2") if allowed else Color("ff6b4e"),2.,true)
+	var color=Color("77ffb2") if allowed else Color("ff6b4e")
+	outline.draw_polyline(line,color if selected else Color("ffda65"),2.,true)
 
 func plan_model(points,size,valid):
 	corners.clear()
 	if preview:preview.hide()
-	if g.third or not points:return
+	if not points:return
+	if g.third:
+		allowed=valid
+		if selected=="clear" or points.size()>1:return
+		var pos3=g.land.ground(points[0])
+		var stamp=[selected,true,valid,turn]
+		if selected in C.ROADS or selected in ["dock","shipyard"]:stamp.append(points[0])
+		if stamp!=preview_code:
+			if preview:preview.free()
+			preview_code=stamp
+			var plan={"id":g.s.next_id,"kind":selected,"x":pos3.x,"z":pos3.z,"progress":1.,"hp":100,"turn":turn,"strain":variety}
+			preview=g.land.materials.make(plan,g.land)
+			add_child(preview)
+			var tint=StandardMaterial3D.new()
+			tint.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+			tint.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+			var alpha=.2 if maxf(size.x,size.y)>5. else .5
+			tint.albedo_color=Color(.22,1.,.67,alpha) if valid else Color(1.,.23,.15,alpha)
+			tint.distance_fade_mode=BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+			tint.distance_fade_min_distance=2.
+			tint.distance_fade_max_distance=6.
+			for m in preview.find_children("*","GeometryInstance3D",true,false):
+				if m is Label3D:m.hide()
+				else:
+					m.material_override=tint
+					m.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if selected not in ["dock","shipyard"]:preview.position=pos3
+		preview.show()
+		return
 	for d in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1)]:
 		var p=points[0].lerp(points[-1],.5)+d*(size+(points[0]-points[-1]).abs())*.5
 		corners.append(g.land.ground(p)+Vector3.UP*.2)
@@ -76,13 +137,31 @@ func plan_model(points,size,valid):
 	preview.rotation.y=turn*PI*.5
 	preview.show()
 
+func prepare_queue():
+	if not g.s.has("upgrades"):
+		g.s.upgrades=[]
+		for b in g.s.buildings:
+			if C.LEGACY_METAL.has(b.kind):b.old_metal=C.LEGACY_METAL[b.kind]
+	# Orders already paid for under the original rules keep their reward and time.
+	for task in g.s.clearing:
+		if not task.has("yield_goods"):
+			task.yield_goods={"stone":16,"metal":10 if Founder.owned(g.s,16) else 5} if task.zone=="rock" else {"wood":24}
+		task.erase("job")
+
 func restore():
+	materials=false
+	requested=""
+	prepare_queue()
 	cancel()
 	pin=0
 	last=""
 	variety=g.s.varieties[0]
 
 func cancel():
+	if belt:
+		belt.tools.hide()
+		belt.hide()
+		belt.choosing=false
 	dragging=false
 	selected=""
 	message=""
@@ -92,15 +171,31 @@ func cancel():
 	preview_code=[]
 	outline.hide()
 	corners.clear()
+	grove_sites.clear()
 	Input.mouse_mode=Input.MOUSE_MODE_CAPTURED if g.third and g.page=="" and not g.frozen() else Input.MOUSE_MODE_VISIBLE
 
 func choose(key):
 	cancel()
 	selected=key
-	if g.third:g.pitch=minf(g.pitch,-.32)
+	if g.third:
+		g.pitch=minf(g.pitch,-.32)
+		if belt and key=="barricade" and guided():
+			belt.choosing=false
+			belt.restricted=true
+			belt.kinds=["barricade"]
+			belt.index=0
+			belt.draw_cards()
 	turn=0
+	suggest_groves()
 	g.close_page()
 	last=""
+
+func choose_overhead(kind):
+	# A service request should keep the same overhead estate the player
+	# is looking at, even if they originally opened the journal on foot.
+	g.return_on_foot=false
+	if g.third:g.set_third(false)
+	choose(kind)
 
 func cycle():
 	var list=g.s.varieties
@@ -110,41 +205,55 @@ func focus(b):
 	g.focus(g.pos(b))
 	pin=b.id
 
-func select_category(key):
+func select_category(key,plan=""):
+	materials=false
 	category=key
+	requested=plan
+
+func show_buildings(group,plan=""):
+	select_category(group,plan)
+	g.ui.scroll.scroll_vertical=0
+	g.show_page("Build")
+
+func show_materials():
+	materials=true
+	if g.s.get("trade_intro","")=="services":
+		requested=g.ui.coach.service_needed(g)
+		category="Defense" if requested=="tower" else "Village"
+	g.ui.scroll.scroll_vertical=0
+	g.show_page("Build")
+
+func buy_material(kind,n):
+	if g.s.cash<g.economy.lot_price(kind,n):return
+	g.economy.supply(kind,n)
 
 func panel(ui,key):
 	if key=="Build":
-		ui.heading("Construction    •    Level %d"%g.s.level)
-		var options=[]
-		for group in C.GROUPS:options.append([group,select_category.bind(group),category==group])
-		ui.buttons(options)
-		ui.text("Click to place. Drag roads or walls. R rotates. Right click finishes. Builders work through the queue.")
-		ui.buttons([["Clear land",choose.bind("clear")],["Work queue",g.show_page.bind("Works")],["Hire builders",g.show_page.bind("Hiring")]])
-		if category=="Production":
-			ui.action("Fruit to plant    •    "+variety+"    ›",cycle,g.s.varieties.size()==1)
-		for k in C.GROUPS[category]:
-			var d=C.ITEMS[k]
-			var enough=can_afford(d,1)
-			ui.row("%s   •   %s"%[d.title,d.benefit],price(d,1))
-			if d.level>g.s.level:ui.action("Unlocks at level %d"%d.level,Callable(),true)
-			else:ui.action(("Place "+d.title if enough else "Need materials or cash")+"    •    "+duration(work_hours(k)),choose.bind(k),not enough)
+		ui.buttons([["Buildings",show_buildings.bind(category,requested),false,"",not materials],["Materials",show_materials,false,"",materials]])
+		var board=load("res://scripts/hq/construction_board.gd").new()
+		board.g=g
+		board.ui=ui
+		ui.body.add_child(board)
+		board.draw_board()
 		return
-	ui.heading("Works   •   %d builders"%g.workers("builder").size())
+	ui.heading("Construction & repairs   •   %d builders   •   %.2f work hours / h"%[g.workers("builder").size(),rate("builder")])
 	ui.buttons([["Build",g.show_page.bind("Build")],["Assign crew",g.show_page.bind("Hiring")],["Clear land",choose.bind("clear")]])
-	ui.text("Lumberjacks clear forest. Miners clear rock. Each crew works in order. Select a building on the map to manage it here.")
-	var queue={"lumberjack":0.,"miner":0.}
-	for task in g.s.clearing:
-		queue[task.job]+=task.left
-		ui.row("Clearing %s   •   %s"%[task.zone,task.job],"%.1f h left"%(queue[task.job]/rate(task.job)) if rate(task.job)>0 else "No worker")
-		ui.buttons([["Locate",g.focus.bind(Vector2(task.x,task.z))],["Cancel clearing",cancel_clearing.bind(task)]])
+	ui.text("Builders finish structures and repairs first, then transport upgrades and clearing. Times include work ahead. Select a building on the map to manage it here.")
 	var total=0.
 	for b in g.s.buildings:
 		if b.progress>=1 or b.hp<=0:continue
 		total+=b.get("hours",work_hours(b.kind))*(1.-b.progress)
 		ui.row("%s%s    %d%%"%["Repair • " if b.has("repair") else "",C.ITEMS[b.kind].title,floori(b.progress*100)],duration(total))
 		ui.buttons([["Locate",focus.bind(b)],["Move first",prioritize.bind(b)],["Cancel & refund",scrap.bind(b)]])
-	if total==0:ui.text("No construction pending.")
+	for u in g.s.upgrades:
+		total+=u.left
+		ui.row(u.title,duration(total))
+		ui.action("Cancel upgrade and refund",cancel_upgrade.bind(u))
+	for task in g.s.clearing:
+		total+=task.left
+		ui.row("Clear %s   •   %s"%[task.zone,yield_line(task.yield_goods)],duration(total))
+		ui.buttons([["Locate",g.focus.bind(Vector2(task.x,task.z))],["Cancel clearing",cancel_clearing.bind(task)]])
+	if total==0:ui.text("No work pending.")
 	ui.heading("Repairs and property")
 	var found=false
 	for b in g.s.buildings:
@@ -160,6 +269,49 @@ func panel(ui,key):
 		if b.kind!="office" and b.progress>=1:opts.append(["Dismantle",ask_scrap.bind(b)])
 		ui.buttons(opts)
 	if not found:ui.text("All structures in good condition.")
+
+func inspect_land(p:Vector2):
+	if guided() or g.battle or g.third or g.mission:return false
+	var tile=g.land.resource_patch(p,g.camera.global_position)
+	if tile==Vector2.INF:return false
+	pin=-1
+	land_pin=tile
+	g.ui.scroll.scroll_vertical=0
+	g.show_page("Inspect")
+	g.center=land_pin
+	plan_model([land_pin],Vector2(10,10),false)
+	outline.show()
+	set_process(true)
+	return true
+
+func land_panel(ui):
+	if g.land.zone(land_pin) not in ["forest","rock"]:
+		ui.heading("Cleared   •   10 × 10 m")
+		ui.action("Choose a building",g.show_page.bind("Build"))
+		return
+	var ahead=queued_work()
+	var task=clearing_task(land_pin)
+	var queued=false
+	for item in g.s.clearing:
+		if Vector2(item.x,item.z)==land_pin:
+			task=item
+			queued=true
+			break
+		ahead+=item.left
+	var terrain="trees" if task.zone=="forest" else "boulders"
+	ui.heading("Clear "+terrain+"    •    10 × 10 m")
+	ui.row("Materials on completion",yield_line(task.yield_goods))
+	ui.row("Work remaining" if queued else "Clearing time",duration(task.left))
+	if rate("builder")<=0:ui.text("Assign builders to start. This patch needs %d hours of work."%task.left)
+	elif ahead>0.:ui.row("Including earlier jobs",duration(ahead+task.left))
+	if queued:ui.action("Cancel clearing",cancel_clearing.bind(task))
+	else:ui.primary("Clear "+terrain,queue_tile.bind(land_pin))
+	ui.buttons([["Assign builders",g.show_page.bind("Hiring")],["Work queue",g.show_page.bind("Works")],["Close",g.close_page]])
+
+func queue_tile(point):
+	choose("clear")
+	commit([point])
+	cancel()
 
 func cancel_clearing(task):
 	g.s.clearing.erase(task)
@@ -181,6 +333,7 @@ func repair(b):
 	b.hours=maxf(1.,C.ITEMS[b.kind].hours*.4*(1.-b.hp/100.))
 	b.progress=0.
 	b.hp=100.
+	if g.get("town"):g.town.stats()
 	g.land.refresh()
 	g.note("Repair queued • "+C.ITEMS[b.kind].title)
 
@@ -196,10 +349,18 @@ func scrap(b):
 		g.note("Repair cancelled")
 	else:
 		if b.kind=="office":return
-		refund(C.ITEMS[b.kind],clampf(b.hp/100.,0.,1.))
+		var materials=C.ITEMS[b.kind].duplicate()
+		if b.has("old_metal"):materials.metal=b.old_metal
+		refund(materials,clampf(b.hp/100.,0.,1.))
 		if b.has("replaces"):g.s.buildings.append(b.replaces)
 		g.s.buildings.erase(b)
+		if b.kind=="tower":
+			for guard in g.s.people:
+				if guard.get("post",-1)==b.id:
+					guard.erase("post")
+					guard.erase("watch")
 		g.note(C.ITEMS[b.kind].title+" removed")
+	if g.get("town"):g.town.stats()
 	g.land.refresh()
 	move_out_of_worksite()
 
@@ -228,7 +389,8 @@ func prioritize(b):
 	g.s.buildings.push_front(b)
 
 func rate(role):
-	var speed=g.workers(role).size()*.65+g.power(role)*.35
+	var levels=g.power(role)
+	var speed=1.+.05*levels if levels>0 else 0.
 	if role=="builder":
 		if Founder.owned(g.s,10):speed*=1.15
 		if Founder.owned(g.s,12):speed*=1.25
@@ -241,10 +403,17 @@ func work_hours(kind):
 
 func duration(h):
 	var speed=rate("builder")
-	return "%.1f h"%(h/speed) if speed>0 else "Needs builder"
+	if speed<=0:return "Needs builder"
+	var hours=h/speed
+	if hours<24.:return "%.1f h"%hours
+	if hours<168.:return "%.1f days"%(hours/24.)
+	return "%.1f wk"%(hours/168.)
 
 func price(d,n):
-	return "$%d   %d wood   %d stone   %d metal"%[d.cash*n,d.wood*n,d.stone*n,d.metal*n]
+	var parts=["$%d"%(d.cash*n)]
+	for key in ["wood","stone","metal"]:
+		if d[key]:parts.append("%d %s"%[d[key]*n,key])
+	return "   ".join(parts)
 
 func can_afford(d,n):
 	for k in ["cash","wood","metal","stone"]:
@@ -255,23 +424,77 @@ func charge(d,n):
 	g.pay(d.cash*n)
 	for k in ["wood","stone","metal"]:g.s[k]-=d[k]*n
 
+func queue_upgrade(id:String,title:String,bill:Dictionary,hours:float):
+	if id=="" or hours<=0. or upgrade_eta(id)>=0. or not can_afford(bill,1):return false
+	charge(bill,1)
+	g.s.upgrades.append({"id":id,"title":title,"bill":bill.duplicate(),"left":hours})
+	g.note(title+" queued    •    "+duration(queued_work()))
+	return true
+
+func cancel_upgrade(u):
+	if not u in g.s.upgrades:return
+	g.s.upgrades.erase(u)
+	refund(u.bill,1.)
+
+func update_timers():
+	var work=0.
+	var speed=rate("builder")
+	for b in g.s.buildings:
+		if b.progress>=1 or b.hp<=0:continue
+		work+=b.get("hours",work_hours(b.kind))*(1.-b.progress)
+		if not g.land.structures.has(b.id):continue
+		var tag=g.land.structures[b.id].node.get_node_or_null("Completion")
+		if not tag:continue
+		var minutes=maxi(1,ceili((work/speed-g.carry)*60)) if speed else 0
+		var eta="%dh %02dm"%[minutes/60,minutes%60] if speed else "Needs builder"
+		tag.text="%d%%  •  %s"%[floori(100*b.progress),eta]
+
+func structure_work():
+	var left=0.
+	for b in g.s.buildings:
+		if b.hp>0 and b.progress<1.:left+=b.get("hours",work_hours(b.kind))*(1.-b.progress)
+	return left
+
+func queued_work():
+	var hours=structure_work()
+	for u in g.s.upgrades:hours+=u.left
+	return hours
+
+func upgrade_eta(id:String,hours=0.):
+	var left=structure_work()
+	var speed=rate("builder")
+	for u in g.s.upgrades:
+		left+=u.left
+		if u.id==id:return left/speed if speed else INF
+	if id!="":return -1.
+	return (left+hours)/speed if speed else INF
+
+# One tile is 10 m across. Density sets both the work required and the harvest.
+# Save the quoted yield so later skill changes cannot silently revise a contract.
+func clearing_task(p):
+	var zone=g.land.zone(p)
+	var density=1+posmod(roundi(p.x*.1)*7+roundi(p.y*.1)*11+int(g.s.seed),3)
+	var goods={"wood":100*density}
+	if zone=="rock":
+		goods={"stone":80*density,"metal":(40 if Founder.owned(g.s,16) else 20)*density}
+	return {"x":p.x,"z":p.y,"zone":zone,"left":168.*density,"yield_goods":goods}
+
+func yield_line(goods):
+	var parts=[]
+	for k in goods:parts.append("+%d %s"%[goods[k],k])
+	return ", ".join(parts)
+
+func clearing_quote(points):
+	var hours=queued_work()
+	for task in g.s.clearing:hours+=task.left
+	var goods={}
+	for p in points:
+		var task=clearing_task(p)
+		hours+=task.left
+		for k in task.yield_goods:goods[k]=goods.get(k,0)+task.yield_goods[k]
+	return "Clear %d   •   %s   •   %s"%[points.size(),yield_line(goods),duration(hours)]
+
 func tick(h):
-	for job in ["lumberjack","miner"]:
-		var budget=h*rate(job)
-		for task in g.s.clearing.duplicate():
-			if task.job!=job or budget<=0:continue
-			var spent=minf(task.left,budget)
-			task.left-=spent
-			budget-=spent
-			if task.left>.0001:break
-			g.land.set_cleared(Vector2(task.x,task.z))
-			if job=="miner":
-				g.reward("stone",16)
-				g.reward("metal",10 if Founder.owned(g.s,16) else 5)
-			else:g.reward("wood",24)
-			g.s.clearing.erase(task)
-			g.earn(2)
-			g.note("Cleared %s   •   %s"%[task.zone,("16 stone, 10 metal" if Founder.owned(g.s,16) else "16 stone, 5 metal") if job=="miner" else "24 wood"])
 	var budget=h*rate("builder")
 	var changed=false
 	for b in g.s.buildings:
@@ -296,6 +519,29 @@ func tick(h):
 			b.erase("repair")
 			b.erase("replaces")
 			if not b.kind in C.LINES:g.note("Completed   •   "+C.ITEMS[b.kind].title)
+	# Spend only the remaining budget. The same crew cannot also work a full
+	# shift on road upgrades or clear another plot in parallel.
+	while budget>0. and g.s.upgrades:
+		var u=g.s.upgrades.front()
+		var spent=minf(u.left,budget)
+		u.left-=spent
+		budget-=spent
+		if u.left>.0001:break
+		g.s.upgrades.pop_front()
+		g.economy.complete_upgrade(u.id)
+		g.note("Completed   •   "+u.title)
+	while budget>0. and g.s.clearing:
+		var task=g.s.clearing.front()
+		var spent=minf(task.left,budget)
+		task.left-=spent
+		budget-=spent
+		if task.left>.0001:break
+		g.s.clearing.pop_front()
+		g.land.set_cleared(Vector2(task.x,task.z))
+		for k in task.yield_goods:g.reward(k,task.yield_goods[k])
+		g.earn(2)
+		g.note("Cleared %s   •   %s"%[task.zone,yield_line(task.yield_goods)])
+		changed=true
 	if changed:
 		g.land.refresh()
 		move_out_of_worksite()
@@ -308,12 +554,113 @@ func rect(b):
 	var size=C.size_of(b)
 	return Rect2(g.pos(b)-size*.5,size)
 
+# The walkable pier extends beyond the construction lot.
+func pier_distance(b,p):
+	if b.kind not in ["dock","shipyard"] or b.progress<1 or b.hp<=0:return -1.
+	var local=(p-g.pos(b)).rotated(b.get("turn",0)*PI*.5)
+	return local.y if absf(local.x)<=3. and local.y>=0. and local.y<=28. else -1.
+
+func inspect_at(p):
+	if selected or guided() or g.third or g.battle or g.mission:return false
+	for b in g.s.buildings:
+		if rect(b).has_point(p) or pier_distance(b,p)>=0:
+			open_site(b,"Works")
+			return true
+	return false
+
+func nearest_site():
+	if not g.crates.available(g):return {}
+	var p=g.combat.planar(g.combat.player.position)
+	var nearest={}
+	var distance=5.
+	var road={}
+	var road_distance=5.
+	for b in g.s.buildings:
+		if pier_distance(b,p)>=0:return b
+		if absf(p.x-b.x)>15. or absf(p.y-b.z)>15.:continue
+		var box=rect(b)
+		var d=p.distance_to(p.clamp(box.position,box.end))
+		# Standing on a road should not prevent inspecting the adjacent store.
+		if b.kind in C.ROADS:
+			if d<road_distance:
+				road=b
+				road_distance=d
+		elif d<distance:
+			nearest=b
+			distance=d
+	return nearest if nearest else road
+
+func at_market(b):
+	return b.kind=="dock" and pier_distance(b,g.combat.planar(g.combat.player.position))>=10.
+
+func inspection_hint(handling=false):
+	var b=nearest_site()
+	if not b or not Inspection.destination(b.kind):return ""
+	if handling:return "   /   I   Inspect"
+	if at_market(b):return "E   Hale’s market   /   I   Inspect dock"
+	return "E   Inspect "+C.ITEMS[b.kind].title
+
+func inspect_near(explicit=false):
+	if not g.crates.available(g):return
+	var b=nearest_site()
+	if not b:
+		g.note("Approach a building to inspect it.")
+		return
+	if not explicit and at_market(b):
+		pin=b.id
+		g.show_page("Market")
+		return
+	var fallback={"office":"Ledger","scout":"Villages","radio":"Recruiting","tower":"Defense"}
+	open_site(b,fallback.get(b.kind,"Works"))
+
+func open_site(b,fallback):
+	pin=b.id
+	if not Inspection.destination(b.kind):
+		g.show_page(fallback)
+		return
+	g.ui.scroll.scroll_vertical=0
+	g.show_page("Inspect")
+	g.center=g.pos(b)
+	plan_model([g.center],C.size_of(b),false)
+	outline.show()
+	set_process(true)
+
+func inspection_panel(ui):
+	if pin==-1:
+		land_panel(ui)
+		return
+	for b in g.s.buildings:
+		if b.id==pin:
+			Inspection.draw(g,ui,b)
+			return
+	ui.text("This building has been removed.")
+	ui.action("Close",g.close_page)
+
 func guided():
 	return g.get("landing") and g.landing.opening
+
+# Extend the actual starter rows, including plantations that were moved
+# during landing. Reuse placement validation, so a hint never points at
+# another building or a patch that still needs clearing.
+func suggest_groves():
+	grove_sites.clear()
+	if selected!="farm" or g.s.get("trade_intro","")!="shipping":return
+	var farms=g.s.buildings.filter(func(b):return b.kind=="farm")
+	if farms.size()<4 or farms.size()>=6:return
+	for distance in [18,17,16]:
+		for direction in [-1,1]:
+			for farm in farms:
+				var site=g.pos(farm)+Vector2(0,distance*direction)
+				if grove_sites.any(func(existing):return absf(existing.x-site.x)<16. and absf(existing.y-site.y)<16.):continue
+				if problem([site]):continue
+				grove_sites.append(site)
+				if grove_sites.size()>=6-farms.size():return
 
 func path(target):
 	var end=snap(target)
 	if guided():return g.landing.plots(end)
+	for site in grove_sites:
+		if absf(target.x-site.x)<=8. and absf(target.y-site.y)<=8.:return [site]
 	var start=origin if dragging else end
 	if not selected in C.LINES and selected!="clear":return [end]
 	var delta=end-start
@@ -335,6 +682,28 @@ func path(target):
 			if g.s.buildings.any(func(b):return b.kind==selected and g.pos(b)==point):continue
 		list.append(point)
 	return list
+
+# Keep paths and small service lots usable. Extra housing, stores and
+# plantations go on the new land opened up by the building crew.
+func expansion_lot(kind):
+	var kinds=[]
+	var allowance=0
+	var opening_lots=g.s.has("trade_intro") or g.s.get("founding_needs",false)
+	match kind:
+		"farm":
+			kinds=["farm"]
+			allowance=6 if opening_lots else 4
+		"cottage","duplex","apartment","barracks":
+			kinds=["cottage","duplex","apartment","barracks"]
+			allowance=5 if opening_lots else 4
+		"small_warehouse","warehouse","cold","depot":
+			kinds=["small_warehouse","warehouse","cold","depot"]
+			allowance=1
+		_:return false
+	var occupied=0
+	for b in g.s.buildings:
+		if b.kind in kinds:occupied+=1
+	return occupied>=allowance
 
 func problem(points):
 	if points.is_empty():return "No new tiles in this line"
@@ -376,6 +745,8 @@ func problem(points):
 			if b.kind=="gate" and selected in C.ROADS or selected=="gate" and b.kind in C.ROADS:continue
 			if selected in C.ROADS and b.kind in C.ROADS and g.pos(b)==p and selected!=b.kind and b.progress==1:continue
 			if rect(b).intersects(r):return "Occupied by "+C.ITEMS[b.kind].title
+		if expansion_lot(selected) and not g.s.cleared.has(g.land._tile(p)):
+			return "Expand onto a patch cleared by builders   •   B → Clear trees or boulders"
 	return ""
 
 func commit(points):
@@ -388,11 +759,11 @@ func commit(points):
 	if reason!="":
 		g.note(reason)
 		return false
+	var confirmation=clearing_quote(points) if selected=="clear" else "%s ×%d queued   •   %s to finish"%[C.ITEMS[selected].title,points.size(),duration(structure_work()+work_hours(selected)*points.size())]
 	if selected!="clear":charge(C.ITEMS[selected],points.size())
 	for p in points:
 		if selected=="clear":
-			var z=g.land.zone(p)
-			g.s.clearing.append({"x":p.x,"z":p.y,"zone":z,"left":8. if z=="forest" else 12.,"job":"miner" if z=="rock" else "lumberjack"})
+			g.s.clearing.append(clearing_task(p))
 			continue
 		var previous=null
 		if selected in C.ROADS:
@@ -401,7 +772,9 @@ func commit(points):
 					previous=old
 					g.s.buildings.erase(old)
 					break
-		var b=g.place(selected,p,1. if guided() else 0.)
+		var planting=selected=="farm" and g.s.get("trade_intro","")=="shipping" and g.sites("farm").size()<6
+		var b=g.place(selected,p,1. if guided() or planting else 0.)
+		if planting:g.economy.recompute()
 		b.turn=turn
 		if previous:b.replaces=previous
 		if selected=="farm":b.strain=variety
@@ -409,16 +782,26 @@ func commit(points):
 	if guided():
 		g.landing.built()
 		return true
-	g.note("%d queued   •   %s"%[points.size(),"Works shows clearing times" if selected=="clear" else duration(work_hours(selected)*points.size())])
+	suggest_groves()
+	if g.s.has("trade_intro") and g.ui.coach.placed(g,selected):
+		requested=""
+		return true
+	if g.get("paused"):confirmation+="   •   Resume time to build"
+	g.note(confirmation)
+	requested=""
 	last=""
 	return true
+
+func rotate_plan():
+	if selected not in ["dock","shipyard"]:turn=(turn+1)%4
+	else:g.note("Piers face the southern sea.")
 
 func input(event):
 	if not selected:return false
 	if event is InputEventKey and event.pressed and not event.echo:
+		if belt and belt.tools.visible and belt.navigate(event.keycode):return true
 		if event.keycode==KEY_R:
-			if selected not in ["dock","shipyard"]:turn=(turn+1)%4
-			else:g.note("Piers face the southern sea.")
+			rotate_plan()
 			return true
 		if event.keycode==KEY_ESCAPE:cancel();return true
 	if event is InputEventMouseButton:
@@ -426,7 +809,7 @@ func input(event):
 			cancel()
 			return true
 		if event.button_index==MOUSE_BUTTON_LEFT:
-			var at=g.aim_point(event.position) if guided() else g.aim_point()
+			var at=g.aim_point(event.position)
 			var p=Vector2(at.x,at.z)
 			if event.pressed:
 				dragging=true
@@ -439,28 +822,24 @@ func input(event):
 
 func frame(_dt):
 	if not selected:return
+	if belt:belt.sync_tools()
 	if dragging and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):dragging=false
 	var at=g.aim_point()
 	var points=path(Vector2(at.x,at.z))
 	outline.visible=not g.third
 	if outline.visible:outline.queue_redraw()
 	var signature=str([points,turn,selected,g.third,g.s.next_id,g.s.buildings.size(),g.s.cleared.size(),g.s.cash,g.s.wood,g.s.metal,g.s.stone,g.s.clearing.size(),g.land.revision])
-	if last==signature:return
+	if last==signature:
+		if selected=="clear" and allowed:message=clearing_quote(points)
+		return
 	last=signature
 	var why=problem(points)
 	var size=Vector2(10,10) if selected=="clear" else C.size_of({"kind":selected,"turn":turn})
-	message=why
+	message=(C.ITEMS[selected].title+"   •   "+why) if why and selected!="clear" and not guided() else why
 	plan_model(points,size,not why)
 	if not why:
 		if selected=="clear":
-			var wood=0
-			var ore=0
-			for pt in points:
-				if g.land.zone(pt)=="forest":wood+=1
-				else:ore+=1
-			message="Clear %d tiles   •   +%d wood, +%d stone, +%d metal"%[points.size(),wood*24,ore*16,ore*5]
-			if wood and not rate("lumberjack"):message+="   •   Hire lumberjacks"
-			if ore and not rate("miner"):message+="   •   Hire miners"
+			message=clearing_quote(points)
 		else:
 			message=C.ITEMS[selected].title+" ×%d    "%points.size()+price(C.ITEMS[selected],points.size())
 	for n in ghosts:n.hide()

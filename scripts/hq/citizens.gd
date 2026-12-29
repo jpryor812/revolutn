@@ -1,4 +1,6 @@
 extends Node
+const Posts=preload("res://scripts/hq/guard_posts.gd")
+const EstateTime=preload("res://scripts/hq/estate_time.gd")
 const Founder=preload("res://scripts/town/founder.gd")
 ## People are assigned a profession. Sites, vehicles and new construction
 ## draw from that common pool without per-building job slots.
@@ -21,71 +23,110 @@ const REQUESTS={
 	"statue":"The square could use a monument. Something yellow and suitably dignified.",
 	"pool":"Even the dock hands would enjoy a swim without the smell of diesel.",
 	"tower":"We hear marching on the road at night. Could we post a lookout?",
-	"restaurant":"It would be nice to eat somewhere that serves more than one course.",
+	"restaurant":"Could we buy banana guns close to home?",
 	"ranch":"The children would love fresh milk with breakfast.",
 	"radio":"Our families on the coast want to hear news from the estate."
 }
-const SHOPS={"restaurant":[3,8],"rum":[3,7],"stand":[2,5]}
+const SHOPS={"restaurant":[100,25],"rum":[75,15],"stand":[50,10]}
 const JOBS={
 	"farmer":"Harvest and drive carts. Each level adds 15 crates of daily field capacity before distance and bonuses.",
-	"guard":"Defend citizens, staff towers and join village missions. Better guards aim more accurately.",
-	"builder":"Finish construction and repairs. Each builder supplies 0.65 plus 0.35 per level in building hours per hour.",
-	"scout":"Search for new partners from a scouting office. Better scouts find contacts sooner.",
-	"miner":"Clear rock. Work a quarry for stone or an iron mine for metal.",
-	"lumberjack":"Clear jungle and cut timber at a lumber camp. A sawmill doubles regular output.",
-	"salesperson":"Each level adds 2.5% to new order quotes, up to 50%. Staff local shops automatically.",
-	"botanist":"Earn one point of research per level each day at a botany lab.",
-	"recruiter":"Bring in new settlers through the radio tower and compete for specialists.",
+	"guard":"Defend the village. Each level adds 1 defense. Staff a watchtower in Defense for +3 more and early warnings. Aim starts at 25% and improves by 5 percentage points per level.",
+	"builder":"Construct, repair and clear land. Each combined level adds 5% speed. Clearing yields depend on the patch size.",
+	"scout":"Search for villages or specialists. Each first search takes 3 days. Later searches take 12 days at L1, then half a day less per level.",
+	"salesperson":"Shipping adds 1% per level to price and quantity, averaged over seven days. Click a name for shop duty. A clerk sells up to 5 crates/day at L1, plus 1 more per level.",
+	"botanist":"Research varieties in a lab. Each botanist saves 3 days per level above L1. Two L3 botanists save 12 days. Minimum 1 day.",
+	"recruiter":"Each recruiter needs a separate tower powered by a generator. Hires take 7 days at L1, then ⅓ day less per level. Each recruiter works independently.",
 	"idle":"Keep a place on payroll without a job. You can assign a role later."
 }
 const GRACE=72.
 const SHIFT=24.
-const CHANGE_WINDOW=.25
-const MAX_SKILL=8
+const MAX_SKILL=10
 var g
 var desk:Dictionary
 var selected=-1
 var counts={}
 var shortages=[]
+var defense=0
 var trade_totals={}
 
 func setup(game):
 	g=game
 	restore()
 
+# Combine retired skills once per save. Keep the best level and its training,
+# including for captured workers, specialist candidates and pending arrivals.
+func merge_trades():
+	for p in g.s.people+g.s.get("passengers",[]):
+		var skills=p.skills
+		var training=p.get("training",{})
+		for job in ["miner","lumberjack"]:
+			if p.role==job:
+				skills[job]=p.level
+				p.role="builder"
+			if not skills.has(job):continue
+			var best=skills.get("builder",1)
+			if skills[job]>best or (skills[job]==best and training.get(job,0.)>training.get("builder",0.)):
+				skills.builder=skills[job]
+				training.builder=training.get(job,0.)
+			skills.erase(job)
+			training.erase(job)
+		if p.role=="builder":p.level=skills.builder
+	for card in g.s.get("race",{}).get("cards",[]):
+		if card.role in ["miner","lumberjack"]:card.role="builder"
+
 func restore():
+	merge_trades()
 	selected=-1
 	if not g.s.has("citizens"):
 		g.s.citizens={"petition":{},"next":24.,"last":"","honors":{},"missed":0.,"arrears":0,
 			"target":"Cavendish","points":{},"celebrated":[],"festival_until":0.,"festival":"",
 			"output":{"wood":0.,"metal":0.,"stone":0.},"shops":true,"last_sales":0}
 	desk=g.s.citizens
+	if not desk.has("sales_staff"):
+		desk.sales_staff=[]
+		desk.staff_hours=0.
+		for p in g.s.people:
+			if p.role=="idle":p.erase("shift")
 	stats()
 
 func count(kind):
 	return int(counts.get(kind,0))
 
+# The growers' old well and henhouse only serve six people each. Capacity
+# belongs to those two buildings, so replacements give the full benefit.
+func founding_village():
+	g.s.founding_needs=true
+	for b in g.s.buildings:
+		if b.kind in ["well","coop"]:b.service_capacity=6
+	stats()
+
+func post_bonus(guards,planned=false):
+	return Posts.bonus(guards,g.s.buildings,planned)
+
 func stats():
 	var s=g.s
 	counts.clear()
 	s.beds=0
-	s.food=0
+	s.food=g.council.food_bonus() if g.get("council") and g.council.has_method("food_bonus") else 0
 	s.water=0
-	s.happy=50
+	s.happy=18 if s.get("founding_needs",false) else 50
 	for b in s.buildings:
 		if b.progress<1. or b.hp<=0:continue
 		counts[b.kind]=count(b.kind)+1
 		if SERVICES.has(b.kind):
 			var service=SERVICES[b.kind]
-			s[service[0]]+=service[1]
+			s[service[0]]+=int(b.get("service_capacity",service[1]))
 		if desk.honors.has(str(int(b.id))):s.happy+=4
 	if desk.missed>g.now():s.happy-=4
 	if Founder.owned(s,22):s.happy+=2*mini(3,count("park"))
 	if desk.arrears>0:s.happy-=5 if Founder.owned(s,2) else 15
 	if desk.festival_until>g.now() and desk.festival=="picnic":s.happy+=8
-	s.happy=clampi(s.happy,0,100)
+	s.happy=maxi(s.happy,0)
 	var n=g.population()
+	defense=g.power("guard")+3*count("tower")+4*count("gatling")+post_bonus(g.workers("guard"))
+	defense+=6*count("auto")+4*count("mortar")+count("barricade")+count("stone_wall")+count("steel_wall")
 	shortages.clear()
+	if s.get("founding_needs",false) and defense<n:shortages.append("%d defense"%(n-defense))
 	for key in ["beds","food","water","happy"]:
 		var target=g.need() if key=="happy" else n
 		if s[key]<target:shortages.append("%d %s"%[target-s[key],"joy" if key=="happy" else key])
@@ -93,32 +134,37 @@ func stats():
 	if shortages.is_empty():s.short_since=-1.
 	elif s.short_since<0:
 		s.short_since=g.now()
-		g.note("Short by "+", ".join(shortages)+"   •   %d hours to prevent a departure"%GRACE)
+		g.note("Short by "+", ".join(shortages)+"   •   %d hours before a resident leaves"%GRACE)
 	s.bonus=1.+minf(.15,maxf(0.,s.happy-g.need())*.003)
 	if desk.festival_until>g.now() and desk.festival=="speech":s.bonus+=.1
 	if desk.get("petition_boost",0.)>g.now():s.bonus+=.1
 	trade_totals=rates()
 
+func next_departure():
+	for i in range(g.s.people.size()-1,-1,-1):
+		if g.s.people[i].status=="active":return g.s.people[i].name
+	return ""
+
 func condition_line():
 	if shortages:
+		if g.landing.opening:return "Residents stay. The %d h grace period starts at Shipping."%GRACE
 		var left=maxi(0,ceili(g.s.short_since+GRACE-g.now()))
-		var timing="%d h until departure"%left
-		if left==0 and g.battle:timing="Departure after battle"
+		var timing="%d h until departure (%s)"%[left,next_departure()]
+		if left==0 and g.battle:timing="A resident leaves after battle"
 		elif left==0 and g.workers_available()<=1:timing="Last worker stays"
 		return "Need %s   •   %s"%[", ".join(shortages),timing]
 	if desk.petition:
 		var req=desk.petition
-		return "%s requested   •   %d h   •   Hiring"%[Catalog.ITEMS[req.kind].title,ceili(req.by-g.now())]
-	return "Services covered   •   Harvest +%d%%"%roundi((g.s.bonus-1.)*100.)
+		return "%s requested   •   %d h   •   Settlement"%[Catalog.ITEMS[req.kind].title,ceili(req.by-g.now())]
+	var status="Defense below target" if defense<g.population() else "Services covered"
+	return "%s   •   Harvest +%d%%"%[status,roundi((g.s.bonus-1.)*100.)]
 
 func rates():
-	var wood=g.power("lumberjack") if count("lumber") else 0
-	var mining=g.power("miner")
-	# Quarries and iron workings share miners when both exist.
-	var split=2. if count("mine") and count("quarry") else 1.
-	return {"wood":wood*8.*(2 if count("mill") else 1),
-		"metal":mining*4./split*(2 if count("foundry") else 1) if count("mine") else 0.,
-		"stone":mining*6./split if count("quarry") else 0.}
+	# A staffed department activates the sites. Skill affects clearing time only.
+	var active=1 if g.power("builder") else 0
+	return {"wood":active*8*count("lumber")*(2 if count("mill") else 1),
+		"metal":active*4*count("mine")*(2 if count("foundry") else 1),
+		"stone":active*6*count("quarry")}
 
 func tick(h):
 	stats()
@@ -126,6 +172,7 @@ func tick(h):
 		var people=g.s.people.filter(func(p):return p.status=="active")
 		if people.size()>1:
 			var person=people.back()
+			if person.get("gun",""):g.combat.return_spare(person)
 			g.s.people.erase(person)
 			if selected==person.id:selected=-1
 			g.note("%s left the estate   •   Shortage of %s"%[person.name,", ".join(shortages)])
@@ -158,38 +205,106 @@ func train(h):
 			g.note("%s   •   %s level %d"%[p.name,p.role.capitalize(),p.level])
 		p.training[p.role]=value
 
-# Give the most productive clerks first choice of the highest-paying shops.
-# The Hiring preview and midnight settlement use the same available stock.
-func shop_plan():
-	var plan=[]
-	if not desk.shops:return plan
-	var clerks=g.workers("salesperson")
-	clerks.sort_custom(func(a,b):return a.level>b.level)
-	var free=maxi(0,g.economy.summary().stock-int(g.s.econ.reserve))
-	for kind in SHOPS:
-		for i in count(kind):
-			if plan.size()>=clerks.size():return plan
-			var clerk=clerks[plan.size()]
-			var crates=mini(free,SHOPS[kind][0]+int(clerk.level))
-			plan.append({"kind":kind,"crates":crates,"price":SHOPS[kind][1]})
-			free-=crates
-	return plan
+# Runs of equal staffing are stored as [duration, levels]. Unworked hours
+# at the beginning of a campaign count as zero in the first 168 hours.
+func record_sales_staff(h):
+	if h<=0:return
+	var levels=0
+	for p in g.workers("salesperson"):
+		if p.get("focus","shipping")=="shipping":levels+=p.level
+	var logbook=desk.sales_staff
+	if logbook and logbook.back()[1]==levels:logbook.back()[0]+=h
+	else:logbook.append([h,levels])
+	desk.staff_hours+=h
+	while desk.staff_hours>168.:
+		var expired=minf(logbook[0][0],desk.staff_hours-168.)
+		logbook[0][0]-=expired
+		desk.staff_hours-=expired
+		if logbook[0][0]<=0:logbook.pop_front()
 
-func shop_income(n,price):return roundi(n*price*(1.3 if Founder.owned(g.s,31) else 1.))
+func sales_bonus():
+	var total=0.
+	for span in desk.get("sales_staff",[]):total+=span[0]*span[1]
+	return total/168.
+
+# Preview and settlement use the same FIFO stock, including loose bananas
+# from a partially sold crate. Each shop category shares one customer pool.
+func market_plan(book=null,now=-1.,loose=null):
+	if book==null:book=g.s.econ
+	if now<0.:now=g.now()
+	if loose==null:loose=desk.get("open_fruit",[])
+	var supply=[]
+	var life=g.economy.shelf_life()
+	for part in loose:
+		if part.born+life>now:supply.append(part.duplicate())
+	# Midnight sales run before the economy posts spoilage for this tick.
+	var fresh=0
+	for lot in book.lots:
+		if lot.born>now-life:fresh+=lot.n-lot.get("ready",0)
+	var free=maxi(0,fresh-int(book.reserve))
+	for lot in book.lots:
+		if free<=0:break
+		if lot.born+life<=now:continue
+		var crates=mini(free,lot.n-lot.get("ready",0))
+		if crates<=0:continue
+		supply.append({"n":crates*30,"fruit":lot.fruit,"born":lot.born,"sealed":true})
+		free-=crates
+	var demand=g.council.market_demand()
+	var customers=floori(demand)+(1 if demand>floorf(demand) and floori(now/24.)%2==0 else 0)
+	var rows=[]
+	var used=0
+	var total=0
+	for kind in SHOPS:
+		var staff=0
+		var capacity=0
+		for p in g.workers("salesperson"):
+			if p.get("focus","shipping")==kind and staff<count(kind):
+				staff+=1
+				capacity+=30*(4+p.level)
+		if not staff or not desk.shops:continue
+		var wanted=mini(capacity,customers)
+		var sold=0
+		var cents=0
+		var opened=0
+		while supply and sold<wanted:
+			var lot=supply.front()
+			var units=mini(wanted-sold,lot.n)
+			var tier=Lab.VARIETIES.get(lot.fruit,{}).get("row",0)
+			cents+=units*(SHOPS[kind][0]+tier*SHOPS[kind][1])
+			if lot.get("sealed",false):opened+=floori(lot.n/30.)-floori((lot.n-units)/30.)
+			lot.n-=units
+			sold+=units
+			if lot.n==0:supply.pop_front()
+		if Founder.owned(g.s,31):cents=roundi(cents*1.3)
+		total+=cents
+		used+=opened
+		rows.append({"kind":kind,"staff":staff,"capacity":capacity,"demand":customers,"sold":sold,"crates":opened,"income":cents*.01})
+	var remaining=[]
+	for lot in supply:
+		if lot.get("sealed",false):lot.n=int(lot.n)%30
+		if lot.n:remaining.append({"n":lot.n,"fruit":lot.fruit,"born":lot.born})
+	return {"rows":rows,"crates":used,"cents":total,"remaining":remaining}
+
+func shop_plan():
+	return market_plan().rows
 
 func daily():
 	stats()
-	# Pay the entire accumulated balance once. Never erase a missed payroll.
 	desk.arrears+=g.wages()
 	pay_debt()
-	desk.last_sales=0
-	for sale in shop_plan():
-		if not sale.crates:break
-		var n=g.economy.consume_crates(sale.crates)
-		var income=shop_income(n,sale.price)
-		desk.last_sales+=income
-		g.reward("cash",income)
-		g.note("%s   •   %d crates sold locally   +$%d"%[Catalog.ITEMS[sale.kind].title,n,income])
+	g.economy.open_day(g.s.econ,floori(g.now()/24.),true)
+	var plan=market_plan()
+	if plan.crates:g.economy.consume_crates(plan.crates,g.now()-g.economy.shelf_life())
+	desk.open_fruit=plan.remaining
+	desk.last_sales=plan.cents*.01
+	# The estate posts whole dollars. Carry every remaining cent into tomorrow.
+	var cents=desk.get("till",0)+plan.cents
+	desk.till=int(cents)%100
+	if cents>=100:
+		g.s.econ.today.shops=floori(cents/100.)
+		g.reward("cash",g.s.econ.today.shops)
+	for sale in plan.rows:
+		if sale.sold:g.note("%s   •   %d sold locally   +$%.2f"%[Catalog.ITEMS[sale.kind].title,sale.sold,sale.income])
 	stats()
 
 func pay_debt():
@@ -197,7 +312,7 @@ func pay_debt():
 	if g.pay(desk.arrears):
 		desk.arrears=0
 		stats()
-	else:g.note("Payday missed   •   $%d due in Hiring"%desk.arrears)
+	else:g.note("Payday missed   •   $%d due in Settlement"%desk.arrears)
 
 func petition():
 	if desk.petition:
@@ -222,6 +337,7 @@ func petition():
 	var options=[]
 	for key in REQUESTS:
 		if key==desk.last or g.s.level<Catalog.ITEMS[key].level:continue
+		if g.s.buildings.any(func(b):return b.kind==key and b.progress<1.):continue
 		if count(key)==0 or key=="well" and count(key)==1:options.append(key)
 	desk.next=g.now()+168.
 	if options.is_empty():return
@@ -234,7 +350,7 @@ func petition():
 	desk.petition={"kind":kind,"by":g.now()+72.,"existing":existing}
 	var detail=request_terms(kind)
 	g.pause_event("Petition   /   "+Catalog.ITEMS[kind].title,REQUESTS[kind]+"\n\n"+detail,
-		[["Plan construction",plan.bind(kind)],["Review later in Hiring",Callable()]])
+		[["Plan construction",plan.bind(kind)],["Review later in Settlement",Callable()]])
 
 func request_terms(kind):
 	var def=Catalog.ITEMS[kind]
@@ -243,9 +359,13 @@ func request_terms(kind):
 	return "Finish a new %s within %d h for %s. Missing the deadline costs 4 happiness for a week."%[def.title,ceili(desk.petition.by-g.now()),effect]
 
 func plan(kind):
+	var item=Catalog.ITEMS[kind]
+	if kind in ["cottage","coop","well","church","tower"] and g.s.level>=item.level and g.build.can_afford(item,1):
+		g.build.choose_overhead(kind)
+		return
 	for group in Catalog.GROUPS:
 		if kind in Catalog.GROUPS[group]:
-			g.build.select_category(group)
+			g.build.select_category(group,kind)
 			g.show_page("Build")
 			return
 
@@ -272,11 +392,24 @@ func eligible(fruit):
 func choose(fruit):
 	if eligible(fruit):desk.target=fruit
 
-func lab_rate():
-	var staff=g.power("botanist")
-	if not staff or not count("lab"):return 0.
+func research_days(fruit,staff=-1,crew_count=1):
+	if staff<0:
+		staff=g.power("botanist")
+		crew_count=g.workers("botanist").size()
+	if not staff:return 0
+	var tier=Lab.VARIETIES[fruit].row if fruit else 1
 	var extra=g.s.villages.filter(func(v):return v.partner).size() if Founder.owned(g.s,28) else 0
-	return (staff+extra)*(1.15 if Founder.owned(g.s,26) else 1.)
+	var base=EstateTime.research_days(staff+extra,tier,crew_count)
+	return maxi(1,roundi(base/1.15)) if Founder.owned(g.s,26) else base
+
+# Keep the original save units so partial research survives a change of staff.
+func remaining_days(fruit):
+	return research_days(fruit)*maxf(0.,1.-float(desk.points.get(fruit,0.))/Lab.VARIETIES[fruit].cost)
+
+func research_eta():
+	if not desk.target:return "Choose a variety"
+	if not count("lab") or not g.power("botanist"):return "Needs a staffed lab"
+	return "%.2f days left"%remaining_days(desk.target)
 
 func research(h):
 	if desk.has("discovery") and not g.battle and not g.mission:
@@ -286,9 +419,10 @@ func research(h):
 	if not eligible(fruit):
 		desk.target=""
 		return
-	var rate=lab_rate()
-	if not rate:return
-	desk.points[fruit]=minf(Lab.VARIETIES[fruit].cost,desk.points.get(fruit,0.)+rate*h/24.)
+	var days=research_days(fruit)
+	if not days:return
+	var cost=Lab.VARIETIES[fruit].cost
+	desk.points[fruit]=minf(cost,desk.points.get(fruit,0.)+cost*h/(24.*days))
 	if desk.points[fruit]+.000001<Lab.VARIETIES[fruit].cost:return
 	g.s.varieties.append(fruit)
 	desk.target=""
@@ -311,13 +445,19 @@ func plant(fruit):
 
 func locked(p):
 	var elapsed=g.now()-p.get("shift",-100.)
-	return elapsed>CHANGE_WINDOW and elapsed<SHIFT and p.role!="idle"
+	return elapsed<SHIFT
 
 func assign(p,role):
 	if p.status!="active" or p.role==role or not p in g.s.people or locked(p):return
-	if role not in g.ROLES:return
-	# Corrections during the grace period cannot start another grace period.
-	if g.now()-p.get("shift",-100.)>CHANGE_WINDOW:p.shift=g.now()
+	if role not in g.ROLES or (p.get("pledged_role","") and p.pledged_role!=role):return
+	if role=="scout":
+		var scouts=g.s.people.filter(func(w):return w.role=="scout")
+		if scouts.size()>=2:return
+		p.scout_focus="specialist" if scouts and scouts[0].get("scout_focus","village")=="village" else "village"
+	if role=="salesperson":p.focus="shipping"
+	p.shift=g.now()
+	p.erase("watch")
+	p.erase("post")
 	p.role=role
 	p.level=int(p.skills.get(role,1))
 	stats()
@@ -330,29 +470,57 @@ func select(id):
 func toggle_shops():
 	desk.shops=not desk.shops
 
+func queued_services():
+	var s=g.s
+	var queued={"beds":0,"food":0,"water":0,"defense":0,"happy":0}
+	var guards=g.workers("guard")
+	queued.defense=post_bonus(guards,true)-post_bonus(guards)
+	var parks=count("park")
+	for b in s.buildings:
+		if b.progress>=1. or b.hp<=0:continue
+		if SERVICES.has(b.kind):
+			var service=SERVICES[b.kind]
+			queued[service[0]]+=int(b.get("service_capacity",service[1]))
+			if b.kind=="park" and Founder.owned(s,22) and parks<3:
+				queued.happy+=2
+				parks+=1
+		queued.defense+={"tower":3,"gatling":4,"auto":6,"mortar":4,"barricade":1,"stone_wall":1,"steel_wall":1}.get(b.kind,0)
+	return queued
+
 func panel(ui,key):
 	stats()
-	if key=="Research":
-		research_page(ui)
-		return
 	var s=g.s
 	if key=="Hiring":ui.sidebar.hiring_chart()
 	if s.get("passengers",[]):
 		ui.action("Meet at the dock   •   %d waiting"%s.passengers.size(),g.landing.go_to_pier)
-	ui.heading("Citizen requests   /   "+condition_line())
+	if key=="Hiring":
+		ui.action("Settlement   •   "+condition_line(),g.show_page.bind("Settlement"))
+		return
+	ui.heading("Village needs    /    %d residents"%g.population())
+	var chart=g.economy.view
+	var widths=[1.4,1.,1.5,1.,1.,1.8]
+	chart.line(ui,["Service","Have","Building","Need","Gap left","Add"],widths,"head")
+	var n=g.population()
+	var queued=queued_services()
+	var help=[]
+	for service in [["Beds",s.beds,n,"Cottage","beds","cottage"],["Food",s.food,n,"Chicken coop","food","coop"],["Water",s.water,n,"Well","water","well"],["Defense",defense,n,"Guards or tower","defense","tower"],["Happiness",s.happy,g.need(),"Church or park","happy","church"]]:
+		var gain=queued[service[4]]
+		var gap=maxi(0,service[2]-service[1]-gain)
+		var status="Met" if service[1]>=service[2] else "Planned"
+		chart.line(ui,[service[0],service[1],"+%d"%gain if gain else "—",service[2],gap if gap else status,service[3] if gap else "—"],widths,"warn" if gap else ("sub" if status=="Planned" else "add"))
+		if gap:help.append([Catalog.ITEMS[service[5]].title,plan.bind(service[5])])
+	if queued.values().any(func(v):return v>0):ui.text("Gap left includes construction. Residents receive the benefit when work finishes.")
+	ui.text(condition_line())
 	var room=mini(s.beds,mini(s.food,s.water))-g.population()
 	if room>=0:ui.row("Spare beds, food and water","Enough for %d more"%room)
 	if shortages:
-		var help=[]
-		if s.beds<g.population():help.append(["Cottage",plan.bind("cottage")])
-		if s.food<g.population():help.append(["Chicken coop",plan.bind("coop")])
-		if s.water<g.population():help.append(["Well",plan.bind("well")])
-		if s.happy<g.need():help.append(["Church",plan.bind("church")])
 		if help:
-			ui.text("Build or repair services before the newest active worker leaves.")
+			ui.text("Choose a building to place it from above. Finish work before %s leaves."%next_departure())
 			help.append(["Repairs",g.show_page.bind("Works")])
-			ui.buttons(help)
+			ui.buttons(help.slice(0,3))
+			if help.size()>3:ui.buttons(help.slice(3))
 	if desk.petition:
+		ui.heading("Citizen request")
 		var kind=desk.petition.kind
 		ui.text(REQUESTS[kind])
 		ui.text(request_terms(kind))
@@ -361,41 +529,29 @@ func panel(ui,key):
 	if desk.festival_until>g.now():
 		ui.row("Celebration   •   "+("+10% harvest" if desk.festival=="speech" else "+8 happiness"),"%d h left"%ceili(desk.festival_until-g.now()))
 	if desk.arrears>0:ui.action("Settle overdue wages   $%d"%desk.arrears,pay_debt,s.cash<desk.arrears)
-	ui.row("Daily materials","%d wood   •   %d stone   •   %d metal"%[trade_totals.wood,trade_totals.stone,trade_totals.metal])
-	if count("quarry") and count("mine"):ui.text("Miners split their time evenly between stone and metal.")
-	if g.power("miner") and not count("mine") and not count("quarry"):ui.text("Miners can clear rock. Build a quarry or iron mine for steady output.")
-	var shops=count("stand")+count("restaurant")+count("rum")
+	ui.heading("Materials   /   builder sites")
+	chart.line(ui,["Resource","In store","Per day","Per week"],[],"head")
+	for item in ["wood","stone","metal"]:
+		chart.line(ui,[item.capitalize(),s[item],"%.1f"%trade_totals[item],"%.1f"%(7.*trade_totals[item])],[],"add" if trade_totals[item] else "sub")
+	ui.text("Material sites need a builder. Site count determines daily supply. Clearing pays once per patch.")
+	ui.heading("Local shops   •   $%.2f last midnight"%desk.last_sales)
+	ui.text("One customer per resident at home and in partner villages. Other known residents buy every other day. Each product has its own market.")
+	chart.line(ui,["Product","Demand","Can sell","Forecast","Revenue"],[],"head")
 	var sales=shop_plan()
-	ui.row("Local shops   •   %d staffed / %d"%[sales.size(),shops],"Last midnight   $%d"%desk.last_sales)
-	if sales:
-		var crates=0
-		var cash=0
+	for kind in SHOPS:
+		var row={"capacity":0,"demand":floori(g.council.market_demand()),"sold":0,"income":0.}
 		for sale in sales:
-			crates+=sale.crates
-			cash+=shop_income(sale.crates,sale.price)
-		ui.row("At current stock","%d crates for $%d"%[crates,cash])
-		ui.text("At midnight the best clerks staff restaurants first ($8), then distilleries ($7) and stands ($5). Each sells level + 3 crates, or level + 2 at a stand. The home reserve is protected.")
-	elif shops and desk.shops:ui.text("Assign a salesperson to sell crates at midnight.")
+			if sale.kind==kind:row=sale
+		var status="Closed" if not desk.shops else ("Build" if not count(kind) else "Needs staff")
+		var out=str(row.capacity) if row.capacity else status
+		chart.line(ui,[Catalog.ITEMS[kind].title,row.demand,out,row.sold,"$%.2f"%row.income],[],"sub" if row.sold<row.demand else "add")
+	ui.text("Units per day • 30 per crate. Click a salesperson’s name in Hiring to choose a shop. Shops use the oldest stock first.")
+	chart.line(ui,["Per banana","Stand","Rum","Gun"],[],"head")
+	for fruit in s.varieties:
+		var prices=[fruit]
+		for kind in ["stand","rum","restaurant"]:
+			var price=SHOPS[kind]
+			prices.append("$%.2f"%((price[0]+price[1]*Lab.VARIETIES[fruit].row)*.01))
+		chart.line(ui,prices)
+	ui.text("Base prices. The till carries spare cents into tomorrow’s receipts.")
 	ui.buttons([["Local shops   "+("On" if desk.shops else "Off"),toggle_shops,false,"Use a salesperson and stored crates per shop at midnight."],["Recruit",g.show_page.bind("Recruiting")],["Construction",g.show_page.bind("Build")]])
-
-func research_page(ui):
-	var rate=lab_rate() if count("lab") else 0
-	if g.s.varieties.size()==Lab.VARIETIES.size():
-		ui.heading("All varieties unlocked")
-	else:
-		ui.heading("Banana research   /   %.2f points daily"%rate)
-		if not count("lab"):ui.action("Build a botany lab   •   Level 2",plan.bind("lab"))
-		if not g.power("botanist"):ui.action("Assign a botanist",g.show_page.bind("Hiring"))
-		if not desk.target:ui.text("Choose a project below to resume research.")
-		ui.text("Each botanist earns one point per level daily. Switching projects preserves progress. Buyers may request new varieties.")
-	for fruit in Lab.VARIETIES:
-		var spec=Lab.VARIETIES[fruit]
-		if fruit in g.s.varieties:
-			ui.action("Plan a grove   •   "+fruit,plant.bind(fruit))
-		elif eligible(fruit):
-			var score=desk.points.get(fruit,0.)
-			if desk.target==fruit:
-				ui.heading("%s    %.1f / %d"%[fruit,score,spec.cost])
-				ui.row("Time remaining","%.1f days"%((spec.cost-score)/rate) if rate else "Waiting for staff or lab")
-			else:ui.action("Research %s   •   %.1f / %d"%[fruit,score,spec.cost],choose.bind(fruit))
-		else:ui.row(fruit,"Requires "+", ".join(spec.needs))

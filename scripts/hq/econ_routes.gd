@@ -1,6 +1,7 @@
 extends RefCounted
 ## The same weighted metres set round-trip time and drive the cart animation.
 ## Connect nearby road pieces and compare their travel cost with crossing the field.
+const Catalog=preload("res://scripts/hq/catalog.gd")
 const SURFACE={"dirt":1.0,"gravel":1.25,"paved":1.5,"rail":5.0,"bridge":1.0}
 const RIGS={
 	"small":["Donkey cart",450,16,120.,4,"stable"],
@@ -23,24 +24,38 @@ var points={}
 var segments={}
 var chain=[]
 var track=[]
+var vehicle_path=[]
+var train_path=[]
 var farm_distance=0.
 var crop={}
+var groves={}
 var disconnected=0
 var storage=0
 var docks=0
 var first_pier=Vector2.ZERO
 var first_store=Vector2.ZERO
+var store_sizes={}
 var pack=0
 var chill=0
 var fleet_access=false
+
+func speed(kind):
+	var book=game.s.get("econ",{})
+	if kind in ["dirt","gravel"] and book.get("stone",false):return SURFACE.paved
+	if kind=="dirt" and book.get("grading",false):return 1.2
+	return SURFACE[kind]
+
+func grove_key(b):
+	# JSON object keys must be strings across save and reload.
+	return str(int(b.id)) if b.has("id") else str(Vector2(b.x,b.z))
 
 func sync(g):
 	game=g
 	var key=0
 	for b in g.s.buildings:
 		if b.hp<=0 or b.progress<1:continue
-		key=hash([key,b.kind,b.x,b.z,b.get("strain","")])
-	key=hash([key,g.s.cleared.size()])
+		key=hash([key,b.get("id",0),b.kind,b.x,b.z,b.get("strain",""),b.get("turn",0)])
+	key=hash([key,g.s.cleared.size(),speed("dirt")])
 	if key==signature:return
 	signature=key
 	network.clear()
@@ -48,17 +63,19 @@ func sync(g):
 	points.clear()
 	roads.clear()
 	segments.clear()
+	store_sizes.clear()
 	var groups={}
 	for b in g.s.buildings:
 		if b.hp<=0 or b.progress<1:continue
 		if not groups.has(b.kind):groups[b.kind]=[]
 		groups[b.kind].append(g.pos(b))
+		if b.kind in ["small_warehouse","warehouse","cold","depot"]:store_sizes[g.pos(b)]=Catalog.size_of(b)
 		if not SURFACE.has(b.kind):continue
 		var at=g.pos(b)
 		var id=roads.size()
 		roads.append(b)
 		var graph=rails if b.kind=="rail" else network
-		graph.add_point(id,at,1./SURFACE[b.kind])
+		graph.add_point(id,at,1./speed(b.kind))
 		var cell=Vector2i((at/4.).floor())
 		for dx in range(-1,2):
 			for dy in range(-1,2):
@@ -82,13 +99,14 @@ func sync(g):
 			if island.size()>1:islands.append(island)
 	fleet_access=groups.has("shipyard")
 	chill=groups.get("cold",[]).size()
-	storage=groups.get("warehouse",[]).size()*160+groups.get("depot",[]).size()*500+chill*250
+	storage=groups.get("small_warehouse",[]).size()*250+groups.get("warehouse",[]).size()*500+groups.get("depot",[]).size()*1000+chill*250
 	docks=groups.get("dock",[]).size()
 	pack=groups.get("packing",[]).size()*240
 	crop={}
+	groves={}
 	disconnected=0
 	var packs=groups.get("packing",[])
-	var stores=groups.get("warehouse",[])+groups.get("cold",[])+groups.get("depot",[])
+	var stores=groups.get("small_warehouse",[])+groups.get("warehouse",[])+groups.get("cold",[])+groups.get("depot",[])
 	var piers=groups.get("dock",[])
 	first_pier=piers[0] if piers else Vector2.ZERO
 	first_store=stores[0] if stores else Vector2.ZERO
@@ -100,6 +118,7 @@ func sync(g):
 		if strain=="":strain="Gros Michel"
 		var best=INF
 		for dest in packs:best=minf(best,segment(g.pos(b),dest)[0])
+		groves[grove_key(b)]={"fruit":strain,"connected":not is_inf(best),"first":b.get("first_bloom",null)}
 		if is_inf(best):
 			disconnected+=10
 			continue
@@ -107,8 +126,10 @@ func sync(g):
 		count+=1
 		farm_distance+=best
 	farm_distance/=maxi(1,count)
-	chain=best_route(packs,stores,piers,false)
-	track=best_route(packs,stores,piers,true)
+	chain=best_route(stores,piers,false)
+	track=best_route(stores,piers,true)
+	vehicle_path=loading_path(chain)
+	train_path=loading_path(track)
 
 func overland(a,b):
 	var dist=a.distance_to(b)
@@ -125,10 +146,11 @@ func overland(a,b):
 		total+=dist/(speed*n)
 	return total
 
-func segment(a,b,train=false):
-	var key=[a,b,train]
+func segment(a,b,train=false,freight=false):
+	var key=[a,b,train,freight]
 	if segments.has(key):return segments[key]
 	var graph=rails if train else network
+	var connected=false
 	var result=[INF if train else overland(a,b),[a,b]]
 	# A disconnected stretch near the warehouse must not mask an older road.
 	for island in islands:
@@ -152,20 +174,37 @@ func segment(a,b,train=false):
 				cost+=path.back().distance_to(next)*graph.get_point_weight_scale(ids[i])
 				path.append(next)
 			path.append(b)
-			if cost<result[0]: result=[cost,path]
+			# Dock drivers follow a connected road in preference to a diagonal
+			# shortcut through lots. Off-road fallback keeps remote stores usable.
+			var reaches=freight and start.distance_to(a)<=18. and end.distance_to(b)<=18. and is_finite(cost)
+			if (reaches and not connected) or (reaches==connected and cost<result[0]):
+				result=[cost,path]
+				connected=reaches
 	segments[key]=result
 	return result
 
-func best_route(packs,stores,piers,train):
+func best_route(stores,piers,train):
+	# Farmers, not drivers, carry crops from packing into storage.
 	var result=[INF,[]]
-	for a in packs:
-		for b in stores:
-			var to_store=segment(a,b,train)
-			for c in piers:
-				var to_port=segment(b,c,train)
-				var cost=to_store[0]+to_port[0]
-				if cost<result[0]:result=[cost,to_store[1]+to_port[1].slice(1)]
+	for store in stores:
+		for pier in piers:
+			var route=segment(store,pier,train,true)
+			if route[0]<result[0]:result=route
 	return result
+
+func loading_path(route):
+	# Stop the model just outside the selected building's footprint.
+	var path=route[1].duplicate()
+	if path.size()<2:return path
+	var store=path.front()
+	var half=store_sizes[store]*.5+Vector2.ONE
+	path.pop_front()
+	while path.size()>1 and Rect2(store-half,half*2.).has_point(path.front()):path.pop_front()
+	var dir=path.front()-store
+	var spans=maxf(absf(dir.x)/half.x,absf(dir.y)/half.y)
+	if spans>1.:path.push_front(store+dir/spans)
+	else:path.push_front(store)
+	return path
 
 func hours(rig,level):
 	var spec=RIGS[rig.kind]
@@ -176,4 +215,9 @@ func hours(rig,level):
 		if rig.kind=="train" and not rig.get("spur",false):return INF
 		dist=clampf(float(village.distance),100.,1800.)*(.2 if rig.kind=="train" else 1.)
 	if is_inf(dist):return INF
-	return maxf(.5,.65+2.*dist/spec[3]-.25*level)
+	var pace=spec[3]
+	if rig.kind in ["small","large"] and game.s.econ.get("axles",false):pace*=1.2
+	# Include the time to hitch, load and unload. A level 2 driver on the
+	# starter road makes about 10, 12, 16 or 20 trips per day.
+	var stops={"small":2.02,"large":1.86,"truck":1.70,"train":1.66}[rig.kind]
+	return maxf(.5,stops+2.*dist/pace-.25*level)

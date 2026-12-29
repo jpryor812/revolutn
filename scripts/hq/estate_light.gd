@@ -4,7 +4,7 @@ extends Node3D
 ## pool of unshadowed lights illuminates passing characters and nearby walls.
 const Evening=preload("res://scripts/world/ranch_evening.gd")
 const Catalog=preload("res://scripts/hq/catalog.gd")
-const LIT=["office","cottage","duplex","apartment","warehouse","church","school","market","clinic","barracks","packing","stand","restaurant","rum","garage","station","embassy","scout","radio","lab","stable","dock","depot","shipyard","light"]
+const LIT=["office","cottage","duplex","apartment","warehouse","small_warehouse","church","school","market","clinic","barracks","packing","stand","restaurant","rum","garage","station","embassy","scout","radio","lab","stable","dock","depot","shipyard","light"]
 var sky=Evening.new()
 var posts=MultiMeshInstance3D.new()
 var bulbs=MultiMeshInstance3D.new()

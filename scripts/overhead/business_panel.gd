@@ -130,6 +130,7 @@ func button(parent,words,action,selected=false,locked=false,tip="",preview=[]):
 	b.tooltip_text=tip
 	if not preview.is_empty(): b.configure(self,preview)
 	b.add_theme_font_size_override("font_size",13)
+	b.add_theme_color_override("font_focus_color",CREAM if selected else Paper.INK)
 	paint(b,selected)
 	for state in ["hover","pressed","disabled"]:
 		b.add_theme_stylebox_override(state,Paper.sheet(Color("e6e0cf") if state=="disabled" else Color("efc76c"),Color("c3af83"),1,6,3))
@@ -621,7 +622,7 @@ func act(opt):
 
 const DAYS_SHOWN=6
 
-func fleet_row(run,tr,kind):
+func hull_listing(kind):
 	var line=HBoxContainer.new()
 	var icon=preload("res://scripts/ui/boat_icon.gd").new()
 	icon.kind=kind
@@ -630,6 +631,12 @@ func fleet_row(run,tr,kind):
 	var info=VBoxContainer.new()
 	info.size_flags_horizontal=SIZE_EXPAND_FILL
 	line.add_child(info)
+	return [line,info]
+
+func fleet_row(run,tr,kind):
+	var listing=hull_listing(kind)
+	var line=listing[0]
+	var info=listing[1]
 	var titles={"schooner":"Wooden cargo schooner","coaster":"Coastal steamer","freighter":"Steel tramp freighter","liner":"Great White liner"}
 	var routes={"schooner":"Havana & Miami","coaster":"Adds New Orleans & Houston","freighter":"Adds New York & Boston","liner":"Adds Liverpool"}
 	var count=tr.fleet().count(kind)
@@ -781,6 +788,34 @@ func crate_line(grid,title,a,b,kind:="",tip:=""):
 		if tip!="":
 			l.mouse_filter=MOUSE_FILTER_PASS
 			l.tooltip_text=tip
+
+func expected_crates(today,stock,note,freshness,lines):
+	var box=PanelContainer.new()
+	box.add_theme_stylebox_override("panel",Paper.sheet(Color("fbf1cf"),Color("b8862b"),2,6,6))
+	body.add_child(box)
+	var column=VBoxContainer.new()
+	box.add_child(column)
+	label(column,"Expected banana crates",15,Color("6b4a0c")).add_theme_font_override("font",Paper.stencil())
+	label(column,stock,12,GREEN)
+	label(column,note,11,Color("756343"))
+	label(column,freshness,12,GREEN)
+	var grid=GridContainer.new()
+	grid.name="CrateLedger"
+	grid.columns=1+DAYS_SHOWN
+	grid.add_theme_constant_override("h_separation",4)
+	column.add_child(grid)
+	label(grid,"",11,GREEN,false).custom_minimum_size.x=128
+	for k in DAYS_SHOWN:
+		var h=label(grid,"Today" if k==0 else "Day %d"%(today+k),12,Color("756343"))
+		h.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	for line in lines:
+		var total=line[0]=="Exportable left"
+		label(grid,line[0],13 if total else 12,line[2],false)
+		for value in line[1]:
+			var words=str(value)
+			var ink=Paper.LABEL_RED if "(" in words else line[2]
+			var cell=label(grid,words,14 if total else 12,ink if total or words not in ["—","0"] else Color("a39577"))
+			cell.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 
 func yield_table(i):
 	var t=office.town
@@ -1213,8 +1248,9 @@ func days_table(i):
 	var top=HBoxContainer.new()
 	column.add_child(top)
 	label(top,i.title,14,ink)
-	var expanded=not i.has("contract") or expanded_orders.has(i.contract.id)
-	if i.has("contract"):
+	var expanded=i.get("always_show",false) or not i.has("contract") or expanded_orders.has(i.contract.id)
+	if i.has("contract"):box.set_meta("order_id",i.contract.id)
+	if i.has("contract") and not i.get("always_show",false):
 		var toggle={"text":"Less" if expanded else "Details","do":toggle_order.bind(i.contract.id)}
 		button(top,toggle.text,act.bind(toggle),expanded)
 	if not i.get("button",{}).is_empty() and (expanded or i.button.text not in ["Cancel order","Sign at risk"]):
@@ -1228,6 +1264,7 @@ func days_table(i):
 		for pair in i.summary:
 			var cell=VBoxContainer.new()
 			cell.tooltip_text={"Crates":"Total promised to this buyer.","Covered":"Crates delivered, in transit or expected to reach this buyer in time.","Gross":"Full payment before costs, if the entire order arrives.","Est. net":"Gross less estimated wages, vessel time, fuel, dividends, taxes and rail tolls.","Ship by":"Last departure allowed by the order. Daily quotas may come earlier."}.get(pair[0],"")
+			cell.tooltip_text=i.get("tips",{}).get(pair[0],cell.tooltip_text)
 			cell.mouse_filter=MOUSE_FILTER_PASS
 			cell.size_flags_horizontal=SIZE_EXPAND_FILL
 			if pair[0]=="Ship by": cell.size_flags_stretch_ratio=1.55
@@ -1239,19 +1276,28 @@ func days_table(i):
 		if not expanded: return
 		if not good: show_options(column,i)
 	label(column,i.sub,12,Color("4d4535"))
+	for start in range(0,i.ship.size(),DAYS_SHOWN):
+		sailing_grid(column,i,ink,start)
+	if i.has("status") and not i.has("contract"): label(column,i.status,12,ink)
+
+func sailing_grid(column,i,ink,start):
 	var grid=GridContainer.new()
 	grid.columns=1+DAYS_SHOWN
 	grid.add_theme_constant_override("h_separation",4)
 	column.add_child(grid)
 	label(grid,"",11,ink,false).custom_minimum_size.x=128
-	var today=office.town.day
-	for k in DAYS_SHOWN:
-		var h=label(grid,"Today" if k==0 else "Day %d"%(today+k),12,Color("756343"))
+	var today=i.today if i.has("today") else office.town.day
+	for k in range(start,start+DAYS_SHOWN):
+		var day="Today" if k==0 else "Day %d"%(today+k)
+		var h=label(grid,day if k<i.ship.size() else "",12,Color("756343"))
 		h.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	for line in [["Banana shipments\n(crates)",i.ship,false],["Revenue",i.pay,true]]:
+	for line in [["Banana shipments\n(crates)",i.ship,false],[i.get("pay_label","Revenue"),i.pay,true]]:
 		var caption="Sailing / needed" if not line[2] and i.get("short",{}) else line[0]
 		label(grid,caption,12,ink,false)
-		for k in line[1].size():
+		for k in range(start,start+DAYS_SHOWN):
+			if k>=line[1].size():
+				label(grid,"",12,ink)
+				continue
 			var v=line[1][k]
 			var words=("$%d"%v if line[2] else str(v)) if v>0 else "0"
 			var lack=[] if line[2] else i.get("short",{}).get(k,[])
@@ -1260,9 +1306,8 @@ func days_table(i):
 			var cell=label(grid,words,13 if loud else 12,ink if loud else Color("a39577"))
 			cell.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 			if not lack.is_empty():
-				cell.tooltip_text="%d crates still needed. You should have %d by then."%lack
+				cell.tooltip_text="%d crates short. %d of %d are scheduled."%[lack[0]-lack[1],lack[1],lack[0]]
 				cell.mouse_filter=MOUSE_FILTER_STOP
-	if i.has("status") and not i.has("contract"): label(column,i.status,12,ink)
 
 func order_card(i):
 	var o=i.order

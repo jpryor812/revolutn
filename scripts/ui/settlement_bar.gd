@@ -8,38 +8,14 @@ class Icon extends Control:
 	var kind := ""
 	var color := Color.WHITE
 	func _ready() -> void:
+		texture_filter=TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		custom_minimum_size = Vector2(20, 20)
 		size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-	func _shape(points: Array) -> void:
-		draw_colored_polygon(PackedVector2Array(points), color)
+	const Print=preload("res://scripts/ui/engraving.gd")
 	func _draw() -> void:
-		match kind:
-			"Water":
-				_shape([Vector2(10,1),Vector2(4,12),Vector2(16,12)])
-				draw_circle(Vector2(10,12),6,color)
-			"Happiness":
-				draw_arc(Vector2(10,10),9,0,TAU,24,color,2.)
-				for x in [7,13]: draw_circle(Vector2(x,7),1.3,color)
-				draw_arc(Vector2(10,10),5,.2,PI-.2,14,color,1.7)
-			"Crew":
-				draw_circle(Vector2(10, 5.5), 4, color)
-				_shape([Vector2(3, 19), Vector2(4, 13), Vector2(8, 11), Vector2(12, 11), Vector2(16, 13), Vector2(17, 19)])
-			"Money":
-				draw_arc(Vector2(10, 10), 7.5, 0, TAU, 24, color, 2.2)
-				draw_line(Vector2(10, 4.5), Vector2(10, 15.5), color, 2.4)
-			"Plants":
-				draw_line(Vector2(10, 19), Vector2(10, 9), color, 2.6)
-				for side in [-1.0, 1.0]:
-					_shape([Vector2(10, 10), Vector2(10 + side * 4, 3), Vector2(10 + side * 9, 5), Vector2(10 + side * 8, 9)])
-			"Crates":
-				for y in [4, 9, 14]:
-					draw_rect(Rect2(2, y, 16, 3.6), color)
-			"Defense":
-				_shape([Vector2(3, 3), Vector2(10, 1), Vector2(17, 3), Vector2(16, 12), Vector2(10, 19), Vector2(4, 12)])
-			"Shelter":
-				_shape([Vector2(1, 10), Vector2(10, 2), Vector2(19, 10)])
-				draw_rect(Rect2(4, 10, 12, 8), color)
+		if Print.SYMBOLS.has(kind):
+			Print.mark(self,Print.SYMBOLS[kind],Rect2(Vector2.ZERO,Vector2(20,20)),color)
 
 var row: HBoxContainer
 var _shown := ""

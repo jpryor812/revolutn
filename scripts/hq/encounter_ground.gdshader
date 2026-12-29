@@ -19,13 +19,16 @@ void fragment() {
 	float rough_edge = (patchiness-.5)*2. + grain-.5;
 	vec3 turf = texture(grass,p*.28).rgb * mix(vec3(.58,.76,.52),vec3(1.12,1.04,.74),patchiness);
 	vec3 road = texture(earth,p*.23).rgb * soil;
-	float along = abs(p.x);
+	// world/north_road.branch, rotated to run north from the trailhead.
+	float t = p.y + 23.;
+	float bend = convoy ? 9.*sin(t*.036)+4.*sin(t*.073) : 0.;
+	float along = abs(p.x-bend);
 	float across = abs(p.y+4.);
 	float path = min(along-4.7,across-2.7);
 	float square = length(vec2(p.x,p.y+8.)*vec2(.87,1.)) - 9.;
 	float line = abs(along-1.1+.22*sin(p.y*.32)+.14*grain);
 	float wear = 1.-smoothstep(.08,.31,line);
-	float dirt = min(path,convoy ? 99. : square);
+	float dirt = convoy ? along-2.5 : min(path,square);
 	vec3 color = mix(turf, road*(1.05-wear*.27), 1.-smoothstep(-.75,1.75,dirt+rough_edge));
 	if (palace) {
 		float aisle = min(along-7.,across-3.);

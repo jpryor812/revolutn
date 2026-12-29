@@ -77,7 +77,7 @@ func run():
 	g.add_building("tower",3,-8)
 	check(c.warning_hours()==2,"Watchtower")
 	g.add_building("radio",-8,6)
-	check(c.warning_hours()==12,"Radio")
+	check(c.warning_hours()==6,"Radio")
 	g.stamp=c.raid.due-5
 	c.tick(.2)
 	check(g.notice=="Government wire" and not c.running,"Advance wire")
@@ -90,6 +90,24 @@ func run():
 	check(c.remaining()==6 and c.running and c.friends[0].tower,"Infantry arrive and a guard staffs the tower")
 	for i in 20:c.frame(.033)
 	check(c.foes[0].position.z>-79,"Soldiers advance")
+	var rifle=c.foes[1]
+	var old_pos=rifle.position
+	var player_pos=c.player.position
+	var friends=c.friends
+	c.friends=[]
+	c.player.position=Vector3(90,0,65)
+	rifle.position=Vector3(90,0,21)
+	rifle.tracking_founder=true
+	rifle.cooldown=0.
+	c.decide_enemy(rifle)
+	check(rifle.cooldown==1. and c.RIFLE_ACCURACY==.33,"Regular infantry fire at 44 m with 33% base accuracy")
+	for frame in 29:rifle.pose(1./30.,g.camera)
+	check(rifle.cooldown>0.,"Rifle cannot fire early")
+	rifle.pose(1./30.,g.camera)
+	check(rifle.cycling_rifle and rifle.cooldown==0.,"Rifle can fire again after 30 frames at 30 FPS")
+	rifle.position=old_pos
+	c.friends=friends
+	c.player.position=player_pos
 	var person=c.friends[1]
 	c.damage(person,100)
 	c.player.position=person.position
@@ -104,8 +122,15 @@ func run():
 	var before=[g.s.cash,g.s.metal,g.s.wood,g.s.ammo,g.stock]
 	for a in c.foes:c.damage(a,2)
 	check(before==[g.s.cash,g.s.metal,g.s.wood,g.s.ammo,g.stock],"Knockouts grant no money, materials, ammo or crates")
-	c.frame(.033)
-	check(g.result and not c.running and c.raid.due>g.stamp,"Successful defense schedules following raid")
+	var last=c.foes.back()
+	var at=last.position
+	for i in 52:c.frame(.033)
+	check(c.running and c.remaining()==0 and last.rig.is_down() and last.birds.size()==3,"Last knockout keeps spinning birds and fall visible")
+	for i in 95:c.frame(.033)
+	check(last.fleeing and last.rig.bareheaded and not last.rig.gun and last.birds.is_empty() and last.position.distance_to(at)>1.,"Soldiers stand back up and run away without hats or guns")
+	for i in 55:
+		if c.running:c.frame(.033)
+	check(g.result and not c.running and c.raid.due>g.stamp,"Successful defense schedules following raid after the retreat")
 	c.ransom(2)
 	check(g.s.people[1].status=="active" and g.s.cash==1300,"Prisoner exchange once")
 	c.equip("ammo")
@@ -127,7 +152,7 @@ func run():
 		g.mission=kind
 		c.arena(kind)
 		c.start(kind,8)
-		check(c.friends.size()==(2 if kind=="palace" else 1),"Party in "+kind)
+		check(c.friends.size()=={"palace":2,"cart":0,"village":1}[kind],"Party in "+kind)
 		if kind=="village":
 			var foe=c.foes[0]
 			foe.position=Vector3(-17,0,-36)
@@ -141,8 +166,9 @@ func run():
 			check(splash.y==0 and absf(splash.z+20)<1.,"Mortar misses splash on the ground")
 		for i in 90:c.frame(.033)
 		for a in c.foes:c.damage(a,2)
-		c.frame(.033)
-		check(g.result and not c.running,"Victory in "+kind)
+		for i in 210:
+			if c.running:c.frame(.033)
+		check(g.result and not c.running,"Victory after retreat in "+kind)
 		c.arena("")
 		await process_frame
 	g.mission="palace"
@@ -165,6 +191,25 @@ func run():
 		c.resolve(false)
 		await process_frame
 	check(not g.result and not c.running and not c.friends and not c.foes,"Clean defeat")
+	check(g.s.get("clean_defenses",0)==0,"No clean credit for captures, losses or away fights")
+	var emplacement=g.add_building("gatling",8,-9)
+	for post in g.sites("tower"):post.hp=0
+	g.start_home("infantry",4)
+	var gunner=c.friends[0]
+	check(gunner.turret==emplacement,"Automatic duty assigns a guard to a Gatling")
+	c.foes[0].position=gunner.position+Vector3(0,0,-8)
+	var stock=g.s.ammo
+	gunner.cooldown=0.
+	c.decide_friend(gunner)
+	check(g.s.ammo==stock-1 and gunner.cooldown>0,"Manned turret spends one banana")
+	emplacement.hp=0
+	c.foes[1].position=gunner.position+Vector3(0,0,-6)
+	g.s.ammo=0
+	gunner.cooldown=0.
+	c.decide_friend(gunner)
+	check(not gunner.turret and gunner.cooldown>0 and not g.s.ammo,"A guard leaves a destroyed turret and can fire with an empty stockpile")
+	c.resolve(true)
+	check(g.s.get("clean_defenses",0)==1,"Capture-free home victory counts once")
 	print("SUMMARY ",fails," errors")
 	g.queue_free()
 	await process_frame

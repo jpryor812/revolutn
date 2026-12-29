@@ -10,7 +10,10 @@ var uid=0
 var third=false
 var pitch=0.
 var page=""
-var labor={"builder":[1],"lumberjack":[2],"miner":[1]}
+var labor={"builder":[1]}
+var economy
+var completed=[]
+func complete_upgrade(id):completed.append(id)
 var battle=false
 var camera
 var combat
@@ -34,7 +37,7 @@ func note(_text):pass
 func earn(n):xp+=n
 func frozen():return false
 func close_page():pass
-func aim_point():return land.ground(cursor)
+func aim_point(_event_position=null):return land.ground(cursor)
 func pos(b):return Vector2(b.x,b.z)
 func place(k,p,progress):
 	uid+=1
@@ -51,6 +54,7 @@ func click(left,down):
 
 func _initialize():run.call_deferred()
 func run():
+	economy=self
 	root.add_child(land)
 	root.add_child(build)
 	land.setup(self)
@@ -95,16 +99,39 @@ func run():
 	build.tick(3.)
 	check(xp==old_xp+5,"Replacing the same wall grants no XP")
 	build.choose("clear")
-	check(build.commit([Vector2(-130,-50),Vector2(110,0)]),"Queue both clearing crews")
-	check(not build.commit([Vector2(-130,-50)]),"Clearing queued just once")
-	labor.miner=[]
+	var forest=Vector2(-80,20)
+	var rock=Vector2(50,10)
+	check(land.zone(forest)=="forest" and land.zone(rock)=="rock","Clearable timber and boulders next to founding land")
+	var tree=build.clearing_task(forest)
+	var ore=build.clearing_task(rock)
+	check(tree.left>=168. and tree.left<=504. and tree.yield_goods.wood>=100 and tree.yield_goods.wood<=300,"Clearing density sets weeks and resource yield")
+	cursor=forest
+	build.frame(.1)
+	check(build.message.contains(str(tree.yield_goods.wood)+" wood") and build.message.contains(build.duration(tree.left)),"Preview before the order quotes time and yield")
+	check(build.commit([forest,rock]),"Builders accept forest and boulder clearing")
+	check(not build.commit([rock]),"Clearing queued just once")
+	labor.builder=[]
 	var metal=s.metal
 	var wood=s.wood
-	build.tick(15.)
-	check(s.wood==wood+24 and s.metal==metal and s.clearing.size()==1,"No miner means no ore")
-	labor.miner=[1]
-	build.tick(12.)
-	check(s.metal==metal+5 and land.zone(Vector2(-130,-50))=="plain","Ore credited and land cleared")
+	var stone=s.stone
+	build.tick(999.)
+	check(s.wood==wood and s.metal==metal and s.clearing.size()==2,"Clearing waits for a builder")
+	labor.builder=[1]
+	var prior=s.cash
+	var bill={"cash":40,"wood":0,"metal":0,"stone":0}
+	check(build.queue_upgrade("test","Repair axles",bill,8.) and is_equal_approx(build.upgrade_eta("test"),8./1.05),"Equipment upgrade reserves builder time")
+	check(not build.queue_upgrade("test","Repair axles",bill,8.) and s.cash==prior-40,"Do not charge twice for pending work")
+	build.tick(8./1.05)
+	check(completed==["test"] and s.clearing.front().left==tree.left,"Builders work on only one project at a time")
+	build.tick(tree.left)
+	check(s.wood==wood+tree.yield_goods.wood and s.metal==metal and s.clearing.size()==1,"First clearing only grants the material quoted")
+	build.tick(ore.left)
+	check(s.metal==metal+ore.yield_goods.metal and s.stone==stone+ore.yield_goods.stone and land.zone(rock)=="plain","Ore credited and land cleared")
+	build.choose("small_warehouse")
+	var existing=place("warehouse",Vector2(-21,37),1.)
+	check(not build.commit([Vector2(-10,18)]) and build.commit([rock]),"More storage requires a cleared site")
+	build.scrap(s.buildings.back())
+	s.buildings.erase(existing)
 	var home=place("cottage",Vector2(35,32),1.)
 	home.hp=0
 	var cash=s.cash
@@ -119,22 +146,23 @@ func run():
 	build.tick(20.)
 	check(home.progress==0,"Unstaffed orders wait")
 	labor.builder=[1,3]
-	build.tick(2.)
+	check(is_equal_approx(build.rate("builder"),1.2),"5% per combined builder level")
+	build.tick(5.)
 	check(home.progress==1 and home.hp==100,"Skilled builders combine labor")
 	build.choose("farm")
 	build.variety="Cavendish"
-	check(not build.commit([Vector2(-52,-24)]),"No unresearched trees")
+	check(not build.commit([Vector2(-52,18)]),"No unresearched trees")
 	s.varieties.append("Cavendish")
 	place("nursery",Vector2(-32,-20),1.)
 	check(build.problem([Vector2(0,-24)]).contains("Too steep"),"Steep approach rejects grove placement")
-	check(build.work_hours("farm")==9. and build.commit([Vector2(-52,-24)]),"Nursery reduces planting time by one quarter")
-	build.tick(4.)
+	check(build.work_hours("farm")==9. and build.commit([Vector2(-52,18)]),"Nursery reduces planting time by one quarter")
+	build.tick(7.5)
 	check(sites("farm")[0].strain=="Cavendish","Grove carries selected variety")
 	build.choose("shipyard")
 	check(build.problem([Vector2.ZERO])!="" and build.problem([Vector2(0,68)])=="","Shipyard requires the coast")
 	var count=s.buildings.size()
 	build.choose("cottage")
-	cursor=Vector2(45,36)
+	cursor=Vector2(40,10)
 	build.frame(.1)
 	check(build.preview and build.preview.visible and build.corners.size()==4 and s.buildings.size()==count,"Overhead model and precise footprint without construction")
 	build.turn=1
@@ -146,9 +174,9 @@ func run():
 	build.choose("barricade")
 	cursor=Vector2(10,42)
 	build.frame(.1)
-	check(pitch<=-.32 and build.ghosts[0].visible,"Third-person placement preview")
+	check(pitch<=-.32 and build.preview and build.preview.visible and build.preview.find_children("*","GeometryInstance3D",true,false).any(func(node):return node.material_override and node.material_override.transparency==BaseMaterial3D.TRANSPARENCY_ALPHA),"Third-person placement preview")
 	click(false,true)
-	check(build.selected=="" and not build.ghosts[0].visible,"Right click finishes construction")
+	check(build.selected=="" and not build.preview,"Right click finishes construction")
 	build.queue_free()
 	land.queue_free()
 	await process_frame

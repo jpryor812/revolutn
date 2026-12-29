@@ -62,16 +62,16 @@ func show_state(focus: Node) -> void:
 					var on_screen := cam.unproject_position(at)
 					# About 9 cm on the body, so neighbouring marks stay apart at range.
 					var arm := (cam.unproject_position(at + cam.global_basis.x * 0.09) - on_screen).length()
-					points.append(Vector3(on_screen.x, on_screen.y, clampf(arm, 5.0, 14.0)))
+					points.append(Vector3(on_screen.x, on_screen.y, clampf(arm, 8.0, 15.0)))
 		can_mark = not firing and not focus.part_under_crosshair().is_empty()
 		var pad: bool = focus.player.last_input == "pad"
 		if firing:
 			_hint.text = ""
 		elif focus.marks.is_empty():
-			_hint.text = "R1  mark a spot   ·   R3  cancel" if pad else "Split Second   ·   E  mark a spot   ·   Q  cancel"
+			_hint.text = "R1  mark a spot   ·   R3  cancel" if pad else "E   Mark target with X   ·   Q   Cancel" if can_mark else "Aim at a soldier   ·   E   Mark   ·   Q   Cancel"
 		else:
 			_hint.text = "%d of %d marked   ·   %s" % [focus.marks.size(), focus.player.mag,
-				"R1  mark   ·   R2  fire" if pad else "E  mark   ·   CLICK  fire"]
+				"R1  mark   ·   R2  fire" if pad else "E   Add X   ·   CLICK   Fire at all marks"]
 	else:
 		_hint.text = ""
 	# Fade in real time, not slowed time.

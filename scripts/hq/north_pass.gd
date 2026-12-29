@@ -44,4 +44,6 @@ static func rise(x:float,z:float)->float:
 		if t>0.:mass+=m[4]*t*t
 	var offset=absf(distance_from_road(Vector2(x,z)))
 	var relief=.074*sin(.43*x+.12*z)+.045*cos(.53*z-.24*x)
-	return terrace+mass*(1.+relief)*smoothstep(3.3,10.,offset)
+	# Widen the shoulder so approaching troops see the barricades around
+	# the bend, while the crest still hides the column at its spawn.
+	return terrace+mass*(1.+relief)*smoothstep(7.,14.,offset)

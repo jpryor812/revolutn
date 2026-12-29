@@ -4,6 +4,8 @@ extends Node3D
 const Actor=preload("res://scripts/hq/combat_actor.gd")
 const Art=preload("res://scripts/town/town_art.gd")
 const Coast=preload("res://scripts/town/coastal_art.gd")
+const Course=preload("res://scripts/hq/collection_route.gd")
+const Letter=preload("res://scripts/ui/letter.gd")
 const Wake=preload("res://scripts/town/bow_wave.gd")
 var g
 var stage=""
@@ -16,16 +18,59 @@ var opening=false
 var pier_revision=-1
 const LAND_PRICE=1000
 const PROJECTS={
-	"farm":["Plantation   •   40 Gros Michel trees","Plant four ten-tree plots together on the west field. The growers will plant them immediately.",Vector2(-55,9),67.],
-	"warehouse":["Warehouse   •   160 crates","Place storage between the packing shed and the pier. The cart needs somewhere to collect the harvest.",Vector2(-21,28),50.],
-	"barricade":["Two barricades   •   North road","Cover the bend that leads to the office. Your guards can fire from behind these barricades.",Vector2(5,-14),32.]
+	"farm":["Plantation   •   40 Gros Michel trees","Plant four ten-tree plots together on the west field. The growers will plant them immediately.",Vector2(-55,18),67.],
+	"small_warehouse":["Small warehouse   •   250 crates","Farmers carry packed crates here until a cart takes them to the dock. Without storage, the crew must stop picking. This warehouse starts empty and holds 250 crates. Place it by the cart road south of the sorting tables.",Vector2(-16,36),48.],
+	"warehouse":["Warehouse   •   500 crates","Place storage between the packing shed and the pier. The cart needs somewhere to collect the harvest.",Vector2(-21,28),50.],
+	"barricade":["Two barricades   •   North road","Stop the collectors before they reach the warehouse. Put one barricade at each gold flag.",Vector2(5,-14),32.]
 }
 const PLAZA=Vector2(-3.5,14.)
-const DESK=Vector2(1.8,5.4)
+const BENCH_REACH=4.5
 var marker
+var orders_page
+var route
+var drill=preload("res://scripts/hq/watch_drill.gd").new()
+
+func destination():
+	match stage:
+		"workshop","office","guard_workshop":return desk()
+		"road","barricade","volunteers","guard_posts":return Course.ROAD
+		"investigate":return g.s.defense.dispatch
+		"incoming","meet":return berth+Vector2(1,17)
+		_:return g.combat.office_pos()+PLAZA
+
+func distance_to_goal():
+	return g.combat.planar(g.combat.player.position).distance_to(destination())
+
+func indicator(where,height):
+	var label=Label3D.new()
+	add_child(label)
+	label.global_position=g.land.ground(where)+Vector3.UP*height
+	label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test=true
+	label.fixed_size=true
+	label.pixel_size=.0008
+	label.font_size=35
+	label.outline_size=12
+	label.outline_modulate=Color("102d26")
+	label.vertical_alignment=VERTICAL_ALIGNMENT_BOTTOM
+	label.modulate=Color("ffdf73")
+	return label
+
+func face_goal():
+	var delta=destination()-g.combat.planar(g.combat.player.position)
+	g.yaw=atan2(-delta.x,-delta.y)
+	g.pitch=-.14
+	g.set_third(true)
+
+func desk():
+	return g.combat.office_pos()+g.Catalog.BENCH
+
+func near_bench():
+	return g.third and not g.battle and not g.mission and not g.build.selected and g.combat.planar(g.combat.player.position).distance_to(desk())<BENCH_REACH
 
 func setup(game):
 	g=game
+	drill.setup(game)
 	restore()
 
 func restore():
@@ -36,16 +81,34 @@ func restore():
 	if opening:
 		g.set_third(true)
 		g.combat.player.rig.set_gun("38_revolver" if g.combat.player.armed else "")
+	if g.s.defense.get("tutorial",false):
+		# Older preparation saves predate the explicit watch stage.
+		opening=true
+		set_stage("watch")
+		return
 	if opening or g.s.passengers:
+		if opening and g.s.landing=="volunteers" and g.s.has("intro_position"):
+			g.combat.player.position=g.combat.free_spot(g.s.intro_position)
 		set_stage(g.s.landing if opening else "incoming")
 		if opening:
 			if stage=="landing":
 				g.yaw=0.
 				g.pitch=-.18
 				frame(0.)
-			else:resume_step()
+			elif stage in ["farm","small_warehouse","warehouse","hiring"]:
+				if stage=="hiring":
+					g.combat.player.position=position+Vector3(0,.95,17.)
+					g.s.job_lesson=clampi(g.s.get("job_lesson",0),0,7)
+				resume_step()
+			else:
+				if stage=="barricade":
+					g.combat.player.position=g.combat.free_spot(Vector2(3,-10))
+				elif g.s.has("intro_position"):
+					g.combat.player.position=g.combat.free_spot(g.s.intro_position)
+				face_goal()
 
 func reset():
+	route=null
 	for obj in get_children():obj.free()
 	boat=null
 	marker=null
@@ -55,6 +118,7 @@ func reset():
 	elapsed=0.
 
 func start():
+	g.s.stone=10 # Leave one stone after the storehouse and well.
 	# Two members of the starting roster arrive on the morning ferry.
 	for p in [g.s.people[9],g.s.people[11]]:
 		g.s.people.erase(p)
@@ -111,44 +175,43 @@ func set_stage(next):
 	if not docks:return
 	berth=g.pos(docks[0])
 	position=Vector3(berth.x,0,berth.y)
+	if next in drill.STAGES:drill.begin()
+	if next in ["road","barricade","guard_workshop","guard_posts"]:
+		route=Course.new()
+		add_child(route)
+		route.show_route(g)
 	if next in PROJECTS:
 		mark_site()
 		return
-	if next=="hiring":return
-	if next=="workshop":
-		marker=Label3D.new()
-		add_child(marker)
-		marker.global_position=g.land.ground(DESK)+Vector3.UP*2.7
-		marker.billboard=BaseMaterial3D.BILLBOARD_ENABLED
-		marker.no_depth_test=true
-		marker.fixed_size=true
-		marker.pixel_size=.00086
-		marker.font_size=32
-		marker.outline_size=7
-		marker.modulate=Color("ffdf73")
-		return
-	if next=="incoming" and opening:g.yaw=-.68
-	if next in ["landing","hale"]:
-		passenger({"id":-1,"name":"Doña Remedios"})
-		guests[0].global_position=g.land.ground(PLAZA)
-		marker=Label3D.new()
-		add_child(marker)
-		marker.global_position=guests[0].global_position+Vector3.UP*3.1
-		marker.no_depth_test=true
-		marker.fixed_size=true
-		marker.pixel_size=.0008
-		marker.font_size=30
-		marker.outline_size=7
-		marker.modulate=Color("ffdf73")
-		marker.billboard=BaseMaterial3D.BILLBOARD_ENABLED
-		guests[0].rig.play_gesture("wave")
-		if next=="landing":skiff("216b79")
-	else:
-		skiff("c65732")
-		for w in g.s.passengers.slice(0,2):passenger(w)
+	match next:
+		"hiring":return
+		"workshop","office","road","guard_workshop":
+			marker=indicator(destination(),3.)
+		"investigate":
+			marker=indicator(destination(),2.65)
+			var paper=Node3D.new()
+			add_child(paper)
+			paper.global_position=g.land.ground(destination())+Vector3.UP*.14
+			paper.rotation=Vector3(-.12,.54,.03)
+			Art._box(paper,Vector3(.62,.02,.43),"fff1cd",Vector3.ZERO)
+			Art._box(paper,Vector3(.6,.025,.03),"b89b68",Vector3(0,0,.035))
+			Art._box(paper,Vector3(.095,.04,.095),"a72913",Vector3(0,.01,.035))
+		"landing","hale","protection","pledge":
+			passenger({"id":-1,"name":"Doña Remedios"})
+			guests[0].global_position=g.land.ground(destination())
+			marker=indicator(destination(),2.55)
+			guests[0].rig.play_gesture("wave")
+			if next=="landing":skiff("216b79")
+		"incoming","meet":
+			skiff("c65732")
+			for w in g.s.passengers.slice(0,2):passenger(w)
+			marker=indicator(destination(),3.2)
 
 func go_to_pier():
 	if g.battle or g.mission:return
+	if g.s.defense.get("tutorial",false):
+		g.note("The ferry will dock when the road is safe.")
+		return
 	if berth==null:
 		g.note("Reopen a commercial dock to receive passengers.")
 		return
@@ -195,11 +258,23 @@ func frame(dt):
 		if current!=berth:set_stage("incoming")
 	if berth==null:return
 	if stage in PROJECTS:
-		marker.visible=not g.build.selected
+		marker.visible=stage=="barricade" or not g.build.selected
 		return
-	if stage=="workshop":
-		var dist=g.combat.planar(g.combat.player.position).distance_to(DESK)
-		marker.text="E   Office workbench" if dist<4.5 else "▼   Oficina   •   %d m"%ceili(dist)
+	if stage in drill.STAGES:
+		drill.frame(dt)
+		if stage!="guard_workshop":return
+	if stage in ["workshop","guard_workshop","office","investigate","road"]:
+		var distance=distance_to_goal()
+		match stage:
+			"workshop","guard_workshop","office":
+				marker.text=("E   Office workbench" if stage!="office" else "E   Open Shipping") if distance<BENCH_REACH else waypoint("Office workbench" if stage!="office" else "Office desk",distance)
+			"investigate":
+				marker.text="E   Investigate\n▼" if distance<4.5 else waypoint("Dropped orders",distance)
+			"road":
+				marker.text=waypoint("North road",distance)
+				if distance<=8. and g.third and not g.page:
+					set_stage("barricade")
+					g.note("Press B   •   Build two barricades at the gold flags")
 		return
 	elapsed+=dt
 	var hero=g.combat.player
@@ -241,20 +316,26 @@ func frame(dt):
 		foam.hide()
 		for i in guests.size():guests[i].position=Vector3(1.37,.95,15.9+i*1.95)
 	var closest=nearby()
-	if stage in ["landing","hale"]:
+	if stage in ["incoming","meet"]:
+		marker.visible=distance_to_goal()>12.
+		marker.text=waypoint("Meet the ferry",distance_to_goal())
+	if stage in ["landing","hale","protection","pledge"]:
 		var distance=ceili(hero.position.distance_to(guests[0].global_position))
-		marker.visible=stage=="hale" and distance>12
-		marker.text="▼   Doña Remedios   •   %d m"%distance
+		marker.visible=stage!="landing" and distance>12
+		marker.text=waypoint("Office plaza" if distance>32 else "Doña Remedios",distance)
 	for a in guests:
 		a.face(hero.position-position)
 		a.pose(dt,g.camera)
-		a.label.visible=g.third and stage in ["meet","hale"] and (a==closest or closest==null)
+		a.label.visible=g.third and not marker.visible and stage in ["meet","hale","protection","pledge"] and (a==closest or closest==null)
 		a.label.text=("E   " if closest==a else "")+a.person.name
+
+func waypoint(place,distance):
+	return "%s   •   %d m\n▼"%[place,ceili(distance)]
 
 func nearby():
 	var best=null
 	var dist=4.5
-	if stage in ["meet","hale"]:
+	if stage in ["meet","hale","protection","pledge"]:
 		for a in guests:
 			var d=g.combat.player.position.distance_to(a.global_position)
 			if d<dist:
@@ -263,37 +344,79 @@ func nearby():
 	return best
 
 func hint():
+	if stage=="volunteers":return "Meet Lupe and Beto at the barricades   •   They’re coming to help."
+	if stage=="guard_workshop":return "Office workbench   •   E to craft revolvers for Lupe and Beto   •   %d / 2 ready"%drill.count()
+	if stage=="guard_posts":return "E near each guard at the barricades   •   Issue a revolver and choose Front path   •   %d / 2 ready"%(2-drill.remaining().size())
+	if stage=="watch":
+		if g.battle:return g.combat.summary()
+		return "Wait at the barricades    •    "+g.combat.summary()
+	if stage=="road":return "Go against the arrows to the two gold flags on the north road. The arrows show the soldiers’ route."
+	if stage=="barricade":
+		var count=g.s.get("barricades_placed",0)
+		if g.page:return "Build   /   Defense   •   Choose Barricade, then aim at a gold flag"
+		if g.build.selected:return "%d / 2 built   •   "%count+("Left click at a gold flag to place one barricade" if not g.build.message or g.build.message.begins_with("Barricade") else g.build.message)
+		return "%d / 2 barricades   •   Press B to build at the gold flags"%count
 	if stage in PROJECTS:
-		if g.page:return "Choose your own site or use the site with gold flags. The clock waits while you build."
+		if g.page:return "Choose a site or use the site with gold flags."
 		if g.build.selected:return "Click to place   •   "+g.build.message+"   /   Right click to cancel"
 		return PROJECTS[stage][0]+"    •    B to open construction"
-	if stage=="hiring":return "Assign both passengers a job and confirm." if g.page else "P   Reopen Hiring"
-	if stage=="workshop":return "Follow the road to the yellow office   •   E at the workbench   /   Shift sprint   /   Space jump   /   P go there"
-	if stage not in ["landing","hale"] and (g.combat.player.position-position).distance_to(Vector3(0,1,20))>14.:
-		return "The crew is waiting at the dock    •    P to return to the pier"
+	if stage=="investigate":return "Investigate the orders dropped on the road   •   Press E by the letter"
+	if stage=="protection":return "Return to Doña Remedios in the plaza   •   Press E to discuss protection"
+	if stage=="pledge":return "Take the orders to Doña Remedios   •   Press E to speak by the office"
+	if stage=="hiring":
+		if not g.page:return "P   Reopen Hiring"
+		return "Next   •   Review each highlighted job" if g.s.get("job_lesson",0)<7 else "Keep or change jobs. Confirm when everyone has work."
+	if stage=="office":return "Walk to the office   •   Press E at the desk to start shipping"
+	if stage=="workshop":return "Walk to the yellow office   •   Press E at the workbench to craft a revolver"
 	if stage=="landing":return "Puerto Platanera    •    Coming ashore    /    Space to skip crossing"
-	if stage=="hale":return "Follow the road into the village   •   E to talk to Doña Remedios by the office   /   Shift sprint   /   Space jump"
-	if stage=="incoming":return "Look to the right of the pier   •   Wait for the passengers to step ashore"
-	return "Walk up to each passenger and press E to welcome them."
+	if stage=="hale":return "WASD to walk inland to the office plaza   •   E to speak with Doña Remedios   /   Shift sprint   /   Space jump"
+	if stage=="incoming":return "Walk down to the pier   •   Meet the two passengers stepping ashore"
+	return "Walk to the two passengers and press E once to welcome both." if opening else "Walk up to the passenger and press E."
 
 func talk():
-	if stage=="workshop":
-		if g.combat.planar(g.combat.player.position).distance_to(DESK)>=4.5:return false
-		g.pause_event("Oficina   /   Workbench","A brass cylinder, a hardwood grip and a barrel just wide enough for a banana.\n\nThe guards share your supply of %d bananas. Save a few for healing with H."%g.s.ammo,[["Craft banana revolver   •   2 wood, 2 metal",craft],["Step away",Callable()]])
+	if stage=="investigate" and distance_to_goal()<4.5:
+		investigate()
 		return true
+	if near_bench() and stage=="office":
+		opening=false
+		g.s.landing=""
+		g.s.trade_intro="shipping"
+		g.land.refresh()
+		g.reading_first_sale=true
+		g.ui.flash_time=0.
+		g.s.erase("intro_position")
+		if g.town.shortages:g.s.short_since=g.now()
+		reset()
+		if not g.s.econ.offers:g.economy.offers()
+		g.show_page("Shipping")
+		return true
+	if near_bench() and (not opening or stage in ["workshop","guard_workshop"]):
+		if g.sites("office"):g.open_workbench()
+		else:g.note("Repair the office to use its workbench.")
+		return true
+	if stage=="guard_posts":return drill.talk()
 	var a=nearby()
-	if not a:return false
-	if stage=="hale":
+	if not a:return drill.talk() if not opening else false
+	if stage=="protection":
+		g.pause_event("Doña Remedios   /   Protect the harvest","“Forty trees! Now we have something worth stealing. The General’s men come down that north road and take everything we grow. We need your protection.”\n\n“Put up a little warehouse by the cart road. I’ll find some scrap metal. With that and two pieces of wood, you can make a revolver at the office workbench.”",[["Plan the warehouse",plan_warehouse],["Talk again later",Callable()]])
+	elif stage=="pledge":
+		if g.s.passengers:
+			g.pause_event("Doña Remedios   /   A deal kept","“You paid our families and you kept the General out of our warehouse. Puerto Platanera will work with you.”\n\n“Two more hands are coming in on the ferry. Walk to the end of the dock. They want what we want, work and protection.”",[["I’ll meet them at the dock",meet_arrivals]])
+		else:
+			g.pause_event("Doña Remedios   /   A deal kept","“The village stands with you. Let’s get the crew ready to ship our first bananas.”",[["Review the crew",start_hiring]])
+	elif stage=="hale":
 		if not g.s.has("charter"):
 			set_stage("incoming") # Original landing saves already own their grove.
 			return true
-		g.pause_event("Doña Remedios   /   Village matriarch","“The General took our last harvest, right down to the saplings. You want to buy the village and start a company? Pay our families $%d for the land, replant the field and promise to protect us.”\n\n“Start with forty trees. We’ll plant them as soon as you mark the ground.”"%LAND_PRICE,[["Buy the village   •   $%d"%LAND_PRICE,buy_land],["Let me look around",Callable()]])
+		g.pause_event("Doña Remedios   /   Village matriarch","“The General took our last harvest, right down to the saplings. You want to buy the village and start a company? Pay our families $%d for the land, replant the field and plant forty trees. Then build a warehouse to protect the harvest.”"%LAND_PRICE,[["Buy the village   •   $%d"%LAND_PRICE,buy_land],["Let me look around",Callable()]])
 	else:
 		var w=a.person
 		var line="I heard you’re hiring. Is there a place for me here?"
 		if opening and g.s.has("charter"):
-			line="The General’s men took my tools. Keep us safe and I’ll build whatever this village needs." if w.name=="Bruno" else "I know these groves. Give us protection from the soldiers and I’ll work for your company."
-			g.pause_event(w.name+"   /   At the pier","“"+line+"”",[["Welcome to the village",welcome.bind(w)],["Talk later",Callable()]])
+			var offers=[]
+			for p in g.s.passengers:
+				offers.append("%s   •   %s L%d   •   $%d/day"%[p.name,p.role.capitalize(),p.level,p.get("salary",2+p.level)])
+			g.pause_event("Bruno & Emilio   /   At the pier","“We heard you stood up to the General. I build, Emilio farms. Is there work for us here?”\n\nOffer work and protection at these starting wages. You can change jobs in Hiring.\n\n"+"\n".join(offers),[["Welcome both   •   Open Hiring",welcome],["Talk later",Callable()]])
 			return true
 		var opts=[["Welcome aboard   •   Open Hiring",hire_at_dock.bind(w)],["Talk later",Callable()]]
 		if not opening:opts.append(["Decline",resolve.bind(w,"")])
@@ -329,8 +452,9 @@ func resolve(w,job):
 	if job:
 		w.role=job
 		w.level=w.skills[job]
-		w.shift=g.now()
+		if job!="idle":w.shift=g.now()
 		g.s.people.append(w)
+		if job=="scout":g.council.normalize_scouts()
 		g.town.stats()
 		g.land.refresh()
 		g.economy.recompute()
@@ -349,8 +473,17 @@ func resolve(w,job):
 
 # Keep the paid placement option and its suggested footprint in sync.
 func mark_site():
+	if stage=="barricade":
+		marker=Node3D.new()
+		add_child(marker)
+		for p in remaining_posts():
+			var v=g.land.ground(p)-position
+			Art._box(marker,Vector3(.1,1.8,.1),"694f20",v+Vector3.UP*.9)
+			Art._box(marker,Vector3(.62,.45,.06),"ffce43",v+Vector3(.3,1.6,0))
+			Art._box(marker,Vector3(1.85,.1,.9),"ffd655",v+Vector3.UP*.1)
+		return
 	var pt=PROJECTS[stage][2]
-	var size={"farm":Vector2(34,34),"warehouse":Vector2(14,12),"barricade":Vector2(4,1)}[stage]
+	var size={"farm":Vector2(34,34),"barricade":Vector2(4,1)}.get(stage,g.Catalog.ITEMS[stage].size)
 	marker=Node3D.new()
 	add_child(marker)
 	for x in [-1,1]:
@@ -370,6 +503,11 @@ func buy_land():
 	set_stage("farm")
 	resume_step()
 
+func plan_warehouse():
+	if stage!="protection":return
+	set_stage("small_warehouse")
+	resume_step()
+
 func required_page():
 	if stage in PROJECTS:return "Build"
 	if stage=="hiring":return "Hiring"
@@ -378,118 +516,253 @@ func required_page():
 func resume_step():
 	g.paused=false
 	g.build.cancel()
-	if stage in PROJECTS:
+	if stage=="barricade":
+		g.ui.flash("Choose Barricade, then place one at each gold flag.")
+		g.show_page("Build")
+	elif stage in PROJECTS:
 		g.set_third(false)
 		g.center=PROJECTS[stage][2]
 		g.zoom=PROJECTS[stage][3]
+		if stage=="small_warehouse":
+			# Frame the new grove and the proposed store in the same view.
+			g.center=Vector2(-40,24)
+			g.zoom=102.
 		g.show_page("Build")
 	elif stage=="hiring":
 		g.set_third(false)
 		g.center=Vector2(-11,24)
 		g.zoom=109.
 		g.show_page("Hiring")
-	elif stage=="workshop":
-		g.combat.motion.reset()
-		g.combat.player.position=g.land.ground(DESK+Vector2(0,3))
-		face_office()
-	else:go_to_pier()
+	else:face_goal()
 
 func panel(ui):
 	if stage=="hiring":
 		ui.sidebar.hiring_chart()
 	elif stage in PROJECTS:
+		if stage=="barricade":
+			ui.heading("Build   /   Defense")
+			ui.text(PROJECTS[stage][1])
+			ui.row("Placed","%d / 2"%g.s.get("barricades_placed",0))
+			var post=g.Catalog.ITEMS.barricade
+			ui.table(["Each post","Materials","Defense"],[["$%d"%post.cash,"%d wood"%post.wood,"+1"]])
+			ui.make_button(ui.body,"➜   Barricade   •   Build on foot",choose_post,false,"",true,true)
+			ui.text("Left click when the outline turns green. Your aim shifts to the next flag automatically. Right click to cancel.")
+			ui.heading("Hold the road")
+			ui.table(["Control","Action"],[["X beside cover","Crouch behind the barricade"],["Hold right click or V","Peek and aim"],["Left click","Fire the revolver"]])
+			return
 		var info=PROJECTS[stage]
-		var bill=g.build.price(g.Catalog.ITEMS[stage],plots(info[2]).size())
-		ui.heading("Build   /   "+info[0])
-		ui.text(info[1])
-		ui.row("Cost",bill)
-		ui.action("Choose site   •   "+info[0],g.build.choose.bind(stage))
-		ui.action("Build at the marked site",place_here)
-		ui.text("Your neighbors finish these first projects immediately. Later builds take time and need builders.")
+		var n=plots(info[2]).size()
+		var item=g.Catalog.ITEMS[stage]
+		var first=stage=="farm"
+		ui.heading(("1 of 2" if first else "2 of 2")+"   /   "+info[0])
+		if stage=="small_warehouse":ui.row("West field   •   Planted","40 Gros Michel trees")
+		ui.teach(ui.heading.bind("West field   /   "+("Your first 40 trees" if first else "Your first warehouse")))
+		ui.teach(ui.text.bind(info[1]))
+		var costs=[]
+		for key in ["cash","wood","stone","metal"]:
+			var expense=item[key]*n
+			if not expense:continue
+			var sign="$" if key=="cash" else ""
+			costs.append([key.capitalize(),sign+str(g.s[key]),"−"+sign+str(expense),sign+str(g.s[key]-expense)])
+		ui.table(["Budget","On hand","Build cost","Left"],costs)
+		ui.make_button(ui.body,"Build at the marked site   •   $%d"%(n*item.cash),place_here,false,"",true,true)
+		ui.action("Choose site   •   Place by hand",g.build.choose.bind(stage))
+		ui.teach(ui.text.bind("The gold flags mark the suggested site. To place it yourself, move the footprint until it turns green and left click."))
+		ui.teach(ui.heading.bind("Next   /   "+("Store the harvest" if first else "Protect the harvest")))
+		ui.teach(ui.text.bind("Stay in Build after planting. Next you’ll put up a small warehouse." if first else "Doña Remedios needs your protection, too. She’ll bring scrap metal so you can craft a revolver at the office workbench."))
 
 func place_here():
 	g.build.choose(stage)
 	g.build.commit(plots(PROJECTS[stage][2]))
 
+func remaining_posts():
+	return Course.POSTS.filter(func(p):
+		return not g.sites("barricade").any(func(b):return g.pos(b)==p))
+
+func choose_post():
+	g.build.choose("barricade")
+	var targets=remaining_posts()
+	if not targets:return
+	g.ui.flash("Aim at the flag. Left click when the footprint turns green.")
+	# Look down at the available marker so the first placement works on a
+	# controller or trackpad without a second camera mode.
+	var to=g.land.ground(targets.front())-(g.combat.player.position+Vector3.UP*1.5)
+	g.yaw=atan2(-to.x,-to.z)
+	g.pitch=clampf(asin(to.normalized().y),-1.1,-.15)
+	g.update_camera()
+
 func plots(p):
 	if stage=="farm":return [p+Vector2(-9,-9),p+Vector2(9,-9),p+Vector2(-9,9),p+Vector2(9,9)]
 	if stage=="barricade":
-		var offset=Vector2(0,1) if g.build.turn%2 else Vector2(1,0)
-		return [p-offset,p+offset]
+		var nearest=p
+		var distance=4.
+		for target in remaining_posts():
+			if target.distance_to(p)<distance:
+				distance=target.distance_to(p)
+				nearest=target
+		return [nearest]
 	return [p]
 
 func site_error(points):
 	if not stage in PROJECTS or g.build.selected!=stage:return "Choose the current project"
 	var p=(points[0]+points[-1])*.5
+	if stage=="barricade":
+		if distance_to_goal()>10.:return "Walk closer to the north road"
+		if points.size()!=1 or p not in remaining_posts():return "Aim down at a gold flag"
+		if g.build.turn%2:return "Press R to face the road"
+		return ""
 	if plots(p)!=points:return "Place the entire project together"
 	match stage:
 		"farm":
-			if p.x> -50. or p.x< -72. or absf(p.y-9.)>15.:return "Use the open west field"
+			if p.x> -50. or p.x< -72. or absf(p.y-18.)>15.:return "Use the open west field"
+		"small_warehouse":
+			if p.x> -12. or p.x< -25. or p.y<27. or p.y>44.:return "Choose land south of the packing shed"
 		"warehouse":
 			if p.x> -12. or p.x< -25. or p.y<19. or p.y>41.:return "Choose land south of the packing shed"
-		"barricade":
-			if p.y> -8. or p.y< -19. or p.x<1. or p.x>12.:return "Cover the north approach beside the bend"
 	return ""
 
 func built():
+	g.ui.flash_time=0.
+	g.town.stats()
 	g.build.cancel()
 	g.economy.recompute()
 	match stage:
 		"farm":
 			g.economy.offers()
-			g.pause_event("The first forty trees","The field is planted. A skiff is pulling up to the pier with two people looking for work.",[["Meet the arrivals",meet_arrivals]])
-		"warehouse":
-			set_stage("barricade")
+			set_stage("small_warehouse")
 			resume_step()
+		"small_warehouse":
+			if g.s.get("crafted",false):
+				set_stage("road")
+				face_goal()
+				return
+			g.s.metal+=2
+			set_stage("workshop")
+			g.close_page()
+			g.zoom=25.
+			g.center=Course.warehouse(g)-Vector2(g.zoom*.26*get_viewport().get_visible_rect().size.aspect(),0)
+			g.update_camera()
+			g.pause_event("Small warehouse   /   0 of 250 crates","Doña Remedios hands you two pieces of metal.\n\n“The General heard the word ‘corporation’ and sent six collectors. They’ll come down the north road to empty that warehouse.”\n\n“Take the metal and two wood to the yellow office. Make a banana revolver at the workbench.”",[["Walk to the office",face_goal]])
+			g.ui.reveal_site()
+		"warehouse":
+			set_stage("road")
+			face_goal()
 		"barricade":
-			opening=false
-			g.s.landing=""
-			g.s.frame_estate=true
-			reset()
-			g.combat.first_warning()
+			if remaining_posts():
+				g.s.barricades_placed=1
+				set_stage("barricade")
+				choose_post()
+				g.note("One down   •   Left click at the last flag")
+				return
+			g.s.erase("barricades_placed")
+			set_stage("volunteers")
+			g.yaw=PI
+			g.pitch=-.12
+			g.note("Two volunteers are coming up the road. Meet them at the barricades.")
 
 func meet_arrivals():
 	set_stage("incoming")
-	go_to_pier()
+	face_goal()
 
-func welcome(w):
-	if stage!="meet" or not w in g.s.passengers:return
+func welcome():
+	if stage!="meet":return
 	if not g.s.has("arrivals"):g.s.arrivals=[]
-	g.s.arrivals.append(w.id)
-	g.s.passengers.erase(w)
-	w.role="idle"
-	w.level=1
-	g.s.people.append(w)
-	for a in guests.duplicate():
-		if a.person==w:
-			guests.erase(a)
-			a.queue_free()
+	for w in g.s.passengers.duplicate():
+		g.s.arrivals.append(w.id)
+		g.s.passengers.erase(w)
+		g.s.people.append(w)
 	g.town.stats()
 	g.land.refresh()
-	if guests:return
+	g.economy.recompute()
 	send_off()
+	start_hiring()
+
+func start_hiring():
+	g.s.erase("preview_roster")
+	g.s.job_lesson=0
 	set_stage("hiring")
-	g.pause_event("A job for everyone","“You’ve given us a place here. Now tell us where we can help.”\n\nOpen Hiring to see the whole village. Give both new arrivals a job. You can change other assignments here too.",[["Open Hiring   •   All residents",resume_step]])
+	resume_step()
 
-func brief():
+func brief(shortcut=false):
+	if stage!="hiring" or g.workers("idle") or g.s.get("job_lesson",0)<7:return
 	g.close_page()
-	go_to_pier()
 	g.s.erase("arrivals")
-	set_stage("workshop")
-	g.pause_event("Doña Remedios   /   A promise to keep","“The General heard you’d landed. Apparently the word ‘corporation’ carries all the way to the palace. He’s sending six soldiers to take the village back.”\n\n“You’ve paid the families. Now prove you can protect them and we’ll stand with your company. There’s a workbench at the office. Make a revolver, put our harvest under cover and fortify the north road.”",[["Walk to the office",face_office],["Go straight to the workbench",resume_step]])
-
-func face_office():
-	g.yaw=0.
-	g.pitch=-.1
-	g.set_third(true)
+	g.s.erase("job_lesson")
+	if not g.s.crafted: # A saved charter from before the change in sequence.
+		g.s.metal=maxi(2,g.s.metal)
+		set_stage("workshop")
+	else:set_stage("office")
+	if shortcut:
+		g.combat.motion.reset()
+		g.combat.player.position=g.combat.free_spot(desk()+Vector2(0,3))
+	face_goal()
+	if shortcut:
+		g.note("At the office   •   Press E at the desk to begin shipping.")
+		return
+	g.note("Everyone has a job. Walk to the office to start shipping." if stage=="office" else "Walk to the office to make a revolver.")
 
 func craft():
 	if stage!="workshop" or g.s.crafted:return
-	g.s.wood-=2
-	g.s.metal-=2
+	var cost=g.Catalog.GUN_COSTS["38_revolver"]
+	if g.s.wood<cost.wood or g.s.metal<cost.metal:return
+	g.s.wood-=cost.wood
+	g.s.metal-=cost.metal
 	g.s.crafted=true
 	g.combat.player.armed=true
 	g.combat.player.rig.set_gun("38_revolver")
-	g.note("Banana revolver crafted   •   2 wood and 2 metal used")
-	set_stage("warehouse")
-	resume_step()
+	set_stage("road" if g.sites("small_warehouse") or g.sites("warehouse") else "small_warehouse")
+	if stage=="road":
+		face_goal()
+		g.note("Revolver ready. Go around the office, against the arrows, to the gold flags.")
+	else:resume_step()
+
+func after_patrol(won):
+	var raid=g.s.defense
+	raid.erase("tutorial")
+	g.s.erase("frame_estate")
+	g.speed=4.
+	g.set_third(true)
+	g.town.stats()
+	if g.town.shortages:g.s.short_since=g.now()
+	if not won:
+		g.pause_event("The patrol broke through",raid.last+"\n\nRegroup at the north road. Press X by a barricade, hold right click or V to aim, and stop the soldiers before they reach your warehouse.",[["Try the defense again",retry_patrol]])
+		return
+	raid.orders=true
+	raid.warned=true
+	raid.kind="infantry"
+	raid["size"]=20
+	raid.due=g.now()+168.
+	raid.dispatch=g.combat.planar(g.combat.free_spot(raid.get("dispatch",Course.ROAD)))
+	opening=true
+	set_stage("investigate")
+	face_goal()
+	g.note("A soldier dropped a letter   •   Investigate with E")
+
+func retry_patrol():
+	g.combat.raid.raids=maxi(0,g.combat.raid.raids-1)
+	g.combat.raid.hp=100
+	g.combat.hp=100
+	g.s.ammo=maxi(g.s.ammo,40)
+	g.combat.player.position=g.combat.free_spot(Vector2(3,-10))
+	g.combat.first_warning()
+
+func investigate():
+	if orders_page:return
+	g.combat.shooter.cancel()
+	g.ui.pop.get_child(0).hide()
+	orders_page=Letter.new().setup(["Captain,","Investigate the new arrival at Puerto Platanera.","Confiscate the bananas. If they resist, send 20 more troops next week."],"Gen. Bombardón","Return to Doña Remedios by the office.",close_orders)
+	g.ui.pop.add_child(orders_page)
+	g.ui.pop.show()
+	g.cursor()
+
+func _input(event):
+	if orders_page and orders_page.key(event):get_viewport().set_input_as_handled()
+
+func close_orders():
+	g.ui.pop.hide()
+	g.ui.pop.get_child(0).show()
+	orders_page.queue_free()
+	orders_page=null
+	set_stage("pledge")
+	face_goal()
+	g.next_event()

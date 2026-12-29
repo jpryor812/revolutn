@@ -79,6 +79,15 @@ func _spec() -> Dictionary:
 func _enter() -> void:
 	if is_instance_valid(_camera): return
 	var main: Node = story.main
+	_place_camera(main, story.player.global_position)
+	# You, anyone between you and the bench, and the rest of the screen's furniture step aside.
+	_put_away(story.player.visual)
+	for body in story.world.bodies.values():
+		if is_instance_valid(body) and body.global_position.distance_to(_camera.global_position + Vector3.DOWN * 1.6) < 2.4: _put_away(body)
+	for layer in main.find_children("*", "CanvasLayer", true, false):
+		if layer != story.card and layer.layer < story.card.layer: _put_away(layer)
+
+func _place_camera(main: Node, standing: Vector3) -> void:
 	var view: Viewport = main.get_viewport()
 	_before = view.get_camera_3d()
 	_camera = Camera3D.new()
@@ -86,7 +95,7 @@ func _enter() -> void:
 	_camera.near = 0.05
 	main.add_child(_camera)
 	if _at.is_finite():              # one you built: from where you're standing
-		var back: Vector3 = story.player.global_position - _at
+		var back: Vector3 = standing - _at
 		back.y = 0.0
 		back = back.normalized() if back.length() > 0.1 else Vector3.BACK
 		_camera.global_position = _at + back * 1.55 + Vector3.UP * 1.62
@@ -112,12 +121,6 @@ func _enter() -> void:
 	_camera.add_child(_hold)
 	_shown = ""
 	_camera.make_current()
-	# You, anyone between you and the bench, and the rest of the screen's furniture step aside.
-	_put_away(story.player.visual)
-	for body in story.world.bodies.values():
-		if is_instance_valid(body) and body.global_position.distance_to(_camera.global_position + Vector3.DOWN * 1.6) < 2.4: _put_away(body)
-	for layer in main.find_children("*", "CanvasLayer", true, false):
-		if layer != story.card and layer.layer < story.card.layer: _put_away(layer)
 
 func _put_away(what: Node) -> void:
 	if what == null or not what.visible: return
@@ -136,12 +139,15 @@ func _leave() -> void:
 	_model = null
 	if was_mine and is_instance_valid(_before) and _before.is_inside_tree(): _before.make_current()
 
+func _recipe(id: String) -> Dictionary:
+	return story.Town.recipe(id)
+
 func _show_gun(id: String) -> void:
 	if id == _shown: return
 	_shown = id
 	if is_instance_valid(_model): _model.queue_free()
 	_model = null
-	if story.Town.recipe(id).is_empty(): return
+	if _recipe(id).is_empty(): return
 	_model = Models.make(id)
 	_hold.add_child(_model)
 	_model.transform = Transform3D.IDENTITY
@@ -308,9 +314,8 @@ func draw_page() -> void:
 	for c in page.get_children():
 		page.remove_child(c)
 		c.queue_free()
-	var t := _town()
 	var g: Dictionary = GUNS[gun]
-	var recipe: Dictionary = story.Town.recipe(g.id)
+	var recipe: Dictionary = _recipe(g.id)
 	_show_gun(g.id)
 	var strip := ColorRect.new()
 	strip.color = Color("103e35cc")
@@ -392,12 +397,6 @@ func _needs(g: Dictionary, recipe: Dictionary) -> void:
 func _bar() -> void:
 	var pad: bool = story.player.last_input == "pad"
 	var main := primary()
-	var bar := HBoxContainer.new()
-	bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	bar.add_theme_constant_override("separation", 12)
-	page.add_child(bar)
-	bar.position = Vector2(0, 714)
-	bar.size = Vector2(PAGE.x, 44)
 	var rows := [["E", "Cross", main.text, press, true, main.off == ""]]
 	if mode == "guns":
 		rows.append(["G", "Triangle", "Give to a citizen", turn_to.bind("give"), false, not story.Town.recipe(GUNS[gun].id).is_empty() and not _crew().is_empty()])
@@ -406,6 +405,15 @@ func _bar() -> void:
 		rows.append(["Esc", "Circle", "Leave", func(): story.card.close(), false, true])
 	else:
 		rows.append(["Esc", "Circle", "Back", turn_to.bind("guns"), false, true])
+	_buttons(rows, pad)
+
+func _buttons(rows: Array, pad: bool) -> void:
+	var bar := HBoxContainer.new()
+	bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	bar.add_theme_constant_override("separation", 12)
+	page.add_child(bar)
+	bar.position = Vector2(0, 714)
+	bar.size = Vector2(PAGE.x, 44)
 	for r in rows:
 		var b := Button.new()
 		b.focus_mode = Control.FOCUS_NONE

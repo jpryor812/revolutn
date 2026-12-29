@@ -13,14 +13,30 @@ func key(code):
 		event.pressed=down
 		root.push_input(event,true)
 	await process_frame
+func scroll_belt(code):
+	for down in [true,false]:
+		var event=InputEventMouseButton.new()
+		event.button_index=code
+		event.position=root.get_visible_rect().size*.5
+		event.pressed=down
+		root.push_input(event,true)
+	await process_frame
+
 func button(parent,prefix):
 	for widget in parent.find_children("*","Button",true,false):
 		if widget.is_visible_in_tree() and widget.text.begins_with(prefix):return widget
+	if parent==g.ui.body and g.ui.lesson_panel.visible:return button(g.ui.lesson_body,prefix)
 	return null
 func click(widget):
 	if not widget:
 		verify(false,"button missing")
 		return
+	if g.ui.lesson_body.is_ancestor_of(widget):
+		g.ui.lesson_scroll.ensure_control_visible(widget)
+		for i in 2:await process_frame
+	if g.ui.body.is_ancestor_of(widget):
+		g.ui.scroll.ensure_control_visible(widget)
+		for i in 2:await process_frame
 	var move=InputEventMouseMotion.new()
 	move.position=widget.get_global_rect().get_center()
 	root.push_input(move,true)
@@ -42,7 +58,7 @@ func run():
 	for i in 5:await process_frame
 	await click(button(g.ui.pop,"Start in management"))
 	verify(g.page=="Ledger" and not g.frozen(),"Begin from welcome screen")
-	await click(button(g.ui.body,"Shipping"))
+	await click(g.ui.sidebar.sections.Commerce)
 	verify(g.page=="Shipping","Open shipping from ledger")
 	await click(button(g.ui.body,"Sign"))
 	verify(g.s.econ.signed.size()==1,"Sign the first order through UI")
@@ -59,7 +75,7 @@ func run():
 	await key(KEY_SPACE)
 	verify(g.ui.skills.pending==[0,1] and g.economy.price(g.s.econ.offers.front())==base,"Skill selection requires confirmation")
 	await key(KEY_ENTER)
-	verify(g.ui.skills.points()==0 and g.economy.price(g.s.econ.offers.front())>base and g.economy.lot_price("wood",10)==26,"Confirmed skills change live estate prices")
+	verify(g.ui.skills.points()==0 and g.economy.price(g.s.econ.offers.front())>base and g.economy.lot_price("wood",10)==255,"Confirmed skills change live estate prices")
 	await key(KEY_U)
 	verify(not g.ui.skills and not g.frozen(),"U closes skills and restores play")
 	await key(KEY_M)
@@ -87,6 +103,13 @@ func run():
 	motion.jump()
 	for i in 16:g.combat.step_hero(1./30.)
 	verify(apex>y+1.1 and apex<y+1.4 and not motion.air and is_equal_approx(y,g.combat.player.position.y),"Original jump arc, no midair jump, lands on terrain")
+	g.combat.move_dir=Vector3.RIGHT
+	motion.jump()
+	for i in 6:g.combat.step_hero(1./30.)
+	verify(motion.air and g.combat.player.rotation.y<-.15 and is_zero_approx(g.yaw),"Jump turns the founder toward travel without dragging the camera")
+	g.combat.move_dir=Vector3.ZERO
+	for i in 20:g.combat.step_hero(1./30.)
+	verify(absf(g.combat.player.rotation.y)<.02,"Return to the sights on landing")
 	motion.horizontal=Vector2(5.,0.)
 	for i in 270:motion.fatigue(1./30.,true)
 	g.ui.frame(.01)
@@ -95,8 +118,28 @@ func run():
 	verify(not motion.exhausted and motion.stamina>25.,"Sprint recovers after a delay")
 	motion.reset()
 	await key(KEY_B)
-	verify(g.page=="Build" and not g.third,"Builder from third person")
-	await click(button(g.ui.body,"Place "))
+	verify(g.build.belt.visible and g.third and g.build.selected=="cottage","On-foot builder opens at the cottage")
+	await key(KEY_RIGHT)
+	await process_frame
+	if DisplayServer.get_name()!="headless":
+		for i in 4:await process_frame
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png("user://hq-BuildBelt.png")
+	verify(g.build.selected=="duplex" and g.build.preview!=null,"Browse a model in the same row")
+	await key(KEY_DOWN)
+	await process_frame
+	verify(g.build.selected=="farm" and is_instance_valid(g.build.preview) and g.build.preview.visible,"Browse a different category and see its hologram")
+	for direction in [MOUSE_BUTTON_WHEEL_DOWN,MOUSE_BUTTON_WHEEL_UP]:
+		await scroll_belt(direction)
+		verify(g.build.selected==("dirt" if direction==MOUSE_BUTTON_WHEEL_DOWN else "farm"),"Mouse wheel browses construction rows")
+	await scroll_belt(MOUSE_BUTTON_WHEEL_RIGHT)
+	verify(g.build.selected=="nursery","Horizontal wheel moves to next item")
+	await scroll_belt(MOUSE_BUTTON_WHEEL_LEFT)
+	verify(g.build.selected=="farm","Horizontal wheel returns to previous item")
+	await key(KEY_UP)
+	await key(KEY_LEFT)
+	verify(g.build.selected=="clear","Navigate to clearing from the first card")
+	await key(KEY_RIGHT)
 	verify(g.build.selected!="" and not g.page and not g.frozen(),"Placement returns control to the player")
 	await key(KEY_ESCAPE)
 	verify(not g.build.selected and not g.paused,"Escape cancels placement")
@@ -125,11 +168,22 @@ func defend_patrol():
 	var c=g.combat
 	for tick in 3600:
 		if not g.battle:break
+		if g.ui.pop.visible and g.s.get("healing_lesson",false):
+			var resume=button(g.ui.pop,"Back to the fight")
+			if resume:
+				await click(resume)
+				verify(not g.frozen(),"Dismiss first-hit advice and resume combat")
+		# Prioritize a visible target over one hiding behind solid cover.
+		if c.hp>0 and c.hp<=70 and tick%10==0:
+			var heal=InputEventKey.new()
+			heal.keycode=KEY_H
+			heal.pressed=true
+			c.input(heal)
 		var target=null
 		var distance=50.
 		for foe in c.foes:
 			var d=foe.position.distance_to(c.player.position)
-			if foe.hp>0 and d<distance:
+			if foe.hp>0 and d<distance and not c.obstructed(c.player.position,foe.position):
 				target=foe
 				distance=d
 		if target and not c.player_down and c.player.cooldown<=0:
@@ -162,6 +216,14 @@ func check_focus():
 	g.ui.frame(.005)
 	verify(gun.focus.marks.size()==1 and g.ui.quickshot.points.size()==1,"E marks a visible soldier on the original HUD")
 	var hp=target.hp
+	var chest=target.position+Vector3.UP*1.15
+	var aimed=c.trace_shot(chest+Vector3.BACK*2.,chest+Vector3.FORWARD*2.)
+	verify(aimed.get("collider")==target,"Direct body hit resolves on the soldier")
+	var panel=Rect2(Vector2(chest.x-.5,chest.z+.8),Vector2(1.,.25))
+	c.add_obstacle(panel,{})
+	var wall=c.trace_shot(chest+Vector3.BACK*2.,chest+Vector3.FORWARD*2.)
+	verify(wall and wall.collider==null and wall.position.z>target.position.z,"Cover stops a shot before the soldier")
+	c.rebuild()
 	var stock=g.s.ammo
 	var round_count=gun.mag
 	var press=InputEventMouseButton.new()
@@ -180,5 +242,25 @@ func check_focus():
 	verify(gun.reloading(),"Manual reload")
 	gun.advance(gun.weapon.reload+.05)
 	verify(gun.mag==round_count and g.s.ammo==stock-1,"Reload preserves shared stock")
+	# Normal ADS uses the same ray and trigger as the previous campaign.
 	target.position=before
+	var test_foe=c.foes[1]
+	var old_position=test_foe.position
+	test_foe.position=c.player.position+Vector3.FORWARD*7.
+	g.camera.look_at(test_foe.position+Vector3.UP*1.12)
+	gun.aiming=true
+	var count=g.s.ammo
+	var shot=gun.fire()
+	verify(shot.get("collider")==test_foe and test_foe.hp==1 and g.s.ammo==count-1,"Aimed body hit from the weapon muzzle uses one banana")
+	verify(gun.bloom>0. and gun._recoil>0. and gun.fire().is_empty() and g.s.ammo==count-1,"A shot kicks, widens the reticle and respects cooldown")
+	gun.advance(.75)
+	test_foe.position=old_position
+	test_foe=c.foes[2]
+	old_position=test_foe.position
+	test_foe.position=c.player.position+Vector3.FORWARD*7.
+	g.camera.look_at(test_foe.position+Vector3.UP*1.81)
+	gun.aiming=true
+	gun.fire()
+	verify(not test_foe.is_alive(),"Aimed headshot knocks out a fresh soldier in one shot")
+	test_foe.position=old_position
 	g.update_camera()

@@ -30,20 +30,6 @@ static func install(host,id,d):
 			"mine","quarry":pit(r,id=="mine")
 			"pool":baths(r)
 			"trench","mine_trap","peel","light":defense(r,id)
-			"warehouse","packing","cold","depot":
-				if id!="cold":
-					# Cargo on the open racks, just inside the sliding doors.
-					for shelf in (3 if id=="depot" else 2):
-						for i in 4:
-							var x=(i-1.5)*1.38
-							var y=.69+shelf*1.49
-							cargo(r,x,y,d.y*.22,1.31)
-							if (i+shelf)%3==0:cargo(r,x,y+.82,d.y*.22,1.04)
-				for s in [-1,1]:
-					var x=s*(d.x*.5-.72)
-					for j in 3:
-						cargo(r,x,.1+j*.61,d.y*.5-1.-j*.16,1.,id=="cold")
-					for j in 4:cargo(r,x,.1,-j*1.08,1.,id=="cold")
 		Batch.store(key,r)
 	Batch.install(host,key,null)
 
@@ -177,8 +163,11 @@ static func harbor(r,d):
 	for i in 24:plank(r,0,.082,i*.55-6.32,d.x-.22,.13,.53,["bb7f4a","c68f55","b77a49"][i%3])
 	for s in [-1,1]:
 		var x=s*(d.x*.5-1.45)
-		for j in 4:
-			for k in 1+(j+int(s)+1)%3:cargo(r,x,.16+1.31*k,-5.31+j*1.86,2.11)
+		# Decorative stacks belong at the shipyard. A commercial dock
+		# starts empty and should never imply that these can be picked up.
+		if yard:
+			for j in 4:
+				for k in 1+(j+int(s)+1)%3:cargo(r,x,.16+1.31*k,-5.31+j*1.86,2.11)
 		if s<0 and not yard:continue
 		# A timber loading derrick with a block, tackle and suspended sling.
 		pipe(r,x,3.21,3.8,.27,6.39,OAK)
