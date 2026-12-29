@@ -267,6 +267,7 @@ func _tile(def, title: String, points: String, tip: String, icon_kind := "") -> 
 	pic.mouse_filter = Control.MOUSE_FILTER_PASS
 	if def is Dictionary:
 		var shot := TextureRect.new()
+		shot.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		shot.texture = Thumbs.of(def, self)
 		shot.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		shot.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -294,16 +295,17 @@ func _tile(def, title: String, points: String, tip: String, icon_kind := "") -> 
 class Thumbs:
 	static var _cache: Dictionary = {}
 
-	static func of(def: Dictionary, near: Node) -> Texture2D:
+	static func of(def: Dictionary, near: Node, factory:=Callable()) -> Texture2D:
 		var id: String = String(def.get("base_id", def.id))
-		if _cache.has(id) and is_instance_valid(_cache[id]): return _cache[id].get_texture()
+		if _cache.has(id):return _cache[id]
 		var studio: Node = near.get_tree().root.get_node_or_null("IconStudio")
 		if studio == null:
 			studio = Node.new()
 			studio.name = "IconStudio"
 			near.get_tree().root.add_child(studio)
 		var vp := SubViewport.new()
-		vp.size = Vector2i(148, 120)
+		vp.size = Vector2i(288, 216)
+		vp.msaa_3d = Viewport.MSAA_4X
 		vp.own_world_3d = true
 		vp.transparent_bg = true
 		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
@@ -311,28 +313,60 @@ class Thumbs:
 		var env := WorldEnvironment.new()
 		env.environment = Environment.new()
 		env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		env.environment.ambient_light_color = Color("fff2d8")
-		env.environment.ambient_light_energy = 0.75
+		env.environment.ambient_light_color = Color("d6e4ef")
+		env.environment.ambient_light_energy = 0.54
 		vp.add_child(env)
 		var sun := DirectionalLight3D.new()
-		sun.rotation_degrees = Vector3(-50, 35, 0)
-		sun.light_energy = 1.25
+		sun.rotation_degrees = Vector3(-43, -26, 0)
+		sun.light_color = Color("fff1d7")
+		sun.light_energy = 1.05
+		sun.shadow_enabled = true
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		sun.directional_shadow_blend_splits = false
 		vp.add_child(sun)
 		var model := Node3D.new()
 		vp.add_child(model)
-		Catalog.build_meshes(model, def, null)
+		if factory.is_valid():model.add_child(factory.call())
+		else:Catalog.build_meshes(model, def, null)
 		var box := AABB()
 		var first := true
-		for m in model.find_children("*", "MeshInstance3D", true, false):
-			var b: AABB = (m as MeshInstance3D).global_transform * (m as MeshInstance3D).get_aabb() if m.is_inside_tree() else (m as MeshInstance3D).get_aabb()
+		for m in model.find_children("*", "VisualInstance3D", true, false):
+			if not (m is MeshInstance3D or m is MultiMeshInstance3D) or not m.is_visible_in_tree():continue
+			var b: AABB = m.global_transform * m.get_aabb()
 			box = b if first else box.merge(b)
 			first = false
 		var cam := Camera3D.new()
 		cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 		var centre: Vector3 = box.get_center()
 		var reach: float = maxf(box.size.length(), 0.5)
-		cam.size = reach * 0.92
+		cam.far = reach * 4.
+		sun.directional_shadow_max_distance = cam.far
 		vp.add_child(cam)
 		cam.look_at_from_position(centre + Vector3(1.0, 0.8, 1.25).normalized() * reach * 2.0, centre, Vector3.UP)
-		_cache[id] = vp
-		return vp.get_texture()
+		# Fit the projected bounds, including slender buildings and wide fields.
+		var half := Vector2.ZERO
+		for i in 8:
+			var point := cam.global_basis.inverse() * (box.get_endpoint(i) - centre)
+			half = half.max(Vector2(point.x, point.y).abs())
+		cam.size = maxf(0.1, maxf(half.y, half.x * vp.size.y / vp.size.x) * 2.08)
+		# Bake once so opening all build categories doesn't retain a lit world
+		# and shadow atlas per item. Every preview shares the same texture.
+		var blank=Image.create(vp.size.x,vp.size.y,true,Image.FORMAT_RGBA8)
+		var plate=ImageTexture.create_from_image(blank)
+		_cache[id]=plate
+		if DisplayServer.get_name()=="headless":
+			vp.queue_free()
+		else:
+			_finish(vp,plate)
+		return plate
+
+	static func _finish(vp:SubViewport,plate:ImageTexture):
+		await RenderingServer.frame_post_draw
+		if not is_instance_valid(vp):return
+		var image=vp.get_texture().get_image()
+		if image and not image.is_empty():
+			image.convert(Image.FORMAT_RGBA8)
+			image.fix_alpha_edges()
+			image.generate_mipmaps()
+			plate.update(image)
+		vp.queue_free()

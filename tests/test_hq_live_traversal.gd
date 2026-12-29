@@ -1,0 +1,68 @@
+extends "res://tests/test_hq_live_input.gd"
+## Test at the 30 fps target with actual keyboard and mouse events. Stage the
+## fixtures on the estate, then let the same game loop that handles raids run.
+func run():
+	preload("res://scripts/fx/sfx.gd").muted=true
+	g=load("res://scenes/hq.tscn").instantiate()
+	g.auto_path="user://test-motion-auto.save"
+	g.save_path="user://test-motion-manual.save"
+	root.add_child(g)
+	current_scene=g
+	await frames(5)
+	await click(button(g.ui.pop,"Start in management"))
+	await tap(KEY_L)
+	await tap(KEY_TAB)
+	var c=g.combat
+	var gun=c.shooter
+	g.yaw=0.
+	g.pitch=-.07
+	c.player.position=c.free_spot(Vector2(0,35))
+	await tap(KEY_G)
+	press_key(KEY_SHIFT,true)
+	press_key(KEY_W,true)
+	await frames(12)
+	verify(gun.riding and gun.rig.gesture=="ride" and c.motion.sprinting and c.player.velocity.length()>12.,"G then Shift+W preserves the original seat and gallop")
+	press_key(KEY_SHIFT,false)
+	press_key(KEY_W,false)
+	mouse(MOUSE_BUTTON_RIGHT,true)
+	await frames(8)
+	verify(not gun.riding and gun.aiming,"Aiming dismounts and raises the weapon")
+	mouse(MOUSE_BUTTON_RIGHT,false)
+	await frames(10)
+	g.place("barricade",Vector2(0,27))
+	c.player.position=c.free_spot(Vector2(0,33))
+	press_key(KEY_SHIFT,true)
+	press_key(KEY_W,true)
+	await frames(10)
+	await tap(KEY_X)
+	verify(gun.tucked and gun._cover_slide>0.,"Sprinting X slides to a nearby barricade")
+	press_key(KEY_SHIFT,false)
+	press_key(KEY_W,false)
+	await frames(16)
+	mouse(MOUSE_BUTTON_RIGHT,true)
+	await frames(12)
+	verify(gun.aiming and gun.peeking and gun._cover_ready(),"Aim over a barricade in the live scene")
+	mouse(MOUSE_BUTTON_RIGHT,false)
+	await frames(8)
+	await tap(KEY_X)
+	verify(not gun.cover and not gun.crouching,"Release aim and leave cover with X")
+	press_key(KEY_W,true)
+	press_key(KEY_SPACE,true)
+	await frames(4)
+	verify(gun.mantling,"Hold forward and Space over a barricade")
+	press_key(KEY_SPACE,false)
+	press_key(KEY_W,false)
+	await frames(28)
+	verify(c.player.position.z<26.3 and not c.motion.air,"Vault clears the barricade")
+	g.place("tower",Vector2(0,-12))
+	c.player.position=c.free_spot(Vector2(0,-9.45))
+	press_key(KEY_W,true)
+	await frames(92)
+	press_key(KEY_W,false)
+	verify(c.player.tower and not gun.climbing and c.player.visible,"Watchtower can be climbed and the camera clears the deck")
+	press_key(KEY_S,true)
+	await frames(112)
+	press_key(KEY_S,false)
+	verify(not c.player.tower and not gun.climbing and c.can_walk(c.planar(c.player.position)),"S backs down the tower ladder")
+	print("SUMMARY ",failures," errors")
+	quit(failures)

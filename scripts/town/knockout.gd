@@ -56,6 +56,10 @@ func _head() -> Vector3:
 	return rig.sk.to_global(rig.pose[2].origin)
 
 func _physics_process(dt: float) -> void:
+	advance(dt)
+
+## The estate drives its own combat clock so pausing a journal also pauses a fall.
+func advance(dt: float) -> void:
 	_t += dt
 	if _own_pose:
 		_rig_does_it(dt)

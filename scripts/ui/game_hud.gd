@@ -334,6 +334,7 @@ func set_build_mode(on: bool, pieces: Array, selected: int) -> void:
 			card.add_theme_constant_override("separation", 0)
 			panel.add_child(card)
 			var shot := TextureRect.new()
+			shot.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 			shot.texture = Board.Thumbs.of(def, self)
 			shot.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			shot.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED

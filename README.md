@@ -1,16 +1,105 @@
 # Banana Company
 
-Start with $100 and two banana trees in the Republic of Platanera, 1910. The village stays open around the clock.
+## Puerto Platanera settlement campaign
 
-See the [current player interaction guide](docs/INTERACTION_GUIDE.md) for controls, quests, trade, partnerships and combat.
+You arrive with $8,000 and meet ten residents. Two more arrive after the first successful defense. The headquarters scene opens by default. Your scouts find villages. You can travel to a council or fight a convoy without crossing an open world.
 
-## Play on Mac
+### Play on Mac
 
 ```sh
 cd ~/Downloads/settlement-defender-game/banana-company && zsh "Play Banana Company.command"
 ```
 
-Double-click **Play Banana Company.command** in Finder. The launcher uses the Godot 4.7.2 app in Downloads or Applications. You can also open this folder’s **project.godot** in Godot and run the main scene with F5.
+Use Godot 4.7.2. Choose **Land at the dock** to start the guided campaign.
+
+1. Walk up the road. Press **E** near Doña Remedios by the yellow office. Buy the land for $1,000. You arrive with 120 wood, 10 stone and no metal.
+2. Mark four ten-tree blocks in the west field. Stay in Build and place the empty 250-crate warehouse by the sorting tables. Planted blocks show their next bloom. Doña supplies the two pieces of metal for your revolver.
+3. Craft at the office. Place two barricades on the north road, then make revolvers for Lupe and Beto. Talk to each guard to issue their gun and select **Front path**. Repel six collectors, then investigate the dropped orders. Talk to Doña again before going to the pier.
+4. Press **E** once to welcome Bruno and Emilio together. Review the assignments for all twelve residents. Press **Next** through all seven job columns. Each shows individual levels. Guards and recruiters work independently. Select a heading to revisit it. Confirm, walk back to the office and press **E** at the desk.
+5. Select **Build more trees** in the First Sale guide and choose a banana grove. Place two ten-tree blocks beside the first four. Each guided block immediately adds 40 crates a day, bringing the total to 240 before bonuses. Return to **Shipping** to compare orders, departure dates and available stock. Sign an order, buy the $450 donkey cart in **Operations → Vehicles**, then check the cost, projected receipts and remaining crates.
+6. Place a chicken coop and well. The starting stone supply leaves you one short for the cottage. Use **Build → Materials** to buy supplies, then return to **Buildings** to place it. Build a church for happiness and a watchtower for defense. Assign a guard to the tower in the lesson. **Needs** counts planned improvements separately until the builders finish.
+
+7. Keep one village scout and send a second scout after specialists. On the next day, check new offers at 06:00, intercept the government cart at noon and watch for a lucky specialist discovery at 20:00. Loot the defeated escort’s cart for 30 wood, 30 metal and 15 stone. Build a generator and radio tower under **Build → Company**.
+
+**Start in management** skips the crossing and starts with both already employed. Existing headquarters saves resume without a new introduction. F5 saves between engagements and F9 loads the manual save. On Mac use fn if needed. The campaign writes its own manual and automatic saves. The original open-world campaign uses separate files.
+
+| Control | Action |
+|---|---|
+| WASD, wheel, middle drag | Pan and zoom overhead |
+| Tab | Walk the estate or return overhead |
+| L, B, M | Ledger, construction, village chart |
+| J | Open the outstanding task shown on screen |
+| On foot, B then arrows or wheel | Up and down change rows. Left and right change the highlighted model. Green allows placement. Red means blocked. B closes the strip. |
+| Click a building overhead, E nearby on foot | Inspect stock, output and what’s holding up work. Use I when E carries a crate or opens Hale’s market. |
+| Arrow keys, Enter, Page Up and Page Down | Move through journal controls, choose an action and scroll |
+| U | Founder Skills. Select upgrades and confirm with Enter. Esc discards unconfirmed choices. |
+| Space | Jump on foot or pause and resume overhead |
+| Left click, drag, R, right click | Place, lay a line, rotate, finish |
+| Esc | Cancel placement, close a panel, leave a peaceful visit or pause |
+| E | Meet a passenger, inspect a nearby building, talk to a chair, revive a citizen or use a field gun |
+| Shift, C, Ctrl | Sprint, toggle crouch, hold crouch |
+| X | Crouch in the open or take nearby cover. Press again to stand or leave. Sprint into X to slide. |
+| Right mouse or V | Hold to aim or peek. Release to lower the weapon or tuck back into cover. |
+| Left mouse, R, H | Shoot, reload, eat a banana for 10 HP |
+| P, 1–3, wheel, 9 and 0 | Open inventory, select a favorite or cycle guns. In inventory, highlight a weapon and press 1–3 to assign its slot. |
+| W + Space, W / S | Vault a barricade, climb up or down a watchtower |
+| G | Ride or dismount Canela at headquarters with a working stable |
+| E, O | Handle a packed crate, open it for bananas |
+| K, Z, N | Recruiting, rest by the plaza or housing, preview night lighting |
+| F, T, F8 | Hold to speed up the walking clock, toggle advance to an event, reload the morning save |
+| Q, E, left mouse | Enter Split Second, mark a target, fire the volley. Q cancels. |
+
+Later, radio applicants arrive by boat too. Pick **Meet at the dock** or find them later in **Hiring**. Talk to them before accepting or declining. Soldier knockouts give XP only. Intercept supply carts alone. Follow the yellow diamond through the jungle, crouch with **C** and take cover with **X** beside a rock or trunk. The escort can hear running. Firing alerts the escort.
+
+**Office workbench.** Outside combat, press **E** beside the office bench. Use the arrow keys or mouse wheel to browse. With an armory, craft the Banana Repeater for 5 wood and 8 metal or press **F** to buy it for $250. Select an owned weapon and press **M** to fit a faster return spring or an extended feed. Press **G** on an owned weapon to issue a spare to a citizen. The workshop charges for crafting if none is on the shelf. Select the same citizen with that weapon again to take it back. Press **Esc** to back out.
+
+**First defense.** Press **E** at the workbench to preview the gun. Craft it for 2 wood and 2 metal. Follow the arrows toward the bend on the north road. At the flags, press **B**, then **Enter** to choose the barricade. Place one at each mark. Equip and post both volunteers to start the patrol countdown. Hold right click to aim and click left to shoot. Each exposed soldier can fire once per second within 45 meters at 33% accuracy against an exposed target. Press **H** to spend one banana for 10 HP, **O** at your warehouse to open a 30-banana crate, or **E** beside a downed citizen to revive them. Victory leaves a letter warning of 20 soldiers in one week. The running clock advances at quarter speed on foot and a tenth speed in battle. Pausing stops it.
+
+**Business Journal.** Press **L** for the P&L. **Company** holds the ledger and history. **Operations** combines production and logistics. **Research lab** has its own main tab. **Commerce** opens Shipping and Fleet & chart. **Settlement** covers Hiring, Needs, Build and Defense. Open **Build → Materials** to buy supplies. **Republic** covers Villages, Recruiting, Competition and Revolution. **Journal guide** explains the currently selected page and lets you walk through the others. **Hiring** column headers open job descriptions and level effects. A 72-hour shortage can cost you a worker. Check **Settlement** for gaps, deadlines and citizen requests. Use **Third person** to leave overhead mode and walk the estate.
+
+**Hiring.** Select jobs to preview the new team. Click an assigned scout’s name to switch between villages and specialists, or a salesperson’s name to cycle between shipping and available shops. **Confirm** starts a 24-hour shift for changed workers. **Discard** drops the edits. Assign one scout per search directly in Hiring. Each first search takes three days. After that a level 1 scout needs 12 days and each extra level saves half a day. Both scouts can report side events about every two weeks.
+
+**Selling.** New offers use the last seven days of shipping staff. Each average level adds 1% to both price and order size. Fruit-specific limits still apply. Unworked hours count as zero. Existing offers keep their staffing bonus. In **Settlement**, shops of each type share a local customer pool. Home and partner residents buy daily, commercial partners count double and other known villages contribute half demand. Each clerk can sell five crates a day at level 1 and one more per additional level. Stores draw on available stock, with unsold fruit in opened crates retaining its original age.
+
+**Recruiting.** One generator powers all radio towers. Each tower supports one recruiter with an independent arrival timer. It starts at seven days and drops by a third of a day per additional level. Press **K** or open **Republic → Recruiting**. Choose **‹ All** to compare candidates and signed specialists. **Overview** shows standings, skills and the signing bonus. **Pitch** reveals interest only after you use a topic. **Promises** holds the daily salary and other offers. Specialists compete in four weekly rounds. Pitch three unused topics and make up to two promises each week. The finder earns ten points. Offer a salary to qualify, and keep enough cash for the final payments. Cash pitches track the current balance until signing. Improve other pitch grades before their week ends. A 2% contract share comes out of gross deliveries while the specialist works for you.
+
+**Defense and development.** Handheld guards supply their own ammunition. Turrets use estate stock. Choose a guard under **Settlement → Defense** or talk to one in person. Select **Watchtower** and pick an open post. A tower provides 3 defense, plus another 3 and two hours of warning with a lookout. A mountain partnership gives four hours and a radio tower six. Construction starts with one builder, then gains 5% speed for every combined level. Clearing yields depend on patch size. Select a resource patch to see the yield and clearing time before committing builders. Research starts at 30, 40, 50 and 60 days by tier. Each botanist saves three days per level above their first. Two level 3 botanists save 12 days together. Research takes at least one day.
+
+**First week.** New plots ripen every 24 game hours. Standard crates spoil after 72 hours. Signing creates demand. Compare a second schooner when daily packing exceeds one hold. Farmers deliver stored fruit with staffed vehicles. Quotes state when they assume a new cart. Capacity shows what can move in a day. Each entire order sails at once. A schooner holds 160 crates and a coastal steamer holds 320. Eligible ships can sail together. Payment comes back with the ship. Small, medium and large warehouses hold 250, 500 and 1,000 crates. **Operations** and **Shipping** share a six-day forecast of harvest, spoilage, shipments and closing inventory. Parentheses show shortages. Every offer shows listed and final terms, daily loads and net receipts. A red offer explains delivery risks before you can sign. Hover over a ship in **Fleet & chart** to compare costs, contract shortages and estimated daily profit. **Operations** starts with a daily and weekly capacity ledger. Red rows flag constraints. Use the row actions to plant trees, staff farms or increase storage. Scroll down for vehicles, roads, ships and contracts. Check the revised ledger after purchase. **Research lab** opens the variety tree.
+
+**Reading the flow.** Select an Improve button beside a capacity or expand the matching row below Expected banana crates. Opening another row closes the previous one. Select the open row again to collapse it.
+
+**Following freight.** Under Operations → Vehicles, choose **Follow route** to trace a vehicle in overhead view. Stop following to restore your previous view, or pan to take over. Each row shows the last completed load and time until the next delivery stop, even when the cart has no cargo. Hover over a job or focus it with the arrow keys to compare output and wages on the right.
+
+**Room to grow.** Click jungle or boulders overhead to inspect the clearing time and materials. Builders clear land, construct buildings and supervise material sites. Each construction site shows the estimated time until completion. The starting site has room for essentials. Expand by clearing 10 m squares.
+
+**Partners.** Assign a village scout in Hiring. Open **Villages** after contact. Check the required materials before visiting. Walk up to the chair and press **E**. Victory earns a partnership for 3% of gross contract sales. Choose which residents to invite, including at most one expert per village. Review their skills and the change in local harvest before confirming. Buy or redirect transport in **Operations → Vehicles** to collect goods. Partners handle later raids using the aid you provide.
+
+Watch **Republic** for the five milestone groups and rival progress. The palace requires 20 milestones, at least 3 per group and $500,000. The final battle mobilizes all available residents.
+
+See [campaign progress and test scope](docs/HQ_PROGRESS.md). Run `zsh tools/check_hq.zsh` to run the settlement tests in a disposable copy.
+
+---
+
+## Archived open-world campaign
+
+The sections below cover the older scene only. To play it explicitly use the following command.
+
+```sh
+cd ~/Downloads/settlement-defender-game/banana-company && zsh "Play Banana Company.command" res://scenes/main.tscn
+```
+
+Start with $100 and two banana trees in the Republic of Platanera, 1910. The village stays open around the clock.
+
+See the [current player interaction guide](docs/INTERACTION_GUIDE.md) for controls, quests, trade, partnerships and combat.
+
+## Original setup
+
+```sh
+cd ~/Downloads/settlement-defender-game/banana-company && zsh "Play Banana Company.command" res://scenes/main.tscn
+```
+
+The launcher uses the Godot 4.7.2 app in Downloads or Applications. In the editor, open scenes/main.tscn and run that scene with F6.
 
 Enter your founder and company names, pick a difficulty and choose **Step Ashore** or press Enter for a fresh start. **Resume Saved Game** appears after your first manual save. Esc opens the pause menu on foot. The manual save uses a single slot under `user://saves/banana_company.json` in the Banana Company user data directory. Use F5 to save and F9 to load during play. On Macs with media keys, use fn with the function keys.
 
@@ -18,11 +107,11 @@ Choose **Graphics** on the title screen or press **Esc** on foot. Balanced targe
 
 For a short recruiting tryout, double-click **Preview Recruiting.command**. This starts a separate staged scenario with $180 and a final-round decision in 20 game minutes (20 seconds of unpaused play). Make a few pitches and promises, close the menu and check **K** when the decision comes through. Preview saves are temporary and separate from the campaign.
 
-## Current campaign
+## Open-world campaign
 
 1. Press E to accept Remedios’s offer. Make the revolver and hire Lupe and Beto as guards. After the opening skirmish, eight return at 11 pm on Day 2. The garrisons start with 24 troops on Day 4 and 40 on Day 7, then attack every third day. Watch for a separate weekly river attack.
 2. Meet Chencho, plant two trees and assign two farmers. Head down the beach to Bahía Bonita. Defend its dock, choose two volunteers and build their cottage.
-3. In **L → Shipping**, sign and load the first order. Check production, wages, departure and payment at 10 am. Visit **Logistics** to buy a donkey and assign a farmer. Keep another farmer working at home.
+3. In **L → Shipping**, sign and load the first order. Check production, wages, departure and payment at 10 am. Visit **Operations → Vehicles** to buy a donkey and assign a farmer. Keep another farmer working at home.
 4. Use **M** to check discovered councils, territory, roads and rail. Expand production through partnerships, use **Markets** to open inland destinations, and check **Revolution** for progress. See the [industrial guide](docs/INTERACTION_GUIDE.md) and [verification status](docs/INDUSTRIAL_PROGRESS.md).
 
 ## Campaign checks
