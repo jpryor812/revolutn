@@ -13,6 +13,7 @@ var kinds=[]
 var tools=HBoxContainer.new()
 var tool_title=Label.new()
 var tool_plan=""
+var timing
 
 func setup(owner_build):
 	builder=owner_build
@@ -24,7 +25,7 @@ func setup(owner_build):
 	# The old overhead construction strip sits immediately above the footer.
 	var ui=builder.g.ui
 	ui.add_child(tools)
-	ui.edge(tools,[.5,1,.5,1],[-350,-107,350,-60])
+	ui.edge(tools,[.5,1,.5,1],[-424,-107,424,-60])
 	tools.grow_horizontal=Control.GROW_DIRECTION_BOTH
 	tools.hide()
 	ui.make_button(tools,"Materials",builder.show_materials,false,"Buy supplies from Captain Hale",false)
@@ -38,6 +39,7 @@ func setup(owner_build):
 	tool_title.add_theme_stylebox_override("normal",Paper.sheet(Color("144d41"),Color("daa439"),1,4,3))
 	tools.add_child(tool_title)
 	ui.make_button(tools,"›",step_plan.bind(0,1),false,"Next plan",false)
+	timing=ui.make_button(tools,"Instant 4×   F",builder.toggle_timing,false,"Toggle instant construction. Four times the cash, same materials.",false)
 	ui.make_button(tools,"Rotate  R",builder.rotate_plan,false,"",false)
 	ui.make_button(tools,"Done",builder.cancel)
 	for child in tools.get_children():
@@ -50,12 +52,14 @@ func sync_tools():
 	if not tools.visible or tool_plan==builder.selected:return
 	tool_plan=builder.selected
 	var def=C.ITEMS.get(tool_plan)
+	timing.visible=builder.can_toggle()
+	timing.text="Queue 1×   F" if builder.instant() else "Instant 4×   F"
 	if not def:
 		tool_title.text="Clear land   •   Drag across trees or rocks"
 		return
 	for group in groups:
 		if tool_plan not in C.GROUPS[group]:continue
-		tool_title.text="%s    •    %s\n%s"%[group,def.title,builder.price(def,1)]
+		tool_title.text="%s    •    %s\n%s"%["Instant 4×" if builder.instant() else group,def.title,builder.price(def,1)]
 		return
 
 func step_plan(group_step,slot_step):
@@ -148,7 +152,9 @@ func draw_cards():
 	show()
 	var line="Defense    •    Select Barricade with Enter or left click" if choosing else "Defense    •    Aim at the gold flag and click when green"
 	if not restricted:
-		line="↑ ↓  Category    /    %s     •     ← →  Item    %d / %d     •     R  Rotate     •     Click  Place     •     B  Close"%[groups[row],index+1,kinds.size()]
+		line="↑ ↓  %s   •   ← →  Item %d / %d   •   R  Rotate   •   Click  Place   •   B  Close"%[groups[row],index+1,kinds.size()]
+		if builder.can_toggle():line=("Instant 4×   •   F  Queue 1×" if builder.instant() else "Queue 1×   •   F  Instant 4× cash")+"   /   "+line
+		elif builder.instant():line="Instant build   •   4× cash      "+line
 	var title=label_for(self,line,14,Color("fff2cd"),0)
 	title.add_theme_stylebox_override("normal",Paper.sheet(Color("144d41"),Color("daa439"),1,4,3))
 	var cards=HBoxContainer.new()

@@ -2,6 +2,9 @@ extends RefCounted
 ## One continuous sheet per operation. The signed ledger uses exactly the
 ## same day boundaries, withdrawals and cached set of orders as the P&L.
 const Paper=preload("res://scripts/ui/paper.gd")
+const Bids=preload("res://scripts/hq/bid_book.gd")
+var all_wins=false
+var show_all=false
 const Buyers=preload("res://scripts/town/trade.gd")
 const BoatIcon=preload("res://scripts/ui/boat_icon.gd")
 const HaulIcon=preload("res://scripts/hq/haul_icon.gd")
@@ -30,7 +33,7 @@ func line(ui,cells,weights=[],style="",icon=""):
 	var strip=HBoxContainer.new()
 	strip.add_theme_constant_override("separation",1)
 	ui.body.add_child(strip)
-	var bg={"head":AMBER,"add":PLUS,"less":MINUS,"sum":GREEN,"sub":SHADE,"warn":MINUS}.get(style,PARCHMENT)
+	var bg={"head":AMBER,"add":PLUS,"less":MINUS,"sum":GREEN,"sub":SHADE,"warn":MINUS,"caution":Color("fff0b5")}.get(style,PARCHMENT)
 	var bold=style in ["head","sum"]
 	if icon:
 		var mat=PanelContainer.new()
@@ -43,6 +46,7 @@ func line(ui,cells,weights=[],style="",icon=""):
 	for i in cells.size():
 		var ink=GREEN if bold or style=="add" else Paper.INK
 		if (style=="less" and i>0 and str(cells[i])!="—") or style=="warn":ink=RED
+		if style=="caution":ink=Color("835300")
 		if style=="sum":ink=CAPITALS if not i else Color("ffdd6c")
 		var label=Paper.label(str(cells[i]),12,ink,Paper.stencil() if bold else ThemeDB.fallback_font,true)
 		label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT if i else HORIZONTAL_ALIGNMENT_LEFT
@@ -64,20 +68,10 @@ func debit(n):
 func credit(n):
 	return "+%d"%n if n else "—"
 
-func flow_strip(sim,ui):
-	var r=sim.insights
-	var a=sim.e.today
-	line(ui,["Capacity • crates/day","Picking base  %d"%r.base,"After travel  %d"%floori(r.farm)],[1.4,1.,1.],"head")
-	line(ui,["Reachable crop  %d"%floori(r.crop),"Packing  %d"%floori(r.pack),"Potential packed  %d"%floori(r.rate),"To dock  %d"%floori(r.haul)],[1.35,1.,1.45,.95],"sub")
-	line(ui,["Today so far","Packed  %d"%a.picked,"Hauled  %d"%a.get("hauled",0),"Sent  %d"%a.sent,"Net  $%d"%a.paid],[1.25,1.,1.,.85,1.],"sum")
-	line(ui,["Stored now  %d / %d"%[sim.stored(sim.e),sim.road.storage],"%d at dock"%sim.staged(sim.e)],[],"sub")
-
 # A quarter-hour matters when the ship reaches the deadline. Paper.span
 # normally rounds longer durations down to whole hours.
 func eta(hours):
-	var minutes=maxi(0,roundi(hours*60.))
-	if minutes%60 and minutes>=60:return "%d h %02d min"%[int(minutes/60),minutes%60]
-	return Paper.span(minutes)
+	return "%.2f wk"%(hours/24.)
 
 func gauge(ui,title,value,maximum,caption,warning=false):
 	var bar=ProgressBar.new()
@@ -128,9 +122,9 @@ func capacity(sim,ui):
 		["To dock",r.haul,"Vehicles","Logistics",r.haul<r.rate],
 		["Shipments",r.vessels if r.demand else null,"Fleet & chart","Fleet",r.demand>0 and r.vessels<minf(r.rate,minf(r.haul,r.demand))],
 		["Orders left",null,"Contracts","Shipping",r.demand<r.rate]]
-	for title in ["","Capacity • crates","Day","Week","Improve"]:
+	for title in ["","Capacity • crates","Week","4 weeks","Improve"]:
 		var h=ui.sidebar.label(grid,title,13,GREEN,false)
-		if title in ["Day","Week"]:h.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+		if title in ["Week","4 weeks"]:h.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	for row in rows:
 		var kind=row[3]
 		var icon
@@ -145,8 +139,8 @@ func capacity(sim,ui):
 		var ink=RED if row[4] else GREEN if not kind else Paper.INK
 		var title=ui.sidebar.label(grid,row[0],13,ink)
 		if not kind:title.add_theme_font_override("font",Paper.stencil())
-		var values=[str(floori(row[1])),str(floori(row[1]*7))] if row[1]!=null else ["—","—"]
-		if kind=="small_warehouse":values=[str(sim.stored(sim.e))+" stored",str(storage)+" max"]
+		var values=[str(floori(row[1])),str(floori(row[1]*4))] if row[1]!=null else ["—","—"]
+		if kind=="small_warehouse":values=[str(sim.stock(sim.e))+" stored",str(storage)+" max"]
 		if kind=="Shipping":values=["—",str(r.demand)+" total"]
 		for value in values:
 			var cell=ui.sidebar.label(grid,value,13,ink,false)
@@ -184,9 +178,22 @@ func production(sim,ui):
 const IMPROVEMENTS={"farm":"Plant trees","Hiring":"Add farmers","packing":"Add packing house","small_warehouse":"Increase storage","Logistics":"Vehicles","Fleet":"Fleet & chart","Shipping":"Contracts"}
 
 func open_improvement(ui,kind,toggle=false):
+	if ui.g.page=="Shipping":
+		if kind=="Shipping":
+			find_buyers(ui.g)
+			return
+		ui.g.show_page("Production")
+		if ui.g.page!="Production":return
 	expanded="" if toggle and expanded==kind else kind
 	if expanded!="Logistics":ui.g.economy.visuals.stop_tracking(ui.g)
 	ui.sidebar.jump_to_section("op_"+kind)
+
+func operations_board(ui):
+	var board=load("res://scripts/hq/construction_board.gd").new()
+	board.g=ui.g
+	board.ui=ui
+	ui.body.add_child(board)
+	return board
 
 func improvement(sim,ui,kind):
 	var g=sim.g
@@ -197,29 +204,25 @@ func improvement(sim,ui,kind):
 			available_contracts(sim,ui)
 			action(ui,"Review shipping offers",find_buyers.bind(g))
 		"Hiring":
-			line(ui,["Farmers","Base / day","After travel / day"],[1,1,1],"head")
-			line(ui,[g.workers("farmer").size(),sim.insights.base,floori(sim.insights.farm)],[1,1,1])
-			ui.text("Each farmer picks 65 crates a day plus 15 per level before travel. Farmers also drive your vehicles.")
-			action(ui,"Open Hiring",g.show_page.bind("Hiring"))
+			var crew=g.workers("farmer")
+			var board=operations_board(ui)
+			var tile=board.offer(board.row_of_cards(),board.SupplyIcon.new("Hiring"),"Open Hiring",g.show_page.bind("Hiring"),false,"Assign a farmer",false,280)
+			board.caption(tile,"%d farmers   •   $%d/week"%[crew.size(),g.Payroll.total(crew)],GREEN)
+			board.caption(tile,"%d base   •   %d/week after travel"%[sim.insights.base,floori(sim.insights.farm)],Paper.INK)
+			ui.text("Each farmer picks 65 crates a week plus 15 per level before travel. Farmers also drive your vehicles.")
 		_:
 			if kind=="small_warehouse":warehouse(sim,ui)
-			var gains={"farm":"+10 trees  •  +40 crates/day","packing":"+240 crates/day","small_warehouse":"+250 spaces","warehouse":"+500 spaces","depot":"+1,000 spaces"}
-			var choices={"farm":"Choose grove","packing":"Choose packing house","small_warehouse":"Choose warehouse","warehouse":"Choose medium warehouse","depot":"Choose large warehouse"}
-			for item in (["small_warehouse","warehouse","depot"] if kind=="small_warehouse" else [kind]):
-				var spec=g.Catalog.ITEMS[item]
-				line(ui,[spec.title,gains[item],"$%d"%spec.cash],[1,1.6,.6],"head")
-				line(ui,["%d wood"%spec.wood,"%d stone"%spec.stone,"%d metal"%spec.metal,"%d base hours"%spec.hours])
-				action(ui,choices[item],g.build.show_buildings.bind("Production",item))
+			operations_board(ui).operations(["small_warehouse","warehouse","depot"] if kind=="small_warehouse" else [kind])
 
 func warehouse(sim,ui):
-	ui.heading("Warehouse   /   %d of %d spaces in use"%[sim.stored(sim.e),sim.road.storage])
-	line(ui,["Variety","Trees","In stock","At dock*"],[2,1,1,1],"head")
+	ui.heading("Warehouse   /   %d of %d spaces in use"%[sim.stock(sim.e),sim.road.storage])
+	line(ui,["Variety","Trees","Total","Reserved*"],[2,1,1,1],"head")
 	var fruit_types=sim.road.crop.keys()
 	for lot in sim.e.lots:
 		if not lot.fruit in fruit_types:fruit_types.append(lot.fruit)
 	for f in fruit_types:
-		line(ui,[f,sim.road.crop.get(f,0),sim.stored(sim.e,f),sim.staged(sim.e,f)],[2,1,1,1])
-	ui.text("*Loaded crates free up warehouse space. Fruit stays fresh for %d hours, including time at the dock."%sim.shelf_life())
+		line(ui,[f,sim.road.crop.get(f,0),sim.stock(sim.e,f),sim.staged(sim.e,f)],[2,1,1,1])
+	ui.text("*Loading reserves space until departure. Oldest fruit ships first. Shelf life is %s."%eta(sim.shelf_life()))
 
 func cache_quotes(sim,assume_cart):
 	var g=sim.g
@@ -236,11 +239,11 @@ func cache_quotes(sim,assume_cart):
 func offer_staffing(sim,ui):
 	if not sim.e.offers:return
 	var bonus=sim.e.offers[0].get("sales_bonus",0.)
-	line(ui,["Shipping staff   •   7-day average","At offer   +%.1f%%"%bonus,"Now   +%.1f%%"%sim.g.town.sales_bonus()],[1.75,1.,1.],"sub")
+	line(ui,["Shipping staff   •   7-week average","At offer   +%.1f%%"%bonus,"Now   +%.1f%%"%sim.g.town.sales_bonus()],[1.75,1.,1.],"sub")
 
 # The calendar uses the same clock as live dispatch and payment.
 func calendar_date(clock):
-	return "Day %d  %02d:%02d"%[floori(clock/24.)+1,floori(clock)%24,roundi(clock*60.)%60]
+	return "Week %d"%(floori(clock/24.)+1)
 
 func ship_count(n,shortfall):
 	return "%d (%d)"%[n,shortfall] if shortfall else str(n) if n else "—"
@@ -255,17 +258,23 @@ func buyer_name(o):
 	return "Order #%d"%o.id
 
 # Adapt the whole-order sailing and its net payment to BusinessPanel.days_table.
-func order_data(sim,o,active,receipts):
+func order_data(sim,o,active,receipts,allow_cart=true):
 	var e=sim.e
 	var now=sim.g.now()
-	var due=o.due if active else now+o.window
+	var auction=o.has("bid_cents")
+	var due=o.due if active else (sim.award_time() if auction else now)+o.window
 	var price=o.price if active else sim.price(o)
+	if auction:price=o.bid_cents/100. if o.bid_cents else o.base
 	var listed=o.get("listed",roundi(o.n/(1.+.01*o.get("sales_bonus",0.))))
 	var first=INF
 	var last=0.
 	var covered=o.delivered
-	var net=0
+	var gross=roundi(price*o.n)
+	var net=gross-roundi(gross*sim.shares()*.01)
 	var start=floori(now/24.)
+	if active and o.sent>=o.n:
+		for boat in e.fleet:
+			if boat.load and boat.get("order",-1)==o.id:start=mini(start,floori(boat.start/24.))
 	var size=maxi(6,floori(due/24.)-start+1)
 	var loads=[]
 	var paid=[]
@@ -274,20 +283,22 @@ func order_data(sim,o,active,receipts):
 	loads.fill(0)
 	paid.fill(0)
 	var eligible=e.fleet.filter(func(b):return sim.suitable(b,o))
-	var fastest=sim.duration(e.fleet,sim.convoy(e.fleet,o),o)
+	var ships=sim.convoy(e.fleet,o)
+	var fastest=sim.duration(e.fleet,ships,o)
 	var cutoff=due-fastest
 	var cart=false
 	var conflict=0
+	var delay=""
 	if not active:
-		if not schedule.has(o.id):schedule[o.id]=sim.quote(o,sim.g.s.vehicles.is_empty())
+		if not schedule.has(o.id):schedule[o.id]=sim.quote(o,allow_cart and sim.tutorial_cart())
 		var q=schedule[o.id]
 		receipts=q.voyages
 		cart=q.cart
 		conflict=q.other_short
+		delay=q.delay
 	for trip in receipts:
 		if trip.order!=o.id:continue
 		covered+=trip.crates
-		net+=trip.net
 		last=maxf(last,trip.at)
 		paid[floori(trip.at/24.)-start]+=trip.net
 		if trip.departure>now:first=minf(first,trip.departure)
@@ -295,50 +306,107 @@ func order_data(sim,o,active,receipts):
 			loads[floori(trip.departure/24.)-start]+=trip.crates
 	var gap=maxi(0,o.n-covered)
 	var shortfalls={}
-	if gap and is_finite(cutoff):
-		var k=maxi(0,floori(cutoff/24.)-start)
+	if gap:
+		# Even a blocked offer needs a visible target week. When the
+		# fleet is too small use the minimum required class for the route.
+		var target=sim.last_sailing(o,due,fastest)
+		var k=clampi(floori(target/24.)-start,0,size-1)
 		shortfalls[k]=[loads[k]+gap,loads[k]]
 	var reason=""
-	if not eligible:reason="Needs a %s or better."%sim.HULLS[sim.HULLS.keys()[int(o.tier)]][0].to_lower()
+	if o.sent==o.n:reason=""
+	elif not eligible:reason="Needs a %s or better."%sim.HULLS[sim.HULLS.keys()[int(o.tier)]][0].to_lower()
 	elif o.sent<o.n and not is_finite(fastest):
 		var capacity=0
 		for b in eligible:capacity+=sim.HULLS[b.kind][2]
 		reason="Need %d more spaces for one full sailing. Eligible fleet holds %d."%[o.n-o.sent-capacity,capacity]
-	elif not active and e.signed.size()>=sim.slots():reason="All order slots are full."
+	elif not active and not auction and sim.outstanding(e).size()>=sim.slots():reason="All planning slots are full. Departures free slots."
 	elif not sim.road.docks:reason="Build or repair a dock."
 	elif e.get("arrears",0)>0:reason="Pay fleet upkeep before dispatch."
-	var good=not reason and not gap and not conflict
+	var good=not reason and not gap and not conflict and not delay
+	var caution=gap>0 and not reason and not conflict and not delay and floori(cutoff/24.)>start
 	var status=reason
+	var spare=-1
 	if not reason:
 		if gap:
-			status="No sailing forecast   •   Short %d crates"%gap
+			if not schedule.has(o.id):schedule[o.id]=sim.quote(o)
+			status=constraint(sim,o,schedule[o.id].probe,cutoff)
 			if is_finite(first):status+="   •   Ships "+calendar_date(first)
 		elif is_finite(first):status="Ships "+calendar_date(first)
-		else:status="Already at sea"
+		else:
+			status="Already at sea"
+			if receipts:
+				for trip in receipts:
+					if trip.order==o.id:
+						status="Sailed "+calendar_date(trip.departure)
+						break
 		if last:status+="   •   Return & payment "+calendar_date(last)
 		if conflict:status+="   •   Signed orders would be %d crates short"%conflict
+	if delay:
+		status+="   •   "+delay
+		if is_finite(first) and not cart:
+			var weeks=1+floori(first/24.)-start
+			var key="baseline/%d"%weeks
+			if not schedule.has(key):schedule[key]=sim.project(weeks).back().close
+			if schedule[key]<o.n:
+				spare=schedule[key]
+				status+=" Only %d crates left after booked departures in %s."%[spare,calendar_date(first)]
+	if caution:status="Plan ahead   •   "+status
 	if cart:status+="   •   Assumes a $%d cart"%sim.equipment_cost(sim.Routes.RIGS.small[1])
 	var sign={}
 	if not active:
 		sign={"text":"Sign" if good or reason else "Sign at risk","do":sim.propose.bind(o),
 			"off":reason!="" or sim.g.s.get("trade_intro","")=="shipping","tip":reason}
 	var caption="%s   •   %s or better   •   Sales team +%.1f%%"%[o.fruit,sim.HULLS[sim.HULLS.keys()[int(o.tier)]][0],o.get("sales_bonus",0.)]
+	var specialist_price=o.get("specialist_price",false) if active else sim.Perks.has(sim.g.s,"salesperson")
+	if specialist_price:caption+="   •   Specialist +5% price"
+	if auction or o.get("competitive",false):
+		caption="%s   •   %s or better   •   Passed by %s"%[o.fruit,sim.HULLS[sim.HULLS.keys()[int(o.tier)]][0],sim.g.s.rivals[o.source-1].name]
 	if active:caption+="   •   %d at sea"%(o.sent-o.delivered)
-	else:caption+="   •   Sign before "+calendar_date(24.*(e.get("offers_day",start)+1)+6.)
+	elif auction:
+		caption+="   •   Sealed until week end"
+		sign={"text":"Edit bid" if o.bid_cents else "Bid","do":Bids.editor.bind(sim,o),"on":o.bid_cents>0}
+	else:caption+="   •   Sign this week"
+	if not active and ships:caption+="   •   %d ship%s"%[ships.size(),"s" if ships.size()!=1 else ""]
 	var fee=ceili(.1*gap*price)
-	var sub="Due %s   •   %d / %d covered"%[calendar_date(due),covered,o.n]
-	if gap:sub+="   •   Late fee $%d"%fee
+	var sub="Payment deadline "+calendar_date(due)
+	if spare>=0:sub+="   •   %d / %d left for this order   •   Need %d more"%[spare,o.n,o.n-spare]
+	elif conflict or delay:sub+="   •   Competes with signed orders"
+	else:sub+="   •   %d / %d covered"%[covered,o.n]
+	if gap:
+		sub+="   •   Late fee $%d"%fee
+		if is_finite(cutoff):sub+="   •   Last safe sailing "+calendar_date(cutoff)
+	var summary=[["Listed crates",listed],["Final crates",o.n],["Listed price","$%.2f"%o.base],["Final price","$%.2f"%price]]
+	if auction or o.get("competitive",false):
+		summary=[["Crates",o.n],["Max price","$%.2f"%o.base],["Your bid","$%.2f"%price if active or o.bid_cents else "—"]]
+		if auction and not o.bid_cents:sub+="   •   Net shown at maximum price"
+	summary.append(["Net revenue","$%d"%net])
+	summary.append(["Sailing",calendar_date(first) if is_finite(first) else ("At sea" if o.sent>=o.n else "At risk")])
 	return {"title":"Platanera → %s   /   %s"%[o.city,buyer_name(o)],
-		"contract":o,"active":active,"button":sign,"caption":caption,"status":status,"good":good,
-		"summary":[["Listed crates",listed],["Final crates",o.n],["Listed price","$%.2f"%o.base],["Final price","$%.2f"%price],
-			["Net revenue","$%d"%(net-fee)],["Ship by",calendar_date(cutoff) if o.sent<o.n and is_finite(cutoff) and cutoff>=now else "—"]],
-		"tips":{"Ship by":"Latest safe departure for the entire order, including the return journey.",
+		"contract":o,"active":active,"button":sign,"caption":caption,"status":status,"good":good,"caution":caution,"delay":delay,
+		"summary":summary,
+		"tips":{"Sailing":"Forecast departure with current stock, ships and carts. Payment is made on return.",
 			"Listed crates":"Original request before negotiations.","Listed price":"Original price per crate.",
 			"Final crates":"Agreed volume after bonuses and buyer limits.","Final price":"Agreed price per crate after bonuses.",
-			"Net revenue":"Return payment after shares and forecast penalties, before operating costs."},
-		"always_show":true,"pay_label":"Net revenue",
+			"Net revenue":"Full payment after shares if delivered. Penalties and operating costs are separate."},
+		"always_show":true,"calendar_visible":true,"pay_label":"Net payment",
 		"sub":sub,"today":start+1,"ship":loads,"pay":paid,"short":shortfalls,
-		"gap":gap,"cart":cart,"conflict":conflict,"cutoff":cutoff}
+		"gap":gap,"spare":spare,"cart":cart,"conflict":conflict,"cutoff":cutoff}
+
+func constraint(sim,o,trace,cutoff):
+	var want=o.n-o.sent
+	var haul=floori(sim.insights.haul)
+	if sim.road.storage<want:
+		return "Warehouse holds %d / %d. Add %d spaces before sailing."%[sim.road.storage,want,want-sim.road.storage]
+	if not haul:
+		return "No staffed cart to port. Assign a farmer and vehicle."
+	if cutoff<=sim.g.now():return "No time left to load and return by the deadline."
+	if not trace and sim.outstanding(sim.e).size()>=sim.slots():return "No planning slot or eligible ship available in time."
+	if trace.get("space",0)<want:return "Only %d / %d ship spaces in port before the last sailing."%[trace.get("space",0),want]
+	if trace.supply<want:
+		return "Only %d / %d %s crates available by sailing. Need %d more."%[trace.supply,want,o.fruit,want-trace.supply]
+	if trace.loaded<want:
+		return "Carts move %d/week. Only %d / %d loaded in time. Short %d. Add transport or a driver."%[haul,trace.loaded,want,want-trace.loaded]
+	return "No full sailing available before the deadline."
 
 func order_options(sim,journal,column,item):
 	var g=sim.g
@@ -347,9 +415,14 @@ func order_options(sim,journal,column,item):
 	var notes=[]
 	var buy_crates=0
 	var budget=g.s.cash-(sim.equipment_cost(sim.Routes.RIGS.small[1]) if item.cart else 0)
+	if item.spare>=0:notes.append("Find at least %d more crates before this sailing or pass on this offer."%(o.n-item.spare))
+	elif item.delay:notes.append("Keep this ship available for its booked sailing or add capacity before signing.")
 	if item.conflict:notes.append("This order competes for cargo or ship time with existing buyers. Review signed orders for overlapping sailings.")
 	if item.cart:notes.append("This quote already includes your first cart. Keep a farmer available to drive it.")
 	elif not sim.insights.haul:notes.append("No crates are moving to the dock. Check the vehicle, driver and road in Operations → Vehicles.")
+	if item.gap and o.n>sim.road.storage:notes.append("Expand storage to hold the full order. Loading does not free space until departure.")
+	if item.gap and sim.insights.haul and o.n>sim.insights.haul:
+		notes.append("Hauling the full order takes about %.1f weeks at %d crates/week. Carts can load only while eligible ships are in port."%[o.n/sim.insights.haul,floori(sim.insights.haul)])
 	if item.gap and o.fruit=="Gros Michel" and sim.stockroom()>0:
 		var n=mini(item.gap,sim.stockroom())
 		var key="crates/%d/%d"%[o.id,n]
@@ -361,13 +434,13 @@ func order_options(sim,journal,column,item):
 			if cost<=budget:
 				buy_crates=n
 				notes.append("Buying %d crates from Hale now costs $%d and covers %d more on time."%[n,cost,gain])
-	if item.gap or item.conflict:
+	if item.gap or item.conflict or item.delay:
 		for kind in sim.HULLS:
 			if ship_block(sim,kind) or sim.equipment_cost(sim.HULLS[kind][1])>budget or not sim.suitable({"kind":kind},o):continue
 			var key="ship/%d/%s"%[o.id,kind]
 			if not schedule.has(key):schedule[key]=sim.quote(o,item.cart,kind)
 			var next=schedule[key]
-			if next.landed>o.n-item.gap or next.other_short<item.conflict:
+			if next.landed>o.n-item.gap or next.other_short<item.conflict or (item.delay and not next.delay and not next.other_short and next.landed==o.n):
 				var change="Add a %s for $%d now. Coverage becomes %d / %d."%[sim.HULLS[kind][0].to_lower(),sim.equipment_cost(sim.HULLS[kind][1]),next.landed,o.n]
 				if next.other_short:change+=" Other orders fall short by %d."%next.other_short
 				notes.append(change)
@@ -385,58 +458,120 @@ func order_options(sim,journal,column,item):
 func shipping(sim,ui):
 	var panel=ui.sidebar
 	var e=sim.e
-	expected_crates(sim,ui)
+	var bids=sim.Market.entries(e)
+	if not bids:all_wins=false
+	var competing=e.auctions.filter(func(o):return o.source!=0)
+	var history=sim.g.s.get("bid_history",[])
 	cache_quotes(sim,sim.g.s.vehicles.is_empty())
+	if competing or history:
+		ui.buttons([["Exclusive (%d)"%e.offers.size(),panel.jump_to_section.bind("Offers")],
+			["Competitive (%d)"%competing.size(),panel.jump_to_section.bind("Bids")],
+			["Bid history",Bids.history.bind(sim.g),not history]])
+	if bids:
+		ui.buttons([["Signed only",forecast_mode.bind(false),false,"",not all_wins],
+			["If this bid wins" if bids.size()==1 else "If all %d bids win"%bids.size(),forecast_mode.bind(true),false,"",all_wins]])
+		if not schedule.has("outlook"):schedule.outlook=sim.bid_outlook(bids)
+		var outlook=schedule.outlook
+		if outlook.short:panel.label(ui.body,"All wins would leave %d crates short on %s."%[outlook.short,outlook.late],14,RED)
+		if outlook.over:panel.label(ui.body,"%d wins would wait for planning slots. Deadlines still apply."%outlook.over,13,RED)
+		if all_wins:panel.label(ui.body,"Crate forecast includes all bids. Each offer below is tested separately against signed orders.",13,GREEN)
+	port_capacity(sim,ui)
+	expected_crates(sim,ui)
 	var tip=sim.second_ship_tip()
 	if tip and (e.signed or e.get("first_receipt",{})):
 		panel.label(ui.body,tip,12,GREEN)
 		action(ui,"Compare a second ship",sim.g.show_page.bind("Fleet"))
 	if e.get("arrears",0)>0:panel.render({"band":"Shipping paused   •   $%d overdue. Upkeep is paid automatically when funds are available."%e.arrears,"alert":true})
-	if e.signed:
-		panel.render({"band":"Signed orders   /   %d of %d slots"%[e.signed.size(),sim.slots()]})
-		var trips=sim.itinerary()
-		for order in e.signed:panel.days_table(order_data(sim,order,true,trips))
-	else:
-		panel.render({"band":"Shipping   /   %d open slots   •   %d crates stored"%[sim.slots(),sim.stored(e)]})
-		panel.label(ui.body,"No signed orders. A cart takes packed fruit to the dock. Ships leave with the full order. You are paid on return.")
-	panel.render({"band":"Open offers   /   Each forecast includes your signed orders"})
+	var planned=sim.planned(e)
+	var waiting=sim.outstanding(e).slice(planned.size())
+	var sailing=e.signed.filter(func(o):return o.sent>=o.n)
+	var trips=sim.itinerary()
+	panel.render({"band":"Planned shipments   /   %d of %d slots"%[planned.size(),sim.slots()]})
+	for order in planned:panel.days_table(order_data(sim,order,true,trips))
+	if not planned:panel.label(ui.body,"Ships leave with the entire order. Each departure frees one planning slot.")
+	if waiting:
+		panel.render({"band":"Waiting for a slot   /   %d binding orders"%waiting.size(),"alert":true})
+		panel.label(ui.body,"These enter the plan in order of signing. Their deadlines and penalties still apply.",13,RED)
+		for order in waiting:panel.days_table(order_data(sim,order,true,trips))
+	if sailing:
+		panel.render({"band":"At sea   /   %d awaiting payment"%sailing.size()})
+		for order in sailing:panel.days_table(order_data(sim,order,true,trips))
+	panel.render({"band":"Exclusive contracts   /   %d available"%e.offers.size()})
 	ui.body.get_child(-1).set_meta("anchor","Offers")
-	panel.label(ui.body,"Each order sails in one trip. Red flags a capacity or timing problem. New offers at 06:00.",13)
-	if not e.offers:panel.label(ui.body,"New offers arrive at 06:00.")
+	panel.label(ui.body,"Sign this week to keep a buyer. If you pass, only the other three companies can bid next week.",13)
+	panel.label(ui.body,"Green fits. Yellow needs improvements. Red means a conflict or an urgent shortage.",13)
+	if not e.offers:panel.label(ui.body,"No exclusive offers left this week.")
 	for o in e.offers:
-		panel.days_table(order_data(sim,o,false,[]))
+		var item=order_data(sim,o,false,[])
+		item.always_show=sim.g.s.get("trade_intro","")!=""
+		panel.days_table(item)
 		if o==e.offers.front():ui.body.get_child(-1).set_meta("anchor","ContractDetails")
 	if e.offers:offer_staffing(sim,ui)
+	panel.render({"band":"Competitive contracts   /   %d open   •   %d bid%s placed"%[competing.size(),bids.size(),"s" if bids.size()!=1 else ""]})
+	ui.body.get_child(-1).set_meta("anchor","Bids")
+	panel.label(ui.body,"Bid on buyers rivals passed up. Lowest price wins. Only winning prices go public at week end. Every win is binding. Orders with no bids expire.",13)
+	if not competing:panel.label(ui.body,"No buyers from rivals yet. Check again next week.",13)
+	var limit=maxi(0,8-e.offers.size())
+	competing.sort_custom(func(a,b):return priority(sim,a)>priority(sim,b))
+	for o in (competing if show_all else competing.slice(0,limit)):
+		var item=order_data(sim,o,false,[],false)
+		item.always_show=false
+		panel.days_table(item)
+	if competing.size()>limit:ui.action("Show fewer offers" if show_all else "Show all %d competitive contracts"%competing.size(),toggle_more)
+	if history:ui.action("Bid history   •   Winners and your bids",Bids.history.bind(sim.g))
 	if e.signed or e.get("first_receipt",{}):manifest(sim,ui)
 
-func expected_crates(sim,ui,plan=[]):
+func priority(sim,o):
+	return int(o.bid_cents>0)*1000000+int(not sim.convoy(sim.e.fleet,o).is_empty())*100000+o.base*o.n
+
+func forecast_mode(on):
+	all_wins=on
+
+func toggle_more():
+	show_all=not show_all
+
+func port_capacity(sim,ui):
+	var e=sim.e
+	var r=sim.insights
+	var holds=0
+	var in_port=0
+	for boat in e.fleet:
+		holds+=sim.HULLS[boat.kind][2]
+		if boat.load==0 and boat.at<=sim.g.now():in_port+=1
+	ui.sidebar.render({"band":"Port and production capacity"})
+	capacity(sim,ui)
+	line(ui,["Storage %d / %d"%[sim.stock(e),sim.road.storage],"Ships in port %d / %d"%[in_port,e.fleet.size()],"Port %d / %d spaces"%[sim.dock_capacity(e,sim.g.now()),holds]],[1.,1.15,1.2],"sub")
+	if not sim.road.docks:line(ui,["Repair the dock to resume shipping."],[],"warn")
+	elif not r.haul:line(ui,["Haul 0   •   Buy a cart in Operations → Vehicles and assign a farmer."],[],"warn")
+	elif floori(r.haul)<floori(r.rate):
+		line(ui,["Carts carry %d fewer crates per week than you can pack. Add a vehicle or improve the route."%(floori(r.rate)-floori(r.haul))],[],"caution")
+	elif not in_port:line(ui,["Loading resumes when a ship returns."],[],"caution")
+
+func expected_crates(sim,ui):
 	var book=ui.sidebar
-	var staged=sim.staged(sim.e)
 	var afloat=0
 	for boat in sim.e.fleet:afloat+=boat.load
-	var stock="Now   •   %d at pier   /   %d stored   /   %d at sea"%[staged,sim.stored(sim.e),afloat]
-	var note="Potential harvest shows a full day. Parentheses show crates short. "
-	note+="Closing stock includes your reserve." if sim.e.reserve else "Exportable left becomes tomorrow’s opening stock."
-	var life="Harvest every 24 h   •   Fresh for %s"%eta(sim.shelf_life())
-	if sim.e.lots:life+="   •   First spoilage in "+eta(maxf(0.,sim.e.lots.front().born+sim.shelf_life()-sim.g.now()))
-	if not plan:plan=sim.project(book.DAYS_SHOWN)
+	var stock="Now   •   %d crates in inventory   •   %d at sea"%[sim.stock(sim.e),afloat]
+	var note="Space opens when ships sail. Parentheses show crates short."
+	var life="Oldest crates ship first   •   Fresh for %d weeks"%int(sim.shelf_life()/24.)
+	if sim.e.lots:life+="   •   Oldest expires "+calendar_date(sim.e.lots.front().born+sim.shelf_life())
+	var bids=sim.Market.entries(sim.e)
+	var combined=sim.project(book.DAYS_SHOWN,"",true,true) if bids else []
+	var include=all_wins and bids and sim.g.page=="Shipping"
+	var plan=combined if include else sim.project(book.DAYS_SHOWN,"",false,true)
+	if bids:note+=" Blue row "+("included in totals." if include else "excluded from totals.")
 	var rows=[
-		["Opening stock",plan.map(func(d):return d.opening),Paper.INK],
-		["Potential harvest",plan.map(func(_d):return floori(sim.insights.crop)),Paper.INK],
-		["Unpicked • store full",plan.map(func(d):return d.get("blocked",0)),RED],
-		["Picked & packed",plan.map(func(d):return credit(d.picked)),GREEN],
-		["Partners & purchases",plan.map(func(d):return credit(d.added+d.received)),GREEN],
-		["Local sales & use",plan.map(func(d):return debit(d.used)),RED],
-		["Spoil entirely",plan.map(func(d):return debit(d.rotted)),RED],
-		["Available",plan.map(func(d):return d.sent+d.close),GREEN],
-		["Ready for export",plan.map(func(d):return d.sent+maxi(0,d.close-sim.e.reserve)),GREEN],
-		["Moved to dock",plan.map(func(d):return d.get("hauled",0)),Paper.INK],
-		["Shipped (short)",plan.map(func(d):return ship_count(-d.sent,d.get("short",0))),Paper.INK],
-		["Exportable left",plan.map(func(d):return maxi(0,d.close-sim.e.reserve)),GREEN],
-		["Closing stock",plan.map(func(d):return d.close),GREEN],
-		["Paid after shares",plan.map(func(d):return "$%d"%d.paid),GREEN]]
-	# With no reserve, available stock is exactly the amount ready for export.
-	if not sim.e.reserve:rows=rows.filter(func(row):return row[0] not in ["Available","Closing stock"])
+		["Opening inventory",plan.map(func(d):return d.opening),Paper.INK],
+		["Picked & packed",plan.map(func(d):return credit(d.picked)),GREEN]]
+	if plan.any(func(d):return d.added+d.received>0):
+		rows.append(["Partners & purchases",plan.map(func(d):return credit(d.added+d.received)),GREEN])
+	if plan.any(func(d):return d.used>0):
+		rows.append(["Local sales & use",plan.map(func(d):return debit(d.used)),RED])
+	rows.append(["Spoiled",plan.map(func(d):return debit(d.rotted)),RED])
+	rows.append(["To be shipped",plan.map(func(d):return ship_count(d.get("bid_sent",0)-d.sent,d.get("sailing_short",0))),Paper.INK])
+	rows.append(["Exports if bids win",combined.map(func(d):return ship_count(-d.get("bid_sent",0),d.get("bid_short",0))) if bids else plan.map(func(_d):return "—"),Color("22589d")])
+	rows.append(["Closing inventory",plan.map(func(d):return d.close),GREEN])
+	rows.append(["Paid after shares",plan.map(func(d):return "$%d"%d.paid),GREEN])
 	book.expected_crates(floori(sim.g.now()/24.)+1,stock,note,life,rows)
 
 func manifest(sim,ui):
@@ -466,6 +601,8 @@ func ship_block(sim,kind):
 	var spec=sim.HULLS[kind]
 	if sim.e.fleet.size()>=6:return "Fleet full"
 	var needs=[]
+	var tier=sim.HULLS.keys().find(kind)
+	if tier>sim.Office.level(sim.g):needs.append(sim.Office.NAMES[tier])
 	if sim.g.s.level<spec[5]:needs.append("Level %d"%spec[5])
 	if spec[5]>=5 and not sim.road.fleet_access:needs.append("shipyard")
 	if not needs and sim.g.s.cash<sim.equipment_cost(spec[1]):needs.append("Short $%d"%(sim.equipment_cost(spec[1])-sim.g.s.cash))
@@ -478,25 +615,38 @@ func fleet(sim,ui):
 	var full=g.page=="Fleet"
 	var current=0.
 	for boat in e.fleet:current+=havana(sim,boat.kind)
-	panel.render({"band":("Boats" if full else "Fleet")+"   /   %d of 6   •   %d order slots   •   $%d/day ships & vehicles"%[e.fleet.size(),sim.slots(),sim.bill()]})
+	panel.render({"band":("Boats" if full else "Fleet")+"   /   %d of 6   •   %d planning slots   •   $%d/week ships & vehicles"%[e.fleet.size(),sim.slots(),sim.bill()]})
 	ui.body.get_child(-1).set_meta("anchor","Fleet")
-	panel.label(ui.body,"Up to %d crates/day to Havana with a full hold. Each ship adds two order slots. Other ports take longer."%floori(current),13)
+	panel.label(ui.body,"Up to %d crates/week to Havana with a full hold. The first two ships give you two planning slots each. Larger fleets can carry bigger orders."%floori(current),13)
+	var board=null if full else operations_board(ui)
+	var flow=null if full else board.row_of_cards()
 	for kind in sim.HULLS:
 		var spec=sim.HULLS[kind]
 		var count=e.fleet.filter(func(b):return b.kind==kind).size()
 		var rate=havana(sim,kind)
 		var need=ship_block(sim,kind)
+		var ports=sim.PORTS.filter(func(p):return p[2]==sim.HULLS.keys().find(kind)).map(func(p):return p[0])
+		if not full:
+			var image=BoatIcon.new()
+			image.kind=kind
+			var tile=board.offer(flow,image,"Buy "+spec[0],purchase.bind(ui,sim.buy_ship.bind(kind)),need!="",need)
+			board.caption(tile,spec[0]+"   × %d"%count,GREEN)
+			board.caption(tile,"$%d   •   $%d/week"%[sim.equipment_cost(spec[1]),spec[4]],Paper.INK)
+			board.caption(tile,"%d crates   •   +%d/week"%[spec[2],floori(rate)],GREEN)
+			board.caption(tile,"Havana in "+eta(ceilf(sim.PORTS[0][1]*spec[3]*4.)*.25),Paper.INK)
+			board.caption(tile," & ".join(ports),Paper.INK)
+			if need:board.caption(tile,need,RED)
+			continue
 		var listing=panel.hull_listing(kind)
 		ui.body.add_child(listing[0])
 		var info=listing[1]
 		info.add_theme_constant_override("separation",1)
 		panel.label(info,spec[0]+"   × %d"%count,14,GREEN)
-		var ports=sim.PORTS.filter(func(p):return p[2]==sim.HULLS.keys().find(kind)).map(func(p):return p[0])
-		panel.label(info,("" if kind=="schooner" else "Adds ")+" & ".join(ports)+"   •   %d crates   •   $%d/day"%[spec[2],spec[4]],13)
+		panel.label(info,("" if kind=="schooner" else "Adds ")+" & ".join(ports)+"   •   %d crates   •   $%d/week"%[spec[2],spec[4]],13)
 		var rates_row=HFlowContainer.new()
 		info.add_child(rates_row)
 		panel.label(rates_row,"Havana in "+eta(ceilf(sim.PORTS[0][1]*spec[3]*4.)*.25),12,Paper.INK,false)
-		panel.label(rates_row,"  •   +%d/day   •   +%d/week   •   %d/day total"%[floori(rate),floori(rate*7),floori(current+rate)],12,GREEN,false)
+		panel.label(rates_row,"  •   +%d/week   •   +%d/4 weeks   •   %d/week total"%[floori(rate),floori(rate*4),floori(current+rate)],12,GREEN,false)
 		var seen=["Havana"]
 		for order in e.signed:
 			if order.city in seen or not sim.suitable({"kind":kind},order):continue
@@ -504,10 +654,9 @@ func fleet(sim,ui):
 			panel.label(info,order.city+" in "+eta(ceilf(order.hours*spec[3]*4.)*.25),12)
 		var actions=HFlowContainer.new()
 		info.add_child(actions)
-		var title=("Buy another" if count else "Buy") if full else "Buy "+spec[0]
+		var title="Buy another" if count else "Buy"
 		title+=" $%d"%sim.equipment_cost(spec[1])
 		var callback=sim.buy_ship.bind(kind)
-		if not full:callback=purchase.bind(ui,callback)
 		panel.button(actions,title,ui.invoke.bind(callback),false,need!="",need,["boat",kind])
 		if need:panel.label(actions,need,13,RED,false)
 	if not full:return
@@ -559,10 +708,10 @@ func comparison(sim,request):
 	var before=fleet_metrics(sim)
 	var after=fleet_metrics(sim,kind)
 	return {"title":"Add "+spec[0],"cost":cost,"rows":[["Cash",sim.g.s.cash,sim.g.s.cash-cost],
-		["Order slots",sim.slots(),sim.slots()+2],["Fleet capacity",capacity,capacity+spec[2]],
-		["Fleet / day",upkeep,upkeep+spec[4]],["Next shipment",before[0],after[0]],
-		["Contract shortage",before[1],after[1]],["Est. profit / day",before[2],after[2]]],
-		"note":"Next shipment and shortages are in crates. Shortage covers all signed orders. Profit averages five days.",
+		["Planning slots",sim.slots(),sim.slots(null,1)],["Fleet capacity",capacity,capacity+spec[2]],
+		["Fleet / week",upkeep,upkeep+spec[4]],["Next shipment",before[0],after[0]],
+		["Contract shortage",before[1],after[1]],["Est. profit / week",before[2],after[2]]],
+		"note":"Next shipment and shortages are in crates. Shortage covers all signed orders. Profit averages five weeks.",
 		"footnote":"Includes scheduled deliveries, wages and upkeep. Excludes the new ship’s purchase price and unsigned offers."}
 
 func havana(sim,kind):
@@ -586,9 +735,12 @@ func route_state(sim,index):
 	if home:
 		if not sim.needs_cart(sim.e):
 			if rig.travel<.5:return ["Returning to store",eta((.5-rig.travel)*info.hours)]
-			return ["Order staged at dock" if sim.e.signed.any(func(o):return o.sent<o.n) else "No orders to load","—"]
+			if not sim.outstanding(sim.e):return ["No orders to load","—"]
+			if not sim.road.docks:return ["Waiting for dock repair","—"]
+			if sim.port_loads(sim.e,sim.g.now()).open:return ["Waiting for eligible ship space","—"]
+			return ["Orders loaded","—"]
 		if not sim.load_cart(sim.e.duplicate(true),1):
-			if sim.stored(sim.e)<=sim.e.reserve and sim.e.reserve:status="Stock reserved"
+			if sim.stock(sim.e)<=sim.e.reserve and sim.e.reserve:status="Stock reserved"
 			else:status="Waiting for fruit"
 	elif not sim.stockroom():status="Warehouse full"
 	elif not sim.g.s.villages[rig.partner].stock:status="Waiting for pickup stock"
@@ -599,16 +751,19 @@ func route_state(sim,index):
 func available_contracts(sim,ui):
 	var e=sim.e
 	var g=sim.g
-	var slots=sim.slots()-e.signed.size()
-	ui.heading("Contracts   /   %d signed   •   %d open slot%s"%[e.signed.size(),maxi(0,slots),"" if slots==1 else "s"])
+	var slots=maxi(0,sim.slots()-sim.outstanding(e).size())
+	if e.auctions:ui.action("Competitive contracts and bid history",open_bids.bind(g))
+	ui.heading("Exclusive contracts   /   %d planned   •   %d open slot%s"%[sim.planned(e).size(),maxi(0,slots),"" if slots==1 else "s"])
 	if e.signed:
 		var widths=[1.5,.7,.7,.8,1.]
 		line(ui,["Signed order","To load","At sea","Paid for","Due in"],widths,"head")
+		var trips=sim.itinerary()
 		for o in e.signed:
 			line(ui,[o.city+" • "+o.fruit,o.n-o.sent,o.sent-o.delivered,o.delivered,eta(o.due-g.now())],widths)
+			operation_calendar(ui,order_data(sim,o,true,trips))
 	if slots<=0 or not sim.road.docks or e.get("arrears",0) or not e.offers:
-		var reason="New offers arrive at 06:00."
-		if slots<=0:reason="All slots filled. Each new ship adds two slots."
+		var reason="New offers arrive each week."
+		if slots<=0:reason="All planning slots filled. Departures free slots."
 		elif not sim.road.docks:reason="Repair or build the dock to take orders."
 		elif e.get("arrears",0):reason="Clear unpaid upkeep to take orders."
 		line(ui,[reason],[],"sub")
@@ -619,22 +774,30 @@ func available_contracts(sim,ui):
 	var spacer=Control.new()
 	spacer.custom_minimum_size.x=48
 	ui.body.get_child(-1).add_child(spacer)
+	ui.sidebar.label(ui.body,"Rivals can bid on unclaimed offers next week. Sign yellow offers now if you can improve supply in time.",12,GREEN)
 	var ready=[]
 	for o in e.offers:
-		var eligible=e.fleet.any(func(b):return sim.suitable(b,o))
-		if eligible and not schedule.has(o.id):schedule[o.id]=sim.quote(o,false)
-		var fit=eligible and schedule[o.id].landed==o.n and not schedule[o.id].other_short
-		var status="%d / %d"%[schedule[o.id].landed,o.n] if eligible else "Needs "+sim.HULLS[sim.HULLS.keys()[o.tier]][0].to_lower()
-		line(ui,[o.city+" • "+o.fruit,status,eta(o.window),"$%.2f"%sim.price(o),"$%d"%schedule[o.id].net if fit else "—"],widths,"add" if fit else "warn")
-		if not fit:ui.body.get_child(-1).add_child(spacer.duplicate())
-		if fit:
+		var card=order_data(sim,o,false,[],false)
+		var style="add" if card.good else ("caution" if card.caution else "warn")
+		var status="%d / %d"%[card.spare if card.spare>=0 else o.n-card.gap,o.n]
+		line(ui,[o.city+" • "+o.fruit,status,eta(o.window),"$%.2f"%sim.price(o),card.summary[4][1]],widths,style)
+		if card.good or (card.caution and sim.insights.haul>0):
 			ready.append(o)
-			ui.sidebar.button(ui.body.get_child(-1),"Sign",ui.invoke.bind(purchase.bind(ui,sim.propose.bind(o))),false,g.s.get("trade_intro","")=="shipping").custom_minimum_size.x=48
-		elif eligible and schedule[o.id].other_short:
-			line(ui,["Signed orders would be %d crates short."%schedule[o.id].other_short],[],"warn")
+			ui.sidebar.button(ui.body.get_child(-1),"Sign" if card.good else "Risk",ui.invoke.bind(purchase.bind(ui,sim.propose.bind(o))),false,card.button.off).custom_minimum_size.x=48
+		else:ui.body.get_child(-1).add_child(spacer.duplicate())
+		if not card.good:line(ui,[card.status],[],style)
+		operation_calendar(ui,card)
 	if not ready:
 		line(ui,["No additional order fits right now. Check the limits above."],[],"warn")
 		return
+func operation_calendar(ui,card):
+	for start in range(0,card.ship.size(),ui.sidebar.DAYS_SHOWN):
+		ui.sidebar.sailing_grid(ui.body,card,GREEN if card.good else RED,start)
+
+func open_bids(g):
+	g.show_page("Shipping")
+	g.ui.sidebar.jump_to_section("Bids")
+
 func purchase(ui,callback):
 	callback.call()
 	ui.sidebar.pending_y=0
@@ -643,16 +806,16 @@ func freight(sim,ui):
 	var g=sim.g
 	var vehicles=g.s.vehicles
 	var haul=sim.insights.haul
-	ui.heading("Supply chain efficiency   /   %d hauled today   •   %d crates/day"%[sim.e.today.get("hauled",0),floori(haul)])
+	ui.heading("Supply chain efficiency   /   %d hauled this week   •   %d crates/week"%[sim.e.today.get("hauled",0),floori(haul)])
 	var coverage=mini(100,floori(100.*haul/sim.insights.rate)) if sim.insights.rate>0 else 0
-	line(ui,["Daily harvest carts can carry","%d%%"%coverage if sim.insights.rate>0 else "No harvest"],[2,1],"add" if coverage==100 else "sub")
+	line(ui,["Weekly harvest carts can carry","%d%%"%coverage if sim.insights.rate>0 else "No harvest"],[2,1],"add" if coverage==100 else "sub")
 	var home=0
 	var drivers=0
 	for i in vehicles.size():
 		if vehicles[i].partner>=0:continue
 		home+=1
 		if sim.route_data[i].driver>=0:drivers+=1
-	line(ui,["Dock vehicles  %d"%home,"Dock drivers  %d / %d"%[drivers,g.workers("farmer").size()],"Capacity %d / week"%floori(haul*7)],[1.,1.25,1.25],"head")
+	line(ui,["Dock vehicles  %d"%home,"Dock drivers  %d / %d"%[drivers,g.workers("farmer").size()],"Capacity %d / 4 weeks"%floori(haul*4)],[1.,1.25,1.25],"head")
 	var road="Stone paving" if sim.e.get("stone",false) else ("Graded dirt" if sim.e.get("grading",false) else "Standard roads")
 	var length=0.
 	var path=sim.road.chain[1]
@@ -667,14 +830,14 @@ func freight(sim,ui):
 		var spec=sim.Routes.RIGS[rig.kind]
 		var info=sim.route_data[i]
 		var dest="Home dock" if rig.partner<0 else g.s.villages[int(rig.partner)].name
-		line(ui,[spec[0]+"   →   "+dest,"$%d/day"%spec[4]],[3,1],"head")
+		line(ui,[spec[0]+"   →   "+dest,"$%d/week"%spec[4]],[3,1],"head")
 		var driver="No driver"
 		if info.driver>=0:
 			var worker=g.workers("farmer")[info.driver]
 			driver="%s  •  Level %d"%[worker.get("name","Farmer"),worker.skills.get("farmer",worker.level)]
-		var moved="No trips today"
+		var moved="No trips this week"
 		if rig.get("spaces_today",0)>0:
-			moved="Today • %d / %d spaces used"%[rig.moved_today,rig.spaces_today]
+			moved="This week • %d / %d spaces used"%[rig.moved_today,rig.spaces_today]
 		line(ui,[driver,moved],[1.,1.3],"sub" if info.driver>=0 else "warn")
 		var state=route_state(sim,i)
 		var last="%d / %d"%[rig.last_load,spec[2]] if rig.has("last_load") else "—"
@@ -694,23 +857,31 @@ func freight(sim,ui):
 				var spur=rig.kind=="train" and not v.get("spur",false)
 				action(ui,"Collect from %s   •   %d crates ready"%[v.name,v.stock]+("   /   $1200 rail spur" if spur else ""),sim.route.bind(i,j),spur and g.s.cash<1200)
 	if home and haul>=sim.insights.rate and sim.insights.rate>0:
-		line(ui,["Home carts can carry the whole daily harvest at current rates."],[],"add")
+		line(ui,["Home carts can carry the whole weekly harvest at current rates."],[],"add")
 	ui.heading("Buy transport   /   full loads with one farmer per vehicle")
 	ui.body.get_child(-1).set_meta("anchor","Vehicles")
+	var board=operations_board(ui)
+	var flow=board.row_of_cards()
+	var staffed=sim.driver_ids().size()<g.workers("farmer").size()
+	if not staffed:board.caption(board,"No free farmer. Rates assume a new level 2 driver.",RED)
 	for kind in sim.Routes.RIGS:
 		var spec=sim.Routes.RIGS[kind]
 		var info=sim.new_route(kind,true)
-		var staffed=sim.driver_ids().size()<g.workers("farmer").size()
 		var ready=not g.sites(spec[5]).is_empty()
-		line(ui,[spec[0],spec[5].capitalize(),"$%d/day"%spec[4]],[1.45,1,1],"head")
-		vehicle_row(ui,kind,spec,info)
-		if not staffed:line(ui,["No free farmer. Rates assume a new level 2 driver."],[],"warn")
 		var need="" if ready else "Build "+spec[5]
 		if kind=="train" and is_inf(info.hours):need="Connect warehouse and dock by rail"
 		var lesson=sim.rig_lesson_requirement(kind)
 		if lesson:need=lesson
 		elif not need and sim.equipment_cost(spec[1])>g.s.cash:need="Short $%d"%(sim.equipment_cost(spec[1])-g.s.cash)
-		action(ui,"Buy "+spec[0]+"   •   $%d"%sim.equipment_cost(spec[1])+("   /   "+need if need else ""),purchase.bind(ui,sim.buy_rig.bind(kind)),need!="" or sim.equipment_cost(spec[1])>g.s.cash)
+		var image=HaulIcon.new()
+		image.kind=kind
+		var tile=board.offer(flow,image,"Buy "+spec[0],purchase.bind(ui,sim.buy_rig.bind(kind)),need!="",need)
+		board.caption(tile,"$%d   •   $%d/week"%[sim.equipment_cost(spec[1]),spec[4]],Paper.INK)
+		var travel="   •   %.2f wk / trip"%(info.hours/24.) if is_finite(info.hours) else ""
+		board.caption(tile,"%d crates"%spec[2]+travel,Paper.INK)
+		board.caption(tile,"%d / week"%floori(info.capacity),GREEN)
+		board.caption(tile,"%d / 4 weeks"%floori(info.capacity*4),GREEN)
+		board.caption(tile,need if need else spec[5].capitalize(),RED if need else Paper.INK)
 	ui.heading("Improvements   /   builder projects")
 	for id in sim.UPGRADES:
 		var spec=sim.UPGRADES[id]
@@ -718,10 +889,12 @@ func freight(sim,ui):
 		var left=g.build.upgrade_eta(id)
 		var done=sim.e.get(id,false)
 		var eta=left if left>=0. else g.build.upgrade_eta("",spec[5])
-		var cost="$%d"%bill.cash
+		var cost="$%d"%g.build.cash_cost(bill)
+		for project in g.s.upgrades:
+			if project.id==id:cost="$%d paid"%project.bill.cash
 		for k in ["wood","stone","metal"]:
 			if bill[k]:cost+=" + %d %s"%[bill[k],k]
-		var time="Needs builder" if is_inf(eta) else Paper.span(eta*60)
+		var time="Needs builder" if is_inf(eta) else "%d wk"%maxi(1,ceili(eta/24.))
 		line(ui,[spec[0],cost,"Complete" if done else time],[1.2,1.3,1.],"head")
 		line(ui,[spec[6]],[],"add" if done else "sub")
 		if done:continue
@@ -735,4 +908,4 @@ func vehicle_row(ui,kind,spec,info):
 	if is_inf(info.hours):
 		line(ui,["%d crates per trip"%spec[2],"No rail route" if kind=="train" else "Check driver & route"],[],"warn",kind)
 	else:
-		line(ui,["Holds %d"%spec[2],"%.2f h / trip"%info.hours,"%d / day"%floori(info.capacity),"%d / week"%floori(info.capacity*7)],[1.,1.2,1.,1.1],"",kind)
+		line(ui,["Holds %d"%spec[2],"%.2f wk / trip"%(info.hours/24.),"%d / week"%floori(info.capacity),"%d / 4 weeks"%floori(info.capacity*4)],[1.,1.2,1.,1.1],"",kind)

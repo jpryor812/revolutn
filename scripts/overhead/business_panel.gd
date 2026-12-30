@@ -806,10 +806,10 @@ func expected_crates(today,stock,note,freshness,lines):
 	column.add_child(grid)
 	label(grid,"",11,GREEN,false).custom_minimum_size.x=128
 	for k in DAYS_SHOWN:
-		var h=label(grid,"Today" if k==0 else "Day %d"%(today+k),12,Color("756343"))
+		var h=label(grid,period_label(today,k),12,Color("756343"))
 		h.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	for line in lines:
-		var total=line[0]=="Exportable left"
+		var total=line[0] in ["Exportable left","Closing inventory"]
 		label(grid,line[0],13 if total else 12,line[2],false)
 		for value in line[1]:
 			var words=str(value)
@@ -1080,7 +1080,7 @@ func ledger_table(i):
 	var head=label(grid,"",12,GREEN,false)
 	head.custom_minimum_size.x=185
 	for k in LEDGER_DAYS:
-		var h=label(grid,("Today" if k==0 else "Day %d"%(i.today+k)),12,GREEN)
+		var h=label(grid,(period_label(i.today,k)),12,GREEN)
 		h.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	var money=func(v,sign_it=false):
 		if v==0: return "—"
@@ -1240,8 +1240,10 @@ func toggle_order(id):
 func days_table(i):
 	var box=PanelContainer.new()
 	var good=i.get("good",true)
-	var ink=GREEN if good else Color("982e22")
-	box.add_theme_stylebox_override("panel",Paper.sheet(Color("efe6cc") if i.get("total",false) else (Color("e9f1e2") if good else Color("fbe5da")),ink,1,6,6))
+	var caution=i.get("caution",false)
+	var ink=GREEN if good else (Color("835300") if caution else Color("982e22"))
+	var paper=Color("e9f1e2") if good else (Color("fff0b5") if caution else Color("fbe5da"))
+	box.add_theme_stylebox_override("panel",Paper.sheet(Color("efe6cc") if i.get("total",false) else paper,ink,1,6,6))
 	body.add_child(box)
 	var column=VBoxContainer.new()
 	box.add_child(column)
@@ -1253,7 +1255,7 @@ func days_table(i):
 	if i.has("contract") and not i.get("always_show",false):
 		var toggle={"text":"Less" if expanded else "Details","do":toggle_order.bind(i.contract.id)}
 		button(top,toggle.text,act.bind(toggle),expanded)
-	if not i.get("button",{}).is_empty() and (expanded or i.button.text not in ["Cancel order","Sign at risk"]):
+	if not i.get("button",{}).is_empty() and (expanded or i.get("calendar_visible",false) or i.button.text not in ["Cancel order","Sign at risk"]):
 		var opt=i.button
 		var b=button(top,opt.text,act.bind(opt),opt.get("on",false),opt.get("off",false),opt.get("tip",""),opt.get("preview",[]))
 		b.size_flags_horizontal=SIZE_SHRINK_END
@@ -1273,8 +1275,8 @@ func days_table(i):
 			label(cell,pair[0],11,Color("655942")).mouse_filter=MOUSE_FILTER_IGNORE
 			label(cell,pair[1],14,ink).mouse_filter=MOUSE_FILTER_IGNORE
 		label(column,i.status,13,ink)
-		if not expanded: return
-		if not good: show_options(column,i)
+		if not expanded and not i.get("calendar_visible",false): return
+		if expanded and not good: show_options(column,i)
 	label(column,i.sub,12,Color("4d4535"))
 	for start in range(0,i.ship.size(),DAYS_SHOWN):
 		sailing_grid(column,i,ink,start)
@@ -1288,7 +1290,7 @@ func sailing_grid(column,i,ink,start):
 	label(grid,"",11,ink,false).custom_minimum_size.x=128
 	var today=i.today if i.has("today") else office.town.day
 	for k in range(start,start+DAYS_SHOWN):
-		var day="Today" if k==0 else "Day %d"%(today+k)
+		var day=period_label(today,k)
 		var h=label(grid,day if k<i.ship.size() else "",12,Color("756343"))
 		h.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	for line in [["Banana shipments\n(crates)",i.ship,false],[i.get("pay_label","Revenue"),i.pay,true]]:
@@ -1553,3 +1555,6 @@ func specialist_rows(t):
 		items=[{"band":"Specialist recruiting"},{"row":"%d deciding   •   %d employed"%[league.s.heroes.filter(league.open).size(),t.present().filter(func(p):return p.get("special",false)).size()],"buttons":[{"text":"View candidates & results   K","do":league.ui.show.bind("Specialists")}]}]
 	else: items=[{"say":"Specialist recruiting opens with company competition."}]
 	return items
+
+func period_label(today,k):
+	return "Today" if k==0 else "Day %d"%(today+k)

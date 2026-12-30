@@ -83,7 +83,7 @@ func sync(g):
 
 func destination(g):
 	var site=g.combat.site
-	if site and site.kind=="cart" and not site.alerted:return site.point(site.WAGON)
+	if site and site.kind=="cart" and (not site.alerted or not g.battle):return site.point(site.WAGON)
 	if g.battle:return Vector3.INF
 	if g.combat.site and g.combat.site.chair:return g.combat.site.chair.global_position
 	if not g.landing.opening:return Vector3.INF

@@ -20,6 +20,13 @@ func run():
 	var sim=g.economy
 	g.s.defense.due=240.
 	g.s.villages.front().partner=true
+	var specialist=g.add_worker("Test specialist","builder",7,true)
+	specialist.contract_share=true
+	specialist.salary=18
+	verify(sim.shares()==4,"Partner gets 3% and specialist gets 1%")
+	specialist.status="captured"
+	verify(sim.shares()==3,"Captured specialist stops collecting shares")
+	specialist.status="active"
 	var order=sim.e.offers[1]
 	g.s.trade_intro="contracts"
 	sim.sign(sim.e.offers[0].id)
@@ -33,7 +40,7 @@ func run():
 	verify("Needs a cart" in g.ui.payment_button.text and not sim.next_payment(),"No fictional cart in a signed order forecast")
 	sim.buy_rig("small")
 	var pay=sim.next_payment()
-	verify(sim.e.today.hauled==0 and pay and pay.crates==100 and pay.remaining==0,"Estimate uses a single Miami sailing")
+	verify(sim.e.today.hauled==0 and pay and pay.crates==100 and pay.remaining==0,"Estimate uses a single New Orleans sailing")
 	if not pay:
 		quit(1)
 		return
@@ -45,14 +52,14 @@ func run():
 	g.s.trade_intro="services"
 	g.show_page("Settlement")
 	await capture("Pending")
-	verify("Miami" in g.ui.payment_button.text and str(pay.net) in g.ui.payment_button.text,"Still tracking Miami from Settlement")
+	verify("New Orleans" in g.ui.payment_button.text and str(pay.net) in g.ui.payment_button.text,"Still tracking New Orleans from Settlement")
 	var rival_before=g.race.standings()
 	for i in 400:
 		if sim.e.get("first_receipt",{}):break
 		g.step(.25)
 		if g.ui.pop.visible and not sim.e.get("first_receipt",{}):g.ui.choose(Callable())
 	var receipt=sim.e.get("first_receipt",{})
-	verify(receipt and receipt.at==pay.at and receipt.net==pay.net and receipt.gross-receipt.shares==receipt.net and receipt.shares>0,"First payout agrees to the quarter hour and dollar after partner share")
+	verify(receipt and receipt.at==pay.at and receipt.net==pay.net and receipt.gross-receipt.shares==receipt.net and receipt.shares==roundi(receipt.gross*.04),"First payout matches the forecast after both shares")
 	verify(g.ui.pop.visible and g.page=="Settlement" and sim.e.signed.is_empty() and g.s.orders==1,"Deposit notice appears on Settlement on order completion")
 	await capture("Receipt")
 	await key(KEY_UP)

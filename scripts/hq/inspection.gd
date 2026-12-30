@@ -1,11 +1,12 @@
 extends RefCounted
 ## Read the live estate book. Shared rates are labelled separately from
-## the selected site's contribution. Dock cargo is separate from storage.
+## the selected site's contribution. Loaded crates reserve storage until departure.
 const C=preload("res://scripts/hq/catalog.gd")
 const PRODUCTS={"lumber":"wood","mill":"wood","quarry":"stone","mine":"metal","foundry":"metal"}
 
 static func destination(kind):
 	match kind:
+		"office":return "Ledger"
 		"dock","shipyard":return "Shipping"
 		"stable","garage","station":return "Logistics"
 		"lab":return "Research"
@@ -13,6 +14,25 @@ static func destination(kind):
 	if kind in PRODUCTS:return "Settlement"
 	if kind in C.GROUPS.Production:return "Production"
 	return ""
+
+# Walking up to a site is a shortcut to its management controls. I and
+# overhead clicks still inspect the individual lot, including its stock.
+static func menu(b):
+	if b.hp<=0:return {"title":"Repairs","page":"Works"}
+	if b.progress<1.:return {"title":"Work queue","page":"Works"}
+	match b.kind:
+		"farm","nursery":return {"title":"Plant trees","page":"Production","section":"farm"}
+		"packing":return {"title":"Packing house","page":"Production","section":"packing"}
+		"small_warehouse","warehouse","depot","cold":return {"title":"Warehouse","page":"Production","section":"small_warehouse"}
+		"shipyard":return {"title":"Fleet & chart","page":"Fleet"}
+		"scout","embassy":return {"title":"Villages","page":"Villages"}
+		"generator","radio":return {"title":"Recruiting","page":"Recruiting"}
+		"school":return {"title":"Hiring","page":"Hiring"}
+	var page=destination(b.kind)
+	if b.kind in C.GROUPS.Village:page="Settlement"
+	if b.kind in C.GROUPS.Defense:page="Defense"
+	var titles={"Ledger":"Company ledger","Production":"Operations","Settlement":"Village needs","Logistics":"Vehicles","Research":"Research lab"}
+	return {"title":titles.get(page,page),"page":page}
 
 static func draw(g,ui,b):
 	var page=destination(b.kind)
@@ -26,7 +46,7 @@ static func draw(g,ui,b):
 		ui.text("Out of service. Choose Repairs to restore it.")
 		next="Works"
 	elif b.progress<1.:
-		ui.row("Repair" if b.has("repair") else "Construction","%d%% complete"%floori(100.*b.progress))
+		ui.row("Repair" if b.has("repair") else "Construction",g.build.site_time_left(b))
 		if not g.workers("builder"):
 			ui.text("Assign a builder to resume work.")
 			next="Hiring"
@@ -35,7 +55,8 @@ static func draw(g,ui,b):
 			next="Works"
 	else:
 		g.economy.recompute()
-		next=details(g,ui,b,page)
+		if b.kind=="office":g.office.display(g,ui)
+		else:next=details(g,ui,b,page)
 	if b.kind in g.economy.STORE_CAPACITY and b.hp>0 and b.progress>=1. and g.economy.stockroom()==0:
 		g.economy.view.storage_actions(g.economy,ui)
 		ui.action("Open "+{"Production":"Operations","Logistics":"Vehicles"}.get(page,page),g.show_page.bind(page))
@@ -56,7 +77,7 @@ static func details(g,ui,b,page):
 	if b.kind in PRODUCTS:
 		var item=PRODUCTS[b.kind]
 		var rate=g.town.trade_totals[item]
-		ui.row(item.capitalize()+" on hand","%d   •   estate +%.1f/day"%[g.s[item],rate])
+		ui.row(item.capitalize()+" on hand","%d   •   estate +%.1f/week"%[g.s[item],rate])
 		if not g.power("builder"):
 			ui.text("Assign a builder to produce materials.")
 			return "Hiring"
@@ -82,14 +103,14 @@ static func details(g,ui,b,page):
 		else:
 			var total=0
 			for sale in sales:total+=sale.income
-			ui.row("At current stock","$%.2f across %d staffed at midnight"%[total,sales[0].staff])
+			ui.row("At current stock","$%.2f across %d staffed at week’s end"%[total,sales[0].staff])
 			if not total:ui.text("No crates left for these shops.")
 		return ""
 	if b.kind=="farm":
 		var fruit=b.get("strain","Gros Michel")
 		var connected=g.sites("packing").any(func(pack):return is_finite(sim.road.segment(g.pos(b),g.pos(pack))[0]))
 		var rate=r.rate*10./maxi(1,r.reachable) if connected else 0.
-		ui.row(fruit,"%.1f crates/day before storage"%rate)
+		ui.row(fruit,"%.1f crates/week before storage"%rate)
 		ui.row("Variety in shared stock","%d crates"%sim.stock(e,fruit))
 		if not connected:
 			ui.text("No route to packing. Add a packing house on this bank or build a bridge.")
@@ -102,11 +123,12 @@ static func details(g,ui,b,page):
 			if store.hp>0. and store.progress>=1.:left=maxi(0,left-sim.STORE_CAPACITY.get(store.kind,0))
 		var capacity=sim.STORE_CAPACITY[b.kind]
 		sim.view.gauge(ui,"Stored here",mini(left,capacity),capacity,"%d / %d crates"%[mini(left,capacity),capacity],left>=capacity)
-		ui.row("Estate storage","%d / %d"%[stored,sim.road.storage])
+		ui.row("Estate storage","%d / %d"%[sim.stock(e),sim.road.storage])
+		if sim.staged(e):ui.row("Reserved for loading","%d crates"%sim.staged(e))
 		ui.action("Open 1 crate   •   +%d bananas"%g.crates.rounds(g),g.combat.equip.bind("ammo"),stored<=0,"Bananas are shared between healing and weapons.")
 	elif page=="Production":
-		if b.kind=="packing":ui.row("Packing capacity","%d crates/day across estate"%floori(r.pack))
-		ui.row("Estate harvest","%d picked today   •   %d stored"%[e.today.picked,stored])
+		if b.kind=="packing":ui.row("Packing capacity","%d crates/week across estate"%floori(r.pack))
+		ui.row("Estate harvest","%d picked this week   •   %d stored"%[e.today.picked,stored])
 	elif page=="Logistics":
 		var staffed=0
 		var home=0
@@ -115,10 +137,10 @@ static func details(g,ui,b,page):
 			home+=1
 			if sim.route_data[i].driver>=0:staffed+=1
 		ui.row("Home route","%d / %d vehicles staffed"%[staffed,home])
-		ui.row("Dock deliveries","%d today   •   %d crates/day capacity"%[e.today.get("hauled",0),floori(r.haul)])
+		ui.row("Dock deliveries","%d this week   •   %d crates/week capacity"%[e.today.get("hauled",0),floori(r.haul)])
 	elif page=="Shipping":
-		ui.row("At dock","%d crates   •   %d shipped today"%[sim.staged(e),e.today.sent])
-		ui.row("Contracts","%d signed   •   %d crates to load"%[e.signed.size(),r.demand])
+		ui.row("At dock","%d crates   •   %d shipped this week"%[sim.staged(e),e.today.sent])
+		ui.row("Planned shipments","%d / %d   •   %d crates to load"%[sim.planned(e).size(),sim.slots(),r.demand])
 	return flow_status(g,ui,page)
 
 static func flow_status(g,ui,page):

@@ -49,6 +49,9 @@ func mount(who:Dictionary,vehicle:String,animals:Array,controls:Array):
 		add_child(lines)
 	idles=false
 	setup(actor)
+	if who.has("livery"):
+		preload("res://scripts/anim/cast_details.gd").dress(actor,who,self)
+		fabric.set_instance_shader_parameter("livery",who.livery)
 	# Coat physics use the feet as a floor. Fold the loose ends
 	# behind a fixed seat so fabric cannot fly up on a freight teleport.
 	cloth=null

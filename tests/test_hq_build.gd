@@ -59,6 +59,9 @@ func run():
 	root.add_child(build)
 	land.setup(self)
 	build.setup(self)
+	s.prepaid=4.
+	check(build.time_left(21.)=="1 Week Left" and build.time_left(22.)=="2 Weeks Left" and build.duration(22.)=="2 wk","Completion estimates count hours already used before the raid")
+	s.prepaid=0.
 	build.choose("dirt")
 	cursor=Vector2(-8,4)
 	click(true,true)
@@ -104,12 +107,15 @@ func run():
 	check(land.zone(forest)=="forest" and land.zone(rock)=="rock","Clearable timber and boulders next to founding land")
 	var tree=build.clearing_task(forest)
 	var ore=build.clearing_task(rock)
-	check(tree.left>=168. and tree.left<=504. and tree.yield_goods.wood>=100 and tree.yield_goods.wood<=300,"Clearing density sets weeks and resource yield")
+	check(tree.left>=20. and tree.left<=60. and tree.yield_goods.wood>=100 and tree.yield_goods.wood<=300,"Clearing density sets weeks and resource yield")
 	cursor=forest
 	build.frame(.1)
 	check(build.message.contains(str(tree.yield_goods.wood)+" wood") and build.message.contains(build.duration(tree.left)),"Preview before the order quotes time and yield")
 	check(build.commit([forest,rock]),"Builders accept forest and boulder clearing")
 	check(not build.commit([rock]),"Clearing queued just once")
+	build.update_timers()
+	check(build.clearing_tags.size()==2 and build.clearing_tags[rock].text.ends_with(build.duration(tree.left+ore.left)),"Rock clearing ETA includes earlier tree clearing")
+	check(land.patch_counts.values().has(1) and land.patch_counts.values().has(3),"Single large resources and clusters coexist")
 	labor.builder=[]
 	var metal=s.metal
 	var wood=s.wood
@@ -129,7 +135,18 @@ func run():
 	check(s.metal==metal+ore.yield_goods.metal and s.stone==stone+ore.yield_goods.stone and land.zone(rock)=="plain","Ore credited and land cleared")
 	build.choose("small_warehouse")
 	var existing=place("warehouse",Vector2(-21,37),1.)
-	check(not build.commit([Vector2(-10,18)]) and build.commit([rock]),"More storage requires a cleared site")
+	check(build.C.ITEMS.small_warehouse.cash==250 and build.C.ITEMS.warehouse.cash==450 and build.C.ITEMS.depot.cash==480,"All three warehouse prices doubled")
+	var regular=s.cash
+	check(build.commit([Vector2(-10,18)]) and s.cash==regular-250 and s.buildings.back().progress==0.,"Second warehouse fits on open ground at normal cost")
+	var order=s.buildings.back()
+	build.set_instant(true)
+	wood=s.wood
+	labor.builder=[]
+	check(build.commit([rock]) and sites("small_warehouse").size()==1 and s.cash==regular-1250 and s.wood==wood-12,"Rush a warehouse for 4x money with unchanged materials and no builders")
+	check(order.progress==0. and not build.can_afford(build.C.ITEMS.small_warehouse,1),"Rush leaves the earlier queue untouched and checks the full price")
+	build.set_instant(false)
+	labor.builder=[1]
+	build.scrap(order)
 	build.scrap(s.buildings.back())
 	s.buildings.erase(existing)
 	var home=place("cottage",Vector2(35,32),1.)

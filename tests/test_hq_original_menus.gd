@@ -21,7 +21,7 @@ func cards():
 	return g.ui.body.find_children("*","PanelContainer",true,false).filter(func(c):
 		if not c.is_visible_in_tree():return false
 		var words=labels(c)
-		return "Listed crates" in words and "Net revenue" in words and "Ship by" in words)
+		return "Listed crates" in words and "Net revenue" in words and "Sailing" in words)
 
 func offer(n):
 	for card in cards():
@@ -33,12 +33,12 @@ func check_forecast():
 	var ledger=g.ui.body.find_child("CrateLedger",true,false)
 	verify(ledger is GridContainer and ledger.columns==7,"Six daily columns beside the row heading")
 	if not ledger or ledger.columns!=7:return
-	verify(g.ui.body.get_child(0).is_ancestor_of(ledger),"Expected crates precede all signed and open contracts")
+	verify(labels(g.ui.body).find("Port and production capacity")<labels(g.ui.body).find("Expected banana crates") and labels(g.ui.body).find("Expected banana crates")<labels(g.ui.body).find("Listed crates"),"Capacity, then forecast, then contracts")
 	var days=g.economy.project(6)
 	var tested=false
 	for row in ledger.get_children():
 		if not row is Label:continue
-		if row.text!=("Closing stock" if g.s.econ.reserve else "Exportable left"):continue
+		if row.text!="Closing inventory":continue
 		tested=true
 		for d in days.size():
 			verify(ledger.get_child(row.get_index()+d+1).text.to_int()==days[d].close,"Real projected ending stock on day %d"%(1+d))
@@ -68,7 +68,7 @@ func check_fleet():
 	verify(is_instance_valid(popup) and popup.is_visible_in_tree(),"Focus opens the original purchase comparison")
 	if is_instance_valid(popup):
 		var words=labels(popup)
-		for field in ["Now","After","Cash","Order slots","Fleet capacity","Contract shortage","Est. profit / day"]:
+		for field in ["Now","After","Cash","Planning slots","Fleet capacity","Contract shortage","Est. profit / week"]:
 			verify(field in words,"Purchase comparison shows "+field)
 		verify("$%d"%(before-cost) in words,"Preview subtracts current purchase price")
 		verify(Rect2(Vector2.ZERO,root.get_visible_rect().size).encloses(popup.get_global_rect()),"Hover preview stays inside the viewport")
@@ -97,8 +97,9 @@ func check_long_orders():
 	var grids=cards().front().find_children("*","GridContainer",true,false)
 	verify(grids.size()==2 and grids.all(func(grid):return grid.get_child_count()==grid.columns*3),"Revenue remains under the right days on a partial second week")
 	sim.e.fleet.append({"kind":"coaster","at":0.,"load":0})
+	g.s.era=1
 	var routes=load("res://scripts/hq/estate_sea_lanes.gd").new(sim)
-	verify(routes.lane_label(routes.destinations.miami)=="steamer • 17 h 45 m","Sea chart matches the fastest eligible ship and arrival tick")
+	verify(routes.lane_label(routes.destinations.miami)=="steamer • 0.74 wk","Sea chart matches the fastest eligible ship and arrival tick")
 
 func run():
 	preload("res://scripts/fx/sfx.gd").muted=true
@@ -145,12 +146,14 @@ func run():
 		var safe=offer(37).get_theme_stylebox("panel").bg_color
 		var danger=offer(301).get_theme_stylebox("panel").bg_color
 		verify(safe.g>safe.r and danger.r>danger.g,"Covered order is green and risky order is red")
+		verify(button(offer(301),"Details")!=null and "Sailing / needed" in labels(offer(301)) and "Net payment" in labels(offer(37)),"Calendar visible before expanding even on blocked orders")
+		await click(button(offer(301),"Details"))
 		var detail=labels(offer(301))
 		verify("What could change this forecast?" in detail and "Net revenue" in detail,"Risk details explain alternatives and the sailing calendar")
-		verify(button(offer(301),"Sign").disabled and not button(offer(301),"Less"),"Cannot sign beyond eligible fleet capacity")
+		verify(button(offer(301),"Sign").disabled and button(offer(301),"Less")!=null,"Cannot sign beyond eligible fleet capacity")
 		verify(detail.any(func(w):return "141 more spaces" in w),"Precise capacity shortfall shown")
 		layout("Risk")
-		verify("Net revenue" in labels(offer(37)) and not "Gross" in labels(offer(37)) and not sim.e.signed,"Net calendar always visible on unsigned offers")
+		verify("Net revenue" in labels(offer(37)) and not "Gross" in labels(offer(37)) and not sim.e.signed,"Net revenue visible on compact offers")
 		await click(button(offer(37),"Sign"))
 		verify(sim.e.signed.size()==1 and sim.e.signed[0].id==ready.id,"The selected card signs its own order")
 		await check_forecast()

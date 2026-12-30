@@ -38,7 +38,8 @@ static func assignments(guards,buildings,planned=false):
 static func bonus(guards,buildings,planned=false):
 	var total=0
 	for post in assignments(guards,buildings,planned).values():
-		total+=3 if post.kind=="tower" else 2
+		# Guard levels already contribute once, whichever post they occupy.
+		if post.kind=="gatling":total+=2
 	return total
 
 static func lookout(guards,buildings):

@@ -6,19 +6,21 @@ var width:int
 var origin:Vector2
 var wear:ImageTexture
 var previous=[]
+var previous_clearing=-1
 
 func _init(nw:Vector2,span:int):
 	origin=nw
 	width=span+1
 	wear=ImageTexture.create_from_image(Image.create_empty(width,width,false,Image.FORMAT_R8))
 
-func update_yards(buildings:Array,gardens:Array,disabled:Transform3D):
+func update_yards(buildings:Array,gardens:Array,disabled:Transform3D,cleared:Dictionary={}):
 	var footprints=[]
 	for b in buildings:
 		var size=Site.size_of(b)
 		footprints.append(Rect2(Vector2(b.x,b.z)-size*.5,size))
 	# Construction progress and damage don't move a footprint.
-	if footprints==previous:return
+	if footprints==previous and previous_clearing==hash(cleared):return
+	previous_clearing=hash(cleared)
 	previous=footprints
 	var pixels=PackedByteArray()
 	pixels.resize(width*width)
@@ -38,7 +40,7 @@ func update_yards(buildings:Array,gardens:Array,disabled:Transform3D):
 	# including those along distant banks. Resource tiles are handled separately.
 	for plant in gardens:
 		var cell=Vector2i((plant[3]-origin).round())
-		var hidden=pixels[cell.y*width+cell.x]>165
+		var hidden=pixels[cell.y*width+cell.x]>165 or (plant.size()>5 and cleared.has(plant[5]))
 		if hidden==plant[4]:continue
 		plant[4]=hidden
 		plant[0].set_instance_transform(plant[1],disabled if hidden else plant[2])

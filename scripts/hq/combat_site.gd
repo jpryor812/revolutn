@@ -8,11 +8,13 @@ const Square=preload("res://scripts/town/council_square.gd")
 const FLAG=Vector2(0,-8)
 const WAGON=Vector2(0,-23)
 var chair
+var council_sign
 var shapes=[]
 var heights={}
 var kind=""
 var limits=Rect2i(-55,-52,111,105)
 var approach=Vector2.UP
+var wagon_sign
 var alerted=false
 var last_seen=Vector3.ZERO
 
@@ -74,9 +76,16 @@ func council(decor,index):
 	chair=Actor.new()
 	add_child(chair)
 	chair.position=point(FLAG)
-	chair.outfit("villager",1,{"name":"Council chair"})
+	var chief=preload("res://scripts/town/recruit_portrait.gd").elder(index)
+	chief.name="Village matriarch"
+	chair.outfit("matriarch",1,chief)
 	chair.rotation.y=PI
-	sign_at(Vector3(0,3.8,-8),"E   •   Meet the council")
+	council_sign=sign_at(Vector3(0,3.8,-8),"E   •   Meet the matriarch")
+
+func await_pact():
+	chair.show()
+	council_sign.text="E   •   Discuss the partnership"
+	council_sign.show()
 
 func convoy():
 	# Horse, supply boxes and red pennant from town/trail_events.update_convoy.
@@ -95,7 +104,8 @@ func convoy():
 	Art._box(wagon,Vector3(.08,.7,1.1),"b6392c",Vector3(.65,3,-.5))
 	obstacle(Rect2(WAGON-Vector2(1,1.1),Vector2(2,2.2)),1.55)
 	obstacle(Rect2(Vector2(horse.global_position.x,horse.global_position.z)-Vector2(.52,.8),Vector2(1.04,1.6)),1.7)
-	sign_at(point(WAGON)+Vector3.UP*3.9,"GOVERNMENT FREIGHT").visibility_range_end=30.
+	wagon_sign=sign_at(point(WAGON)+Vector3.UP*3.9,"GOVERNMENT FREIGHT")
+	wagon_sign.visibility_range_end=30.
 
 func make(which,district="farm",index=0):
 	kind=which

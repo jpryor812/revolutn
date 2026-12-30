@@ -1,10 +1,12 @@
 extends "res://scripts/overhead/business_panel.gd"
+const Perks=preload("res://scripts/hq/specialist_perks.gd")
+const Payroll=preload("res://scripts/hq/payroll.gd")
 const EstateTime=preload("res://scripts/hq/estate_time.gd")
 ## The estate uses the original journal's widgets. Only the data and actions
 ## change here. No open-world town or second simulation runs behind the panel.
 const ALIASES={"Tasks in progress":"History","Lab":"Research","Markets":"Market","Missions":"Villages","Specialists":"Recruiting","Revolution":"Republic"}
 const SHORT=["Farm","Build","Guard","Scout","Sales","Lab","Radio"]
-const UNITS=["Crates/day","Work rate","Def. · aim","Search","Price + qty","Days saved","Each hire"]
+const UNITS=["Crates/week","Work rate","Def. · aim","Search","Price + qty","Weeks saved","Each hire"]
 # Keep the original Business Journal hierarchy, including its two rows,
 # group buttons, icons and notification dots. Translate only estate page IDs.
 const PAGES={
@@ -132,7 +134,9 @@ func select_page(key):
 	if page!=key:positions[page]=scroll.scroll_vertical
 	pending_y=0 if key in ["Production","Logistics"] else positions.get(key,0)
 	page=key
-	anchor="op_Logistics" if key=="Logistics" else "Offers" if key=="Shipping" and game.s.get("trade_intro","")=="contracts" else ""
+	anchor="Offers" if key=="Shipping" and game.s.get("trade_intro","")=="contracts" else ""
+	if key in ["Production","Logistics"] and game.economy.view.expanded:
+		anchor="op_"+game.economy.view.expanded
 	navigation.visible=not game.landing.opening
 	links.visible=navigation.visible
 	navigation.visible=links.visible and PAGES[group_of(key)].size()>1
@@ -153,7 +157,7 @@ func update_badges():
 	if not links.visible:return
 	var s=game.s
 	var alerts={
-		"Shipping":s.econ.offers.map(func(o):return o.id),
+		"Shipping":s.econ.offers.map(func(o):return o.id)+s.econ.auctions.filter(func(o):return o.source!=0).map(func(o):return o.id),
 		"Hiring":game.workers("idle").map(func(p):return p.id),
 		"Villages":s.villages.filter(func(v):return v.seen and not v.partner).map(func(v):return v.name),
 		"Defense":[s.defense.due] if s.defense.get("warned",false) or s.defense.get("orders",false) else [],
@@ -246,15 +250,15 @@ func research_tree():
 
 func job_output(role,lv,p):
 	match role:
-		"farmer":return "%d/day"%(65+15*lv)
+		"farmer":return "%d/week"%(65+15*lv)
 		"builder":return "+%d%%"%(5*lv)
-		"guard":return "+%d · %d%%"%[lv,20+5*lv]
+		"guard":return "+%d · %d%%"%[lv,Perks.guard_accuracy(game.s,lv)]
 		"salesperson":
-			if p.role==role and plan.focus(p)!="shipping":return "%d cr/d"%(4+lv)
+			if p.role==role and plan.focus(p)!="shipping":return "%d cr/wk"%(4+lv)
 			return "+%d%%"%lv
 		"scout":return EstateTime.days(game.council.survey_hours(plan.focus(p) if p.role==role else "village",lv))
 		"recruiter":return EstateTime.days(game.race.recruit_hours(lv))
-		_:return "−%d d"%EstateTime.research_bonus(lv) if lv>1 else "0 d"
+		_:return "−%d wk"%EstateTime.research_bonus(lv) if lv>1 else "0 wk"
 
 func projected_defense(roster):
 	var guards=plan.workers(roster,"guard")
@@ -269,7 +273,7 @@ func move_effect(p,target):
 	var next=p.duplicate()
 	plan.apply_row(next,[target,""])
 	var defense=projected_defense(roster.map(func(person):return next if person.id==p.id else person))
-	var pay=plan.wages(roster)-p.get("salary",2+p.level)+p.get("salary",2+p.skills.get(target,1))
+	var pay=plan.wages(roster)-Payroll.wage(p)+Payroll.wage(p,p.skills.get(target,1))
 	return {"base":base,"picking":floori(base*game.economy.insights.pick_factor),"defense":defense,"pay":pay}
 
 func builder_rate(level):
@@ -295,27 +299,27 @@ func estate_preview(request):
 		var n=crew.size()
 		var power=plan.power(crew)
 		if job=="farmer":
-			rows.append(["Picking base / day",base,effect.base])
+			rows.append(["Picking base / week",base,effect.base])
 		elif job=="guard":
 			rows.append(["Defense",projected_defense(roster),effect.defense])
 		elif job=="salesperson":
 			if p.role==job and plan.focus(p)!="shipping":
-				rows.append(["Shop crates / day",4+level,0])
+				rows.append(["Shop crates / week",4+level,0])
 			else:
 				var sales=plan.power(crew.filter(func(w):return plan.focus(w)=="shipping"))
-				rows.append(["Price & volume after 7 days","+%d%%"%sales,"+%d%%"%(sales+delta*level)])
+				rows.append(["Price & volume after 7 weeks","+%d%%"%sales,"+%d%%"%(sales+delta*level)])
 		elif job=="builder":
 			rows.append(["Build hours / hour","%.2f"%builder_rate(power),"%.2f"%builder_rate(power+delta*level)])
 		elif job=="botanist":
 			var fruit=game.town.desk.target
-			rows.append(["Research days",game.town.research_days(fruit,power,n) if power else "—",game.town.research_days(fruit,power+delta*level,n+delta) if power+delta*level else "—"])
+			rows.append(["Research weeks",game.town.research_days(fruit,power,n) if power else "—",game.town.research_days(fruit,power+delta*level,n+delta) if power+delta*level else "—"])
 		else:
 			rows.append([job.capitalize()+" crew",n,n+delta])
-			rows.append(["Days per search" if job=="scout" else "Days per hire",job_output(job,level,p) if delta<0 else "—",job_output(job,level,p) if delta>0 else "—"])
+			rows.append(["Weeks per search" if job=="scout" else "Weeks per hire",job_output(job,level,p) if delta<0 else "—",job_output(job,level,p) if delta>0 else "—"])
 	if "farmer" in [p.role,target]:
-		rows.append(["After travel / day",floori(base*r.pick_factor),effect.picking])
-		rows.append(["Reachable crop / day",floori(r.crop),floori(r.crop)])
-	rows.append(["Staff wages / day",plan.wages(roster),effect.pay])
+		rows.append(["After travel / week",floori(base*r.pick_factor),effect.picking])
+		rows.append(["Reachable crop / week",floori(r.crop),floori(r.crop)])
+	rows.append(["Staff wages / week",plan.wages(roster),effect.pay])
 	return {"title":p.name+"   →   "+target.capitalize(),"cost":0,"rows":rows,"note":game.town.JOBS[target],"footnote":"Signed orders keep their original price." if "salesperson" in [p.role,target] else ""}
 
 func suggest_guard(people,arrivals):
@@ -329,7 +333,7 @@ func suggest_guard(people,arrivals):
 		if after.base*r.pick_factor<r.crop:continue
 		var ui=game.ui
 		ui.text("The remaining farmers can pick the full crop. You can keep these jobs or add a guard.")
-		game.economy.view.line(ui,["After travel  %d → %d"%[floori(r.farm),after.picking],"Defense  %d → %d"%[game.town.defense,after.defense],"Pay / day  $%d → $%d"%[game.wages(),after.pay]],[1.25,1.,1.2],"add")
+		game.economy.view.line(ui,["After travel  %d → %d"%[floori(r.farm),after.picking],"Defense  %d → %d"%[game.town.defense,after.defense],"Pay / week  $%d → $%d"%[game.wages(),after.pay]],[1.25,1.,1.2],"add")
 		ui.action("Optional   •   Move %s from Farm to Guard"%p.name,assign_job.bind(p,"guard"))
 		return
 
@@ -355,7 +359,7 @@ func total_box(parent,words,tip,heading,first,highlight=false):
 func review_assignments(idle,people,arrivals):
 	var ui=game.ui
 	ui.heading("Hiring   /   Review assignments")
-	ui.text("Click a job in a resident’s row to switch their assignment. Click the green job again to leave them free. Compare the team output and daily wages at the bottom. Select a column heading to revisit its level tables.")
+	ui.text("Click a job in a resident’s row to switch their assignment. Click the green job again to leave them free. Compare the team output and weekly wages at the bottom. Select a column heading to revisit its level tables.")
 	if idle:
 		ui.text("Choose a job for "+", ".join(idle.map(func(p):return p.name))+" before confirming.")
 		return
@@ -376,25 +380,25 @@ func hiring_chart():
 		people=roster.filter(func(p):return p.id in idle_ids)+roster.filter(func(p):return p.id not in idle_ids)
 	var intro=game.landing.stage=="hiring"
 	var idle=plan.workers(roster,"idle")
-	ui.heading("Workforce    /    %d employed    •    %d free    •    $%d per day"%[game.workers_available()-idle.size(),idle.size(),plan.wages(roster)])
+	ui.heading("Workforce    /    %d employed    •    %d free    •    $%d per week"%[game.workers_available()-idle.size(),idle.size(),plan.wages(roster)])
 	var lesson=s.get("job_lesson",0) if intro and s.get("job_lesson",0)<7 else ui.coach.review
 	var teaching=lesson>=0 and lesson<jobs.size()
 	if teaching:ui.teach(ui.coach.lesson.bind(game,ui))
 	var r=game.economy.insights
 	var crew=plan.workers(roster,"farmer")
 	var base=crew.size()*65+15*plan.power(crew)
-	game.economy.view.line(ui,["Picking  %d / day"%floori(base*r.pick_factor),"Defense  %d"%projected_defense(roster),"Wages  $%d / day"%plan.wages(roster)],[1.,1.,1.],"head")
+	game.economy.view.line(ui,["Picking  %d / week"%floori(base*r.pick_factor),"Defense  %d"%projected_defense(roster),"Wages  $%d / week"%plan.wages(roster)],[1.,1.,1.],"head")
 	if not teaching:
-		label(body,"Click a job to plan a change. Click a scout or salesperson’s name to switch duties. Confirm locks changed rows for 24 hours. Leaving discards edits.",12,GREEN)
+		label(body,"Click a job to plan a change. Click a scout or salesperson’s name to switch duties. Confirm locks changed rows for one week. Leaving discards edits.",12,GREEN)
 		if plan.message:ui.text(plan.message)
 		if plan.edits:
-			ui.text("Previewing %d changes   •   Pay $%d → $%d/day   •   Defense %d → %d"%[plan.edits.size(),game.wages(),plan.wages(roster),game.town.defense,projected_defense(roster)])
+			ui.text("Previewing %d changes   •   Pay $%d → $%d/week   •   Defense %d → %d"%[plan.edits.size(),game.wages(),plan.wages(roster),game.town.defense,projected_defense(roster)])
 	if intro and not teaching:
 		ui.teach(review_assignments.bind(idle,people,arrivals))
 		ui.buttons([["Confirm jobs   •   Walk to office",confirm_jobs,not idle.is_empty(),"",true],["Confirm and go straight to the office",confirm_jobs.bind(true),not idle.is_empty()]])
 	if intro and plan.edits and not teaching:ui.action("Discard changes",plan.clear)
 	if not intro:ui.buttons([["Confirm assignments",confirm_jobs,plan.edits.is_empty(),"",true],["Discard changes",plan.clear,plan.edits.is_empty()]])
-	var layout=staff_layout(jobs.size(),94)
+	var layout=staff_layout(jobs.size(),124)
 	var names=layout[0]
 	var grid=layout[1]
 	var titles=["Resident / job"]
@@ -418,10 +422,10 @@ func hiring_chart():
 			l.custom_minimum_size.y=40
 	for p in people:
 		var locked=p.status!="active" or game.town.locked(p)
-		var wage=p.get("salary",2+int(p.level)) if p.status!="captured" else 0
+		var wage=Payroll.wage(p)
 		var state=p.role.capitalize() if p.status=="active" else p.status.capitalize()
-		var info="%s   •   %s   •   $%d/day"%[p.name,state,wage]
-		if game.town.locked(p):info+="\nShift ends in %.1f h"%(game.town.SHIFT-game.now()+p.shift)
+		var info="%s   •   %s   •   $%d/week"%[p.name,state,wage]
+		if game.town.locked(p):info+="\nAvailable to reassign next week"
 		if p.role!="idle" and p.level<game.town.MAX_SKILL:
 			info+="\nNext level in %d work hours"%ceili((120.*p.level-p.get("training",{}).get(p.role,0.))/game.town.training_speed())
 		var toggle=p.role in ["salesperson","scout"] and p.status=="active"
@@ -430,17 +434,26 @@ func hiring_chart():
 			info+="\nClick the name to cycle duties. Each shop needs a separate salesperson." if p.role=="salesperson" else "\nClick the name to swap searches. Search progress stays with the assignment."
 		if p.get("pledged_role",""):info+="\nPromised job • "+p.pledged_role.capitalize()
 		var words=("★ " if p.special else "")+p.name+(" ↻" if toggle else "")+"\n"+state
+		var strip=HBoxContainer.new()
+		names.add_child(strip)
+		strip.add_theme_constant_override("separation",1)
+		var portrait=preload("res://scripts/town/recruit_portrait.gd").new()
+		portrait.person=p
+		portrait.custom_minimum_size=Vector2(32,32)
+		portrait.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		strip.add_child(portrait)
 		var person
 		if toggle:
-			person=button(names,words,ui.invoke.bind(plan.toggle.bind(game,p)),false,locked and not (p.role=="scout" and plan.guided_scout(game,p)),info)
+			person=button(strip,words,ui.invoke.bind(plan.toggle.bind(game,p)),false,locked and not (p.role=="scout" and plan.guided_scout(game,p)),info)
 			person.add_theme_font_size_override("font_size",11)
 		else:
-			person=label(names,words,11,Paper.INK)
+			person=label(strip,words,11,Paper.INK)
 			person.autowrap_mode=TextServer.AUTOWRAP_OFF
 			person.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 			person.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 			person.mouse_filter=MOUSE_FILTER_PASS
 		person.add_theme_stylebox_override("normal",Paper.sheet(Color("fac744") if plan.edits.has(p.id) else Color("ead8ab"),Color("b19c73"),1,2,3))
+		person.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		person.clip_text=true
 		person.custom_minimum_size.y=40
 		person.tooltip_text=info
@@ -450,11 +463,11 @@ func hiring_chart():
 			var target="idle" if active else job
 			var blocked=locked and not (target=="scout" and plan.guided_scout(game,p))
 			var lv=int(p.skills.get(job,1))
-			var price=p.get("salary",2+lv)
+			var price=Payroll.wage(p,lv)
 			var tip=info+"\n"+job.capitalize()+"   •   "+game.town.JOBS[job] if blocked else info
 			var benefit=job_output(job,lv,p)
-			if job=="guard":benefit="+%d defense   •   %d%% aim"%[lv,20+5*lv]
-			tip+="\n%s L%d   •   %s   •   $%d/day"%[job.capitalize(),lv,benefit,price]
+			if job=="guard":benefit="+%d defense   •   %d%% aim"%[lv,Perks.guard_accuracy(game.s,lv)]
+			tip+="\n%s L%d   •   %s   •   $%d/week"%[job.capitalize(),lv,benefit,price]
 			var b=staff_cell(grid,"%s\n%sL%d · $%d"%[job_output(job,lv,p),"✓ " if active else "",lv,price],ui.invoke.bind(assign_job.bind(p,target)),active,blocked,tip,[] if blocked or teaching else [p,target],0,40,11)
 			if teaching and job==jobs[lesson]:
 				for style in ["normal","disabled"]:
@@ -466,7 +479,7 @@ func hiring_chart():
 			b.set_meta("person",p.id)
 			b.set_meta("job",job)
 	total_box(names,"Team\noutput","Active residents in each role",true,true)
-	total_box(names,"Wages $%d"%plan.wages(roster),"All daily wages, including unassigned residents",false,true)
+	total_box(names,"Wages $%d"%plan.wages(roster),"All weekly wages, including unassigned residents",false,true)
 	for job in jobs:
 		var team=plan.workers(roster,job)
 		var n=team.size()
@@ -474,15 +487,15 @@ func hiring_chart():
 		var total="—"
 		if n:
 			match job:
-				"farmer":total="%d crates\nper day\nbase harvest"%base
-				"guard":total="+%d defense\n%d%% avg.\naccuracy"%[level,roundi(20.+5.*level/n)]
+				"farmer":total="%d crates\nper week\nbase harvest"%base
+				"guard":total="+%d defense\n%d%% avg.\naccuracy"%[level,roundi(Perks.guard_accuracy(game.s,float(level)/n))]
 				"builder":total="%.2f×\nbuild speed"%builder_rate(level)
 				"salesperson":
 					var shops=0
 					for w in team:
 						if plan.focus(w)!="shipping":shops+=4+w.level
-					total="+%d%% price\n& quantity"%plan.shipping(team)+("\n%d shop cr/d"%shops if shops else "")
-				"botanist":total="−%d days\nresearch%s"%[EstateTime.research_bonus(level,n),"\nNeeds lab" if not game.town.count("lab") else ""]
+					total="+%d%% price\n& quantity"%plan.shipping(team)+("\n%d shop cr/wk"%shops if shops else "")
+				"botanist":total="−%d weeks\nresearch%s"%[EstateTime.research_bonus(level,n),"\nNeeds lab" if not game.town.count("lab") else ""]
 				"scout":
 					var times=[]
 					for worker in team:
@@ -495,14 +508,14 @@ func hiring_chart():
 	for job in jobs:
 		var due=0
 		for p in people:
-			if p.role==job and p.status!="captured":due+=p.get("salary",2+p.level)
-		total_box(grid,"$%d"%due,job.capitalize()+" wages per day",false,false,teaching and job==jobs[lesson])
+			if p.role==job and p.status!="captured":due+=Payroll.wage(p)
+		total_box(grid,"$%d"%due,job.capitalize()+" wages per week",false,false,teaching and job==jobs[lesson])
 	var salescrew=plan.workers(roster,"salesperson")
-	ui.text("Shipping • +%.1f%% rolling average → +%d%% after 7 days at this staffing. Shop cells show maximum crates sold per day before demand and stock limits."%[game.town.sales_bonus(),plan.shipping(salescrew)])
+	ui.text("Shipping • +%.1f%% rolling average → +%d%% after 7 weeks at this staffing. Shop cells show maximum crates sold per week before demand and stock limits."%[game.town.sales_bonus(),plan.shipping(salescrew)])
 	var summary=[]
 	for job in jobs:
 		var note=game.town.JOBS[job]
-		if job=="farmer":note+=" After travel and bonuses the team can pick %d crates/day. The reachable crop supplies %d."%[floori(base*r.pick_factor),floori(r.crop)]
+		if job=="farmer":note+=" After travel and bonuses the team can pick %d crates/week. The reachable crop supplies %d."%[floori(base*r.pick_factor),floori(r.crop)]
 		summary.append([job.capitalize(),note])
 	ui.heading("Jobs   /   What each level adds")
 	for item in summary:
@@ -546,9 +559,12 @@ func estate_ledger():
 		balance+=i.profit[k]
 		i.cash.append(balance)
 	i.revenue=[["Signed deliveries",exports],["Local shops",storefronts],["Other receipts",other]]
-	i.expenses=[["Paid today incl. wages",costs],["Upcoming wages",payroll],["Fleet upkeep",fleet],["Partner villages",shares],["Late deliveries",fees]]
+	i.expenses=[["Paid this week incl. wages",costs],["Upcoming wages",payroll],["Fleet upkeep",fleet],["Contract shares",shares],["Late deliveries",fees]]
 	for kind in sim.SUPPLIES:
 		var units=sim.stock(sim.e) if kind=="crates" else s[kind]
 		i.goods.append(["Banana crates" if kind=="crates" else kind.capitalize(),units,sim.lot_price(kind,units)])
 	ledger_table(i)
-	label(body,"End of day estimates at current staffing and signed orders. Includes projected shop sales. Excludes raids. Goods valued at dock prices.",12,Paper.INK)
+	label(body,"Wages, upkeep and shop sales post as the next week opens. Estimates include signed orders and exclude raids. Goods use dock prices.",12,Paper.INK)
+
+func period_label(today,k):
+	return "Week %d"%(today+k)

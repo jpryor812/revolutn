@@ -14,6 +14,7 @@ func run():
 	var t=g.town
 	var s=g.s
 	var d=t.desk
+	s.defense.due=INF
 	check(s.people.size()==12 and s.beds==12 and s.food==14 and s.water==14 and s.happy==50 and s.short_since<0,"Opening needs covered")
 	g.show_page("Hiring")
 	check(g.ui.body.find_children("*","Button",true,false).filter(func(b):return b.has_meta("person")).size()==g.s.people.size()*(g.ROLES.size()-1),"Roster renders every job for each citizen")
@@ -41,6 +42,11 @@ func run():
 	var church=g.place("church",Vector2(52,20),.75)
 	t.tick(.25)
 	check(s.happy==50 and d.petition,"Scaffolding does not count")
+	check(t.queued_services().happy==12,"Planned happiness includes the requested church and the pending reward")
+	var deadline=d.petition.by
+	d.petition.by=g.now()+.25
+	check(t.queued_services().happy==8,"Do not promise a petition reward after its deadline")
+	d.petition.by=deadline
 	church.progress=1.
 	t.tick(.25)
 	check(s.happy==62 and d.petition.is_empty(),"Church gives 8 plus 4 when requested")
@@ -50,6 +56,7 @@ func run():
 	church.hp=100.
 	t.stats()
 	check(s.happy==62,"Repair recovers service")
+	s.hour+=24.
 	d.next=g.now()
 	t.tick(.25)
 	s.hour+=72.
@@ -126,11 +133,15 @@ func run():
 	g.add_worker("Extra","farmer",2)
 	g.add_worker("Leaver","farmer",2)
 	t.stats()
-	s.hour+=71.75
+	s.hour+=72.
 	t.tick(.25)
-	check(g.population()==15 and "1 h until departure" in t.condition_line(),"Full 72 hours to remedy a shortage")
+	check(g.population()==15 and "2 wk until departure" in t.condition_line(),"First worker stays past the ordinary three-week deadline")
+	s.hour+=47.75
+	t.tick(.25)
+	check(g.population()==15 and "1 wk until departure" in t.condition_line(),"Full five weeks to remedy a shortage")
 	s.hour+=.25
 	t.tick(.25)
+	check(t.departure_grace()==72.,"Later shortages allow three weeks")
 	check(g.population()==14 and s.people.back().name=="Extra" and s.short_since<0,"One departure at deadline restores coverage")
 	g.s.econ.picked=1000
 	t.celebrate()
@@ -183,6 +194,7 @@ func run():
 	check(d.petition.get("kind","")!="church","A church already under construction blocks duplicate church petitions")
 	s.buildings.erase(site)
 	d.petition={}
+	s.hour+=24.
 	d.last=""
 	d.next=g.now()
 	t.stats()

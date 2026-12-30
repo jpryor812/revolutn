@@ -4,6 +4,75 @@
 
 You arrive with $8,000 and meet ten residents. Two more arrive after the first successful defense. The headquarters scene opens by default. Your scouts find villages. You can travel to a council or fight a convoy without crossing an open world.
 
+### Weekly turns
+
+A turn lasts one week. The campaign is balanced for roughly 100–150 turns, with 52 weeks per year. There is no forced cutoff. Walk around or plan in the journal for as long as you want. Workers and carts animate while the accounts stay still.
+
+Press **T** or the green button to review the next action. Choose **End week** to skip reviews. You can go back if the confirmation lists something you missed. Finishing the week resolves the crew’s work, shipments, wages, events and rival decisions. The weekly report has a single button. Follow it through bid results, specialist decisions and scout reports until you return to planning. In **Company → Ledger**, reopen the last report or switch **Auto report** off for a short notification. Unspent skill points appear as **Upgrade character**. Rivals can profit from unsigned offers. Buyers they pass on appear on your next board.
+
+Regular workers earn $12 per week at level 1 and another $4 per level. The opening crew of twelve costs $192 a week. Idle workers still draw wages. Specialists keep their negotiated weekly salary. New promises cost $300 for a band, $750 for a statue, $1,500 for a house and $2,700 for a boat. Existing promises keep their quoted prices. You pay half immediately and the balance only if the specialist signs with you. You lose the deposit if another company wins. You may also promise a share of contract sales. Local shop sales are exempt.
+
+During a raid warning you take control on foot. Each preparation hour lasts 24 seconds. A staffed lookout gives two hours, a mountain partner four, and a radio tower six. Without warning infrastructure you get half an hour. Place barriers with **B**, reassign workers or issue weapons. Press **T** to fight early. Preparations use part of the upcoming week’s building time. Battles and supply cart missions play in real time while the campaign calendar waits.
+
+With two active guards you can delegate minor home raids or send a patrol after a freight escort of up to eight soldiers. One guard stays home during an ambush. Check the odds before committing. Losing a delegated raid costs up to $75 per attacker. A failed ambush loses the cargo opportunity. You still lead the tutorial encounters, major defenses, village fights and palace assault.
+
+You start with 60 bananas. During a home raid, follow the low-ammunition marker to a stocked warehouse and press **O** to open a crate. One crate normally provides 30 rounds. Look for raiders advancing under covering fire. Stop a carrier before the escape point to save a resident or reclaim a crate. Recover captured residents in **Defense** for $500 each. The founder skill **Too Big to Fail** grants $2,000 once.
+
+See [campaign balance and test scenarios](docs/WEEKLY_BALANCE.md) for measured pacing and simulation limits.
+
+### Exclusive contracts and sealed bids
+
+In **Commerce → Shipping**, the plantation starts with two exclusive buyers. Regional offices receive three and later offices receive four. The founder skill for extra offers adds one up to four. From Industrial onward, that skill adds $1.25 per crate to the fourth exclusive. Ship larger orders with several vessels sailing together.
+
+Sign an exclusive before ending the week or the other three companies can bid for it next week. You cannot bid on your own declined offers. Check **Competitive contracts** from Week 2 onward. Browse up to eight offers by default and expand the list for the rest.
+
+Set a price per crate in $0.05 steps, up to the buyer’s maximum. Edit or withdraw any time before the week closes. Lowest price wins, with a random draw for ties. Sales staff improve exclusive terms only. When nobody bids, the buyer leaves.
+
+You can plan two shipments with one ship, or four with two or more ships. When a convoy leaves, its order moves to **At sea** and frees a slot immediately. **Every win is binding.** Extra wins wait for a slot, with the deadline running from the award. Missed crates incur a 10% penalty on their contract value. Losing a bid costs nothing.
+
+Shipping shows the same capacity chart as Operations above the six-week inventory forecast. The buttons in **Improve** open the matching controls for planting, hiring, packing, storage, vehicles, ships and contracts. The blue row shows shipments if your bids win. Select **Signed only** to leave these out of stock and payments, or preview all wins together to spot conflicts. Signing, bidding and withdrawing update the calendar immediately. The potential net on each card assumes full delivery. A shortfall appears in parentheses on the last safe sailing week. A missed payment deadline triggers the separate penalty.
+
+Check **Bid history** in Shipping or **View bid results** after the weekly report. Each row shows the winner, winning price and your own price. Hover over the order to see who passed on it and its original ceiling. Losing rival prices stay private. The average discount is the percentage below each buyer’s maximum, averaged over that company’s wins in the most recent eight rounds through the selected week.
+
+### Rival companies
+
+Select any of the three company leaders at the upper right in overhead view, or open **Republic → Competition**. The public score tracks revolutionary milestones out of 25. Select **Visit harbor** and drag or use WASD to explore. Scroll to zoom. Escape returns to the meeting, then to your estate. Rival ships carry real orders and leave empty berths until the convoy returns. Farms, housing, commercial buildings and docks reflect each company’s expansion.
+
+In **Trade**, select items from either inventory. The center shows what you receive and give. Edit quantities or remove a line with **×**. You can trade wood, stone, metal, ordinary employees and cash. A transferred employee keeps their skills and joins your company idle. Give them a job in Hiring. Rivals offer up to three volunteers per week.
+
+From Week 3, look for **Offer** beside a leader or **Review trade offer** on the weekly action button. The city sends a proposal roughly every 3–5 weeks across the three companies. Urgent events can postpone delivery. Read the terms under **You receive** and **You give**. Accept, decline, or edit the amounts to make a counteroffer. **Restore offer** retrieves the original terms. Leaving a meeting keeps the original offer available until the end of that week. Ignoring it costs nothing. A premium for a specific employee or shipment only applies while the requested item is still on the table.
+
+| City | Leader | Trading style |
+|---|---|---|
+| Puerto Coral | Catalina Reyes of Imperial Fruit | Orders ships early and pays extra for wood and metal. |
+| San Aurelio | Rafael Solís of El Dorado | Keeps cash in reserve, offers financing and buys stone. |
+| Bahía Palma | Marisol Vega of Paradise Produce | Plants ahead of demand, recruits experienced workers and offers surplus supplies. |
+
+For a loan, request **Cash now** on the left and offer **Cash per week** on the right. For example, $1,500 now for $100 a week over 15 weeks has equal value. Set any term from 1 to 30 weeks. Payments start next week. See **Agreements** for the remaining term and overdue amounts. Shortfalls carry forward. Outstanding bills limit new borrowing.
+
+Use **Skills** to unlock informants. Under **Espionage**, pay once per company for each live report. The numbers then appear under its name in overhead view.
+
+| Report | Skill | Cost |
+|---|---|---:|
+| Population | Charming Smile | $250 |
+| Cash | Preferred Customer | $400 |
+| Active contracts, including cargo at sea | Jungle Intelligence | $600 |
+
+Rival bids remain sealed. Reports reveal no losing bid prices.
+
+### Grow your office
+
+Inspect the office or open **Company → Ledger** to pay for the next upgrade. Complete the buildings, receive payment for the contracts and finish the research first. Road and wall segments do not qualify. The upper limit is the listed quantity before the sales bonus. Bigger ships also require the right level and, from freighters onward, a shipyard.
+
+| Office | Cost | Buildings | Paid orders | New varieties | Ports added | Hull unlocked | Listed crates | Premium per crate |
+|---|---:|---:|---:|---:|---|---|---:|---:|
+| Plantation | Starting | 0 | 0 | 0 | Havana, New Orleans | Schooner | 320 | $0 |
+| Regional Company | $7,500 | 4 | 6 | 0 | Miami, Houston | Coastal steamer | 640 | $6 |
+| Industrial Company | $35,000 | 10 | 24 | 1 | New York, Boston | Tramp freighter | 1,600 | $15 |
+| Banana Empire | $95,000 | 18 | 60 | 2 | Liverpool | Great White liner | 4,000 | $21 |
+
+New offers reflect your office next week. Existing orders keep their terms.
+
 ### Play on Mac
 
 ```sh
@@ -16,27 +85,27 @@ Use Godot 4.7.2. Choose **Land at the dock** to start the guided campaign.
 2. Mark four ten-tree blocks in the west field. Stay in Build and place the empty 250-crate warehouse by the sorting tables. Planted blocks show their next bloom. Doña supplies the two pieces of metal for your revolver.
 3. Craft at the office. Place two barricades on the north road, then make revolvers for Lupe and Beto. Talk to each guard to issue their gun and select **Front path**. Repel six collectors, then investigate the dropped orders. Talk to Doña again before going to the pier.
 4. Press **E** once to welcome Bruno and Emilio together. Review the assignments for all twelve residents. Press **Next** through all seven job columns. Each shows individual levels. Guards and recruiters work independently. Select a heading to revisit it. Confirm, walk back to the office and press **E** at the desk.
-5. Select **Build more trees** in the First Sale guide and choose a banana grove. Place two ten-tree blocks beside the first four. Each guided block immediately adds 40 crates a day, bringing the total to 240 before bonuses. Return to **Shipping** to compare orders, departure dates and available stock. Sign an order, buy the $450 donkey cart in **Operations → Vehicles**, then check the cost, projected receipts and remaining crates.
-6. Place a chicken coop and well. The starting stone supply leaves you one short for the cottage. Use **Build → Materials** to buy supplies, then return to **Buildings** to place it. Build a church for happiness and a watchtower for defense. Assign a guard to the tower in the lesson. **Needs** counts planned improvements separately until the builders finish.
+5. Select **Build more trees** in the First Sale guide and choose a banana grove. Place two ten-tree blocks beside the first four. Each guided block immediately adds 40 crates a week, bringing the total to 240 before bonuses. Return to **Shipping** to compare orders, departure dates and available stock. Sign an order, buy the $450 donkey cart in **Operations → Vehicles**, then check the cost, projected receipts and remaining crates.
+6. Place a chicken coop and well. The starting stone supply leaves you one short for the cottage. Use **Build → Materials** to buy supplies, then return to **Buildings** to place it. Build a church for happiness. Select **Instant build Watchtower** and place it near the approach road. The tower opens immediately for $380, 10 wood and 2 stone. Assign a lookout to get a two-hour warning. **Needs** counts planned improvements separately until the builders finish.
 
-7. Keep one village scout and send a second scout after specialists. On the next day, check new offers at 06:00, intercept the government cart at noon and watch for a lucky specialist discovery at 20:00. Loot the defeated escort’s cart for 30 wood, 30 metal and 15 stone. Build a generator and radio tower under **Build → Company**.
+7. Keep one village scout and send a second scout after specialists. End the first week to see new offers and intercept the government cart. The next turn after that brings a lucky specialist discovery. Walk to the captured cart and press **E**. Keep the 30 wood, 30 metal and 15 stone or sell the loot to Hale for half its purchase price. Build a generator and radio tower under **Build → Company**.
 
-**Start in management** skips the crossing and starts with both already employed. Existing headquarters saves resume without a new introduction. F5 saves between engagements and F9 loads the manual save. On Mac use fn if needed. The campaign writes its own manual and automatic saves. The original open-world campaign uses separate files.
+**Start in management** skips the crossing and starts with both already employed. Start a new campaign for weekly play. Earlier save files stay separate. F5 saves between engagements and F9 loads the manual save. On Mac use fn if needed. The campaign writes its own manual and automatic saves. The original open-world campaign uses separate files.
 
 | Control | Action |
 |---|---|
 | WASD, wheel, middle drag | Pan and zoom overhead |
 | Tab | Walk the estate or return overhead |
-| L, B, M | Ledger, construction, village chart |
+| L, B, M | Ledger, construction, villages |
 | J | Open the outstanding task shown on screen |
 | On foot, B then arrows or wheel | Up and down change rows. Left and right change the highlighted model. Green allows placement. Red means blocked. B closes the strip. |
-| Click a building overhead, E nearby on foot | Inspect stock, output and what’s holding up work. Use I when E carries a crate or opens Hale’s market. |
+| Click a building overhead, I nearby on foot | Inspect the individual building’s stock, output and condition. |
 | Arrow keys, Enter, Page Up and Page Down | Move through journal controls, choose an action and scroll |
 | U | Founder Skills. Select upgrades and confirm with Enter. Esc discards unconfirmed choices. |
 | Space | Jump on foot or pause and resume overhead |
 | Left click, drag, R, right click | Place, lay a line, rotate, finish |
 | Esc | Cancel placement, close a panel, leave a peaceful visit or pause |
-| E | Meet a passenger, inspect a nearby building, talk to a chair, revive a citizen or use a field gun |
+| E | Open the nearby building’s menu, review tree or rock clearing, meet a passenger, talk to a chair, revive a citizen or use a field gun |
 | Shift, C, Ctrl | Sprint, toggle crouch, hold crouch |
 | X | Crouch in the open or take nearby cover. Press again to stand or leave. Sprint into X to slide. |
 | Right mouse or V | Hold to aim or peek. Release to lower the weapon or tuck back into cover. |
@@ -44,28 +113,44 @@ Use Godot 4.7.2. Choose **Land at the dock** to start the guided campaign.
 | P, 1–3, wheel, 9 and 0 | Open inventory, select a favorite or cycle guns. In inventory, highlight a weapon and press 1–3 to assign its slot. |
 | W + Space, W / S | Vault a barricade, climb up or down a watchtower |
 | G | Ride or dismount Canela at headquarters with a working stable |
-| E, O | Handle a packed crate, open it for bananas |
-| K, Z, N | Recruiting, rest by the plaza or housing, preview night lighting |
-| F, T, F8 | Hold to speed up the walking clock, toggle advance to an event, reload the morning save |
+| F, E, O | Take a packed crate with F while exploring. Use E to set it down, pick it back up or deliver it. O opens a crate for bananas. During combat E also takes packed crates. |
+| K, N | Recruiting, preview night lighting |
+| T, F8 | Review actions or advance one week, load the weekly autosave |
 | Q, E, left mouse | Enter Split Second, mark a target, fire the volley. Q cancels. |
 
 Later, radio applicants arrive by boat too. Pick **Meet at the dock** or find them later in **Hiring**. Talk to them before accepting or declining. Soldier knockouts give XP only. Intercept supply carts alone. Follow the yellow diamond through the jungle, crouch with **C** and take cover with **X** beside a rock or trunk. The escort can hear running. Firing alerts the escort.
 
-**Office workbench.** Outside combat, press **E** beside the office bench. Use the arrow keys or mouse wheel to browse. With an armory, craft the Banana Repeater for 5 wood and 8 metal or press **F** to buy it for $250. Select an owned weapon and press **M** to fit a faster return spring or an extended feed. Press **G** on an owned weapon to issue a spare to a citizen. The workshop charges for crafting if none is on the shelf. Select the same citizen with that weapon again to take it back. Press **Esc** to back out.
+**Office workbench.** Outside combat, press **E** beside the office bench. Use the arrow keys or mouse wheel to browse. With an armory, craft the Banana Repeater for 5 wood and 8 metal or press **F** to buy it for $1,000. Select an owned weapon and press **M** to fit a faster return spring or an extended feed. Press **G** on an owned weapon to issue a spare to a citizen. The workshop charges for crafting if none is on the shelf. Select the same citizen with that weapon again to take it back. Press **Esc** to back out.
 
-**First defense.** Press **E** at the workbench to preview the gun. Craft it for 2 wood and 2 metal. Follow the arrows toward the bend on the north road. At the flags, press **B**, then **Enter** to choose the barricade. Place one at each mark. Equip and post both volunteers to start the patrol countdown. Hold right click to aim and click left to shoot. Each exposed soldier can fire once per second within 45 meters at 33% accuracy against an exposed target. Press **H** to spend one banana for 10 HP, **O** at your warehouse to open a 30-banana crate, or **E** beside a downed citizen to revive them. Victory leaves a letter warning of 20 soldiers in one week. The running clock advances at quarter speed on foot and a tenth speed in battle. Pausing stops it.
+**First defense.** Press **E** at the workbench to preview the gun. Craft it for 2 wood and 2 metal. Follow the arrows toward the bend on the north road. At the flags, press **B**, then **Enter** to choose the barricade. Place one at each mark. Equip and post both volunteers to start the patrol countdown. Hold right click to aim and click left to shoot. Each exposed soldier can fire once per second within 45 meters at 33% accuracy against an exposed target. Press **H** to spend one banana for 10 HP, **O** at your warehouse to open a 30-banana crate, or **E** beside a downed citizen to revive them. Victory leaves a letter warning of reinforcements. The exact week stays hidden until a lookout spots them or you intercept a warning.
 
-**Business Journal.** Press **L** for the P&L. **Company** holds the ledger and history. **Operations** combines production and logistics. **Research lab** has its own main tab. **Commerce** opens Shipping and Fleet & chart. **Settlement** covers Hiring, Needs, Build and Defense. Open **Build → Materials** to buy supplies. **Republic** covers Villages, Recruiting, Competition and Revolution. **Journal guide** explains the currently selected page and lets you walk through the others. **Hiring** column headers open job descriptions and level effects. A 72-hour shortage can cost you a worker. Check **Settlement** for gaps, deadlines and citizen requests. Use **Third person** to leave overhead mode and walk the estate.
+**Business Journal.** Press **L** for the P&L. **Company** holds the ledger and history. **Operations** combines production and logistics. **Research lab** has its own main tab. **Commerce** opens Shipping and Fleet & chart. **Settlement** covers Hiring, Needs, Build and Defense. Open **Build → Materials** to buy supplies. **Republic** covers Villages, Recruiting, Competition and Revolution. **Journal guide** explains the currently selected page and lets you walk through the others. **Hiring** column headers open job descriptions and level effects. The top bar shows each service’s current capacity and need, with capacity after construction in parentheses. A shortage can cost you your first worker after five weeks and subsequent workers after three weeks each. Check **Settlement** for gaps, deadlines and citizen requests. Use **Third person** to leave overhead mode and walk the estate.
 
-**Hiring.** Select jobs to preview the new team. Click an assigned scout’s name to switch between villages and specialists, or a salesperson’s name to cycle between shipping and available shops. **Confirm** starts a 24-hour shift for changed workers. **Discard** drops the edits. Assign one scout per search directly in Hiring. Each first search takes three days. After that a level 1 scout needs 12 days and each extra level saves half a day. Both scouts can report side events about every two weeks.
+**Hiring.** Select jobs to preview the new team. Click an assigned scout’s name to switch between villages and specialists, or a salesperson’s name to cycle between shipping and available shops. **Confirm** starts a one-week shift for changed workers. **Discard** drops the edits. Assign one scout per search directly in Hiring. Each first search takes three weeks. After that a level 1 scout needs 12 weeks and each extra level saves half a week. Both scouts can report side events about every two weeks.
 
-**Selling.** New offers use the last seven days of shipping staff. Each average level adds 1% to both price and order size. Fruit-specific limits still apply. Unworked hours count as zero. Existing offers keep their staffing bonus. In **Settlement**, shops of each type share a local customer pool. Home and partner residents buy daily, commercial partners count double and other known villages contribute half demand. Each clerk can sell five crates a day at level 1 and one more per additional level. Stores draw on available stock, with unsold fruit in opened crates retaining its original age.
+**Village partnerships.** After defending a village, follow the marker back to the matriarch and press **E**. Offer a share of contract revenue to review volunteers and choose who moves to your estate. You can return to finish the agreement without another fight. Volunteers’ two featured job levels range from 2–3 at the starting office to 2–4, 2–5 and 3–6 as you upgrade. Other skills start at level 1.
 
-**Recruiting.** One generator powers all radio towers. Each tower supports one recruiter with an independent arrival timer. It starts at seven days and drops by a third of a day per additional level. Press **K** or open **Republic → Recruiting**. Choose **‹ All** to compare candidates and signed specialists. **Overview** shows standings, skills and the signing bonus. **Pitch** reveals interest only after you use a topic. **Promises** holds the daily salary and other offers. Specialists compete in four weekly rounds. Pitch three unused topics and make up to two promises each week. The finder earns ten points. Offer a salary to qualify, and keep enough cash for the final payments. Cash pitches track the current balance until signing. Improve other pitch grades before their week ends. A 2% contract share comes out of gross deliveries while the specialist works for you.
+**Selling.** New exclusive offers use the last seven weeks of shipping staff. Each average level adds 1% to both price and order size. Unstaffed weeks count as zero. Existing offers keep their staffing bonus. In **Settlement**, shops of each type share a local customer pool. Home and partner residents buy weekly, commercial partners count double and other known villages contribute half demand. Each clerk can sell five crates a week at level 1 and one more per additional level. Stores draw on available stock, with unsold fruit in opened crates retaining its original age.
 
-**Defense and development.** Handheld guards supply their own ammunition. Turrets use estate stock. Choose a guard under **Settlement → Defense** or talk to one in person. Select **Watchtower** and pick an open post. A tower provides 3 defense, plus another 3 and two hours of warning with a lookout. A mountain partnership gives four hours and a radio tower six. Construction starts with one builder, then gains 5% speed for every combined level. Clearing yields depend on patch size. Select a resource patch to see the yield and clearing time before committing builders. Research starts at 30, 40, 50 and 60 days by tier. Each botanist saves three days per level above their first. Two level 3 botanists save 12 days together. Research takes at least one day.
+**Recruiting.** One generator powers all radio towers. Each tower supports one recruiter with an independent arrival timer. It starts at seven weeks and drops by a third of a week per additional level. Press **K** or open **Republic → Recruiting**. Choose **‹ All** to compare candidates and signed specialists. **Overview** shows standings, skills and the signing bonus. **Pitch** reveals interest only after you use a topic. **Promises** holds the weekly salary and other offers. Specialists compete in four weekly rounds. Pitch three unused topics and make up to two promises each week. The finder earns ten points. Your points and provisional rank update immediately, even before a salary offer. Offer at least $1 per week under **Promises** to qualify. Leaving an interested candidate without a salary triggers a reminder. Keep enough cash for the final payments. Every pitch tracks your current grade until signing, including pitches from earlier weeks. Promises are sorted by points. The 90-point contract share pays the specialist 1% of gross deliveries while they work for you. Three such hires receive 3% in total.
 
-**First week.** New plots ripen every 24 game hours. Standard crates spoil after 72 hours. Signing creates demand. Compare a second schooner when daily packing exceeds one hold. Farmers deliver stored fruit with staffed vehicles. Quotes state when they assume a new cart. Capacity shows what can move in a day. Each entire order sails at once. A schooner holds 160 crates and a coastal steamer holds 320. Eligible ships can sail together. Payment comes back with the ship. Small, medium and large warehouses hold 250, 500 and 1,000 crates. **Operations** and **Shipping** share a six-day forecast of harvest, spoilage, shipments and closing inventory. Parentheses show shortages. Every offer shows listed and final terms, daily loads and net receipts. A red offer explains delivery risks before you can sign. Hover over a ship in **Fleet & chart** to compare costs, contract shortages and estimated daily profit. **Operations** starts with a daily and weekly capacity ledger. Red rows flag constraints. Use the row actions to plant trees, staff farms or increase storage. Scroll down for vehicles, roads, ships and contracts. Check the revised ledger after purchase. **Research lab** opens the variety tree.
+Your first specialist in each profession unlocks a permanent company perk. A specialist keeps their signing bonus even if the company already has that perk. Check **Republic → Recruiting** for active perks. Each applies once and survives transfers and departures.
+
+| Profession | Company perk |
+| --- | --- |
+| Farmer | Plantation output increases by 10%. Packing, storage and shipping can still limit sales. |
+| Builder | Construction, repairs and queued upgrades cost 10% less cash. Material quantities stay the same. |
+| Guard | All guards gain five percentage points of accuracy, including on turrets. |
+| Salesperson | New exclusive contract prices rise 5%. Signed prices stay fixed. |
+| Botanist | Research takes 15% less time after staffing bonuses, rounded to whole weeks with a one-week minimum. |
+| Scout | Village and specialist searches take 20% less time after the initial discoveries. |
+| Recruiter | Each staffed radio tower takes 15% less time to attract a worker. |
+
+**Defense and development.** Handheld guards supply their own ammunition. Turrets use estate stock. Choose a guard under **Settlement → Defense** or talk to one in person. Select **Watchtower** and pick an open post. A watchtower provides 2 defense plus the lookout’s level and two hours of warning when staffed. Each guard contributes their level once, whether on patrol or in a tower. A mountain partnership gives four hours and a radio tower six. Construction starts with one builder, then gains 5% speed for every combined level. Clearing takes 20, 40 or 60 base work hours depending on patch density. Yield depends on the patch, independent of builder skill. Select a resource patch to see the yield and clearing time before committing builders. Research starts at 30, 40, 50 and 60 weeks by tier. Each botanist saves three weeks per level above their first. Two level 3 botanists save 12 weeks together. Research takes at least one week.
+
+**First week.** New plots ripen every week. Standard crates spoil after three weeks. Signing creates demand. Compare a second schooner when weekly packing exceeds one hold. Farmers deliver stored fruit with staffed vehicles. Quotes state when they assume a new cart. Capacity shows what can move in a week. Each entire order sails at once. A schooner holds 160 crates and a coastal steamer holds 320. Eligible ships can sail together. Payment comes back with the ship. Small, medium and large warehouses hold 250, 500 and 1,000 crates. **Operations** and **Shipping** share a six-week forecast of harvest, spoilage, shipments and closing inventory. Parentheses show shortages. Every offer shows listed and final terms, weekly loads and net receipts. Green fits the signed schedule. Yellow gives you time to improve supply. Red warns of a block, an immediate shortage or a delay to a booked departure. Carts can load only while eligible vessels are in port. Crates continue to use warehouse space until departure. The oldest matching fruit ships first. A fresh Week 4 batch normally spoils in Week 7 if still unsold. Hover over a ship in **Fleet & chart** to compare costs, contract shortages and estimated weekly profit. **Operations** starts with a one-week and four-week capacity ledger. Red rows flag constraints. Use the row actions to plant trees, staff farms or increase storage. Scroll down for vehicles, roads, ships and contracts. Check the revised ledger after purchase. **Research lab** opens the variety tree.
+
+**Construction.** During placement press **F** in either camera view to switch between the builder queue and instant construction. An overhead button offers the same choice. Instant placement costs four times the regular cash price and the same materials. Zoom with the wheel, pinch or **+ / −**. The weeks left at each site include queued work ahead of it. A small warehouse costs $250, a medium warehouse $450 and a large warehouse $480. Select a tree, rock or patch to inspect its yield and clearing time.
 
 **Reading the flow.** Select an Improve button beside a capacity or expand the matching row below Expected banana crates. Opening another row closes the previous one. Select the open row again to collapse it.
 

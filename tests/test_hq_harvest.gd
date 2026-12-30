@@ -49,7 +49,7 @@ func two_schooners(oldest):
 	sim.setup(g)
 	g.economy=sim
 	sim.buy_rig("small")
-	check(sim.e.offers[0].n==140 and sim.e.offers[1].n==150 and sim.e.offers[2].n==240 and sim.second_ship_tip(),"Day 4 offers include large schooner orders and a two-ship order")
+	check(sim.e.offers[0].n==140 and sim.e.offers[1].n==150 and sim.e.offers.size()==2 and sim.second_ship_tip(),"Week 4 has two exclusives and a second-ship tip")
 	sim.buy_ship("schooner")
 	check(not sim.second_ship_tip(),"Second ship clears the prompt")
 	var e=sim.e
@@ -84,7 +84,87 @@ func two_schooners(oldest):
 	sim.free()
 	g.free()
 
+func playtest_board():
+	var g=Fixture.new()
+	g.init()
+	root.add_child(g)
+	g.time=0.
+	g.s.buildings[5].kind="small_warehouse"
+	for i in 2:g.add("farm",-58,i*10)
+	for field in g.sites("farm"):field.first_bloom=24.
+	var sim=Economy.new()
+	sim.setup(g)
+	g.economy=sim
+	sim.buy_rig("small")
+	sim.buy_rig("small")
+	sim.buy_ship("schooner")
+	var e=sim.e
+	var first=e.offers[1]
+	first.n=160
+	sim.sign(first.id)
+	var plan=sim.project(4)
+	check(plan[1].picked==240 and plan[1].sent==160 and plan[1].close==80,"Week 2 harvest leaves only 80 crates after a signed 160")
+	var second=e.offers[0]
+	second.n=100
+	var card=sim.view.order_data(sim,second,false,[])
+	print("100: ",card.status)
+	check(not card.good and not card.caution and card.delay and "80 crates left" in card.status and "Need 20 more" in card.sub,"Red when a new 100-crate shipment would displace the signed 160")
+	second.n=50
+	sim.view.cache_quotes(sim,false)
+	card=sim.view.order_data(sim,second,false,[])
+	check(card.good and card.ship[1]==50,"50 more crates fit Week 2")
+	sim.sign(second.id)
+	var large=first.duplicate()
+	e.id+=1
+	large.id=e.id
+	large.n=320
+	large.window=128
+	e.offers.append(large)
+	card=sim.view.order_data(sim,large,false,[])
+	print("320: ",card.status)
+	check(card.caution and not card.good and "Add 70 spaces" in card.status,"A 320-crate order needs warehouse space even with two schooners")
+	check(sim.project(5).all(func(w):return w.close<=250),"Docked cargo cannot expand warehouse capacity")
+	g.add("small_warehouse",-18,34)
+	sim.recompute()
+	sim.view.cache_quotes(sim,false)
+	card=sim.view.order_data(sim,large,false,[])
+	check(card.good and card.ship[3]==320,"With a second store the 320 crates can sail together in Week 4")
+	sim.sign(large.id)
+	var detour=second.duplicate()
+	e.id+=1
+	detour.id=e.id
+	e.offers.append(detour)
+	detour.n=30
+	detour.hours=84
+	detour.window=150
+	sim.view.cache_quotes(sim,false)
+	card=sim.view.order_data(sim,detour,false,[])
+	print("Detour: ",card.status," ",card.ship)
+	check(not card.good and not card.caution and card.conflict==320 and card.ship[1]==30,"An early 30-crate voyage detaining a hull past the 320-crate booking is red")
+	plan=sim.project(5)
+	check(plan[2].close>250 and plan[2].docked<=320 and plan[2].close<=500,"Cargo in port consumes part of the expanded storage")
+	for i in 4*96-1:
+		g.time+=.25
+		sim.tick(.25)
+		if sim.staged(e)>sim.dock_capacity(e,g.time) or sim.stock(e)>500:
+			check(false,"No invented holds at any quarter-hour")
+			break
+	check(e.shipped==530 and e.today.close==plan[3].close and sim.staged(e)==plan[3].docked,"Live dispatch and forecast match through Week 4")
+	var future=e.offers.front()
+	future.n=140
+	future.fruit="Cavendish"
+	sim.view.cache_quotes(sim,false)
+	card=sim.view.order_data(sim,future,false,[])
+	check(card.caution and not card.good and not card.button.off,"Future avoidable shortage is yellow and signable")
+	future.window=future.hours
+	sim.view.cache_quotes(sim,false)
+	card=sim.view.order_data(sim,future,false,[])
+	check(not card.caution and not card.good,"No time left to improve turns the shortage red")
+	sim.free()
+	g.free()
+
 func run():
+	playtest_board()
 	daily_harvest()
 	two_schooners(47.75)
 	two_schooners(71.75)

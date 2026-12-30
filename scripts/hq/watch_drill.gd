@@ -199,12 +199,12 @@ func tower_choices(p):
 		var note="Building" if b.progress<1. else "Ready"
 		if who!=null:
 			var watcher=g.workers("guard").filter(func(other):return other.id==who).front()
-			note+="   •   "+watcher.name+(" (automatic)" if not watcher.get("watch","") else "")
+			note+="   •   %s L%d   •   %d defense"%[watcher.name,watcher.level,2+watcher.level]+(" (automatic)" if not watcher.get("watch","") else "")
 		items.append({"text":"%sTower %d  •  %d east, %d north"%["✓ " if p.get("post",-1)==b.id else "",i+1,b.x,-b.z],
 			"note":note,"off":("%s is assigned"%taken.name) if taken else "","do":post.bind(p,"tower",b.id)})
 	items.append({"text":"Other duties","do":orders_card.bind(p)})
-	return {"title":"Where should %s stand guard?"%p.name,"who":"WATCHTOWERS",
-		"text":"One lookout per tower. Reserve a post while builders work. When it opens, the lookout adds 3 defense and warns you two hours before an attack.","items":items,"close":"Done"}
+	return {"portrait":p,"title":"Where should %s stand guard?"%p.name,"who":"WATCHTOWERS",
+		"text":"One lookout per tower. Reserve a post while builders work. A tower adds 2 defense plus its lookout’s level and gives two hours’ warning when staffed.","items":items,"close":"Done"}
 
 func roster(ui):
 	var options=[]
@@ -239,14 +239,14 @@ func page(p):
 		var towers=Posts.towers(g.s.buildings)
 		var mine=towers.map(func(b):return b.id).find(p.get("post",-1))
 		posts.append({"text":"Tower %d"%(mine+1) if mine>=0 else "Watchtower","on":mine>=0,"off":not towers,"do":post_menu.bind(p),"tip":"Build a watchtower in Defense." if not towers else "Pick a tower or reserve one under construction."})
-	var orders="A lookout adds 3 defense and gives two hours’ warning. Automatic duty fills open towers first, then Gatlings (+2). Only turrets use your bananas."
+	var orders="A tower adds 2 defense plus its lookout’s level and gives two hours’ warning when staffed. Automatic duty fills open towers first, then Gatlings (+2). Only turrets use your bananas."
 	if training:
 		orders="“I’m ready. Which way are they coming?”"
 		instructions.text="Front path     •     %d of 2 guards ready\n\n%s   Give %s a Banana Revolver. You keep your own gun. Guards supply their own revolver ammunition. Only turrets draw from your stock.\n\n%s   Choose Front path to cover the barricades. The patrol comes by road. Dock duty opens after orientation."%[2-remaining().size(),"✓" if p.get("gun","")==GUN else "1.",p.name,"✓" if where=="road" else "2."]
 	if training and ready(p):
 		orders="“I’ll take the front path. I’ve got my revolver.”"
 		instructions.text+="\n\n"+("Both guards are ready. Close this card to start the patrol." if not remaining() else "Speak to %s next."%remaining().front().name)
-	return {"title":p.name,"width":clampf(g.get_viewport().get_visible_rect().size.x*.5-112.,410.,770.) if training else 770.,"who":"VILLAGE GUARD   •   LEVEL %d"%p.level,"corner":"%d bananas"%g.s.ammo,"text":orders,
+	return {"portrait":p,"title":p.name,"width":clampf(g.get_viewport().get_visible_rect().size.x*.5-112.,410.,770.) if training else 770.,"who":"VILLAGE GUARD   •   LEVEL %d"%p.level,"corner":"%d bananas"%g.s.ammo,"text":orders,
 		"items":[{"row":"Weapon","buttons":guns,"note":"%d spare revolvers"%count()},
 			{"row":"Guard post","buttons":posts},
 			{"say":"Front path   •   Ready" if training and ready(p) else ("Awaiting orders" if training else "Lookouts stay on their towers. Other patrols respond to attacks.")}],

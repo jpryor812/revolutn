@@ -216,6 +216,7 @@ func _cell(ui:Crew,parent:Control,words:String,width:float,size:int,ink:Color,bo
 func _face(parent:Control,h:Dictionary,px:float) -> void:
 	var pic:=Face.new()
 	pic.person=h
+	pic.live=px>=90
 	pic.clip_contents=true
 	pic.custom_minimum_size=Vector2(px,px)
 	pic.size_flags_horizontal=Control.SIZE_SHRINK_CENTER

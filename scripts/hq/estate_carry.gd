@@ -38,10 +38,11 @@ func action(g):
 			key="store" if g.economy.stockroom()>0 else "full"
 			if b.kind=="dock":
 				if g.s.econ.signed.any(func(o):return o.fruit==held.fruit and o.sent<o.n):
-					if key=="store":key="queue"
+					if key=="store" and can_queue(g,held.fruit):key="queue"
 				else:key="sell"
 		return {"key":key,"name":held.fruit}
 	if not b or b.kind=="dock" or g.landing.nearby():return {}
+	if g.battle and not g.combat.Party.available_crates(g.combat):return {}
 	# Groves and packers draw only already packed stock. A pickup must never
 	# advance a bloom timer or manufacture a second harvest.
 	for lot in g.s.econ.lots:
@@ -50,11 +51,15 @@ func action(g):
 		return {"key":"take","name":lot.fruit,"born":lot.born}
 	return {}
 
+func can_queue(g,fruit):
+	return g.economy.needs_cart(g.s.econ,g.now(),fruit)
+
 func hint(g):
 	var a=action(g)
 	if not a:return ""
 	var label={"lift":"Pick up","take":"Carry packed","drop":"Put down","store":"Store","queue":"Queue for shipment","full":"Storage full • Set down","sell":"Sell to Hale for $2"}
-	return "E   %s   •   %s   /   O   Open for %d bananas"%[label[a.key],a.name,rounds(g)]
+	var key="F" if a.key=="take" and not g.battle else "E"
+	return "%s   %s   •   %s   /   O   Open for %d bananas"%[key,label[a.key],a.name,rounds(g)]
 
 func rounds(g):
 	return 50 if g.sites("ammo") else 30
@@ -68,9 +73,9 @@ func take(g,a):
 	g.economy.next_display=0.
 	return true
 
-func interact(g):
+func interact(g,take_only=false):
 	var a=action(g)
-	if not a:return false
+	if not a or (take_only and a.key!="take"):return false
 	var e=g.s.econ
 	match a.key:
 		"take":
@@ -80,10 +85,10 @@ func interact(g):
 		"store","queue":
 			var item=g.s.manual_case
 			g.economy.put(e,1,item.fruit,item.born,"added")
-			if a.key=="queue":g.economy.load_cart(e,1)
 			# FIFO spoilage walks from the oldest lot. A returned crate must
 			# still expire before a younger crate picked while it was away.
 			e.lots.sort_custom(func(x,y):return x.born<y.born)
+			if a.key=="queue":g.economy.load_cart(e,1,g.now(),item.fruit)
 			if item.day==e.day:
 				e.today.used-=1
 				e.today.added-=1
@@ -99,19 +104,20 @@ func interact(g):
 	return true
 
 func open(g):
-	# During the first defense the regular carry controls are still
-	# locked. Allow opening stock here without enabling E to lift it.
-	if g.landing.opening and g.battle and g.third and not g.paused and not g.combat.player_down and not g.ui.pop.visible:
+	# A dropped crate elsewhere or an NPC by the door must not block
+	# resupply in battle. A crate already in reach is used first.
+	var a=action(g)
+	if g.battle and not g.mission and g.third and not g.paused and not g.combat.player_down and not g.ui.pop.visible and not g.combat.mount:
 		var store=near(g,g.combat.planar(g.combat.player.position))
-		if store and store.kind in STORES:
+		if store and store.kind in STORES and (not a or a.key=="take"):
 			g.combat.equip("ammo")
 			return true
-	var a=action(g)
 	if not a:return false
 	if a.key=="take" and not take(g,a):return false
 	g.s.erase("manual_case")
 	var count=rounds(g)
 	g.s.ammo+=count
+	g.combat.sync_gun()
 	g.note("Opened "+a.name+" • +%d bananas"%count)
 	frame(g)
 	return true

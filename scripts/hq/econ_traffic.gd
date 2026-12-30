@@ -85,8 +85,7 @@ func reset():
 
 func countdown(hours):
 	if not is_finite(hours):return "blocked"
-	var m=ceili(maxf(0.,hours)*60.)
-	return "%dh %02dm"%[m/60,m%60]
+	return "%.2f wk"%(maxf(0.,hours)/24.)
 
 func cargo_status(ship,job,carry):
 	for i in 3:
@@ -94,11 +93,11 @@ func cargo_status(ship,job,carry):
 			var label=Label3D.new()
 			label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 			label.fixed_size=true
-			label.pixel_size=.0011
+			label.pixel_size=.001
 			label.no_depth_test=true
-			label.outline_size=7
-			label.font_size=18
-			label.offset.y=22*(2-i)
+			label.outline_size=5
+			label.font_size=14
+			label.offset.y=[46,18,0][i]
 			label.position.y=ship.mesh.get_aabb().end.y+1.
 			ship.add_child(label)
 		var tag=ship.get_child(i+1)
@@ -106,7 +105,7 @@ func cargo_status(ship,job,carry):
 		if not tag.visible:continue
 		tag.modulate=Color("9bffae") if job.good else Color("ff8075")
 		match i:
-			0:tag.text="%s   •   %d/%d crates"%[job.city,job.loaded,job.need]
+			0:tag.text="%s\n%d/%d crates"%[job.city,job.loaded,job.need]
 			1:tag.text="Loaded" if job.loaded>=job.need else ("Full in "+countdown(job.full-carry) if is_finite(job.full) else "Loading blocked")
 			2:tag.text="Sails in "+countdown(job.leaves-carry) if job.good else "Deadline in "+countdown(job.cutoff-carry)
 
@@ -168,16 +167,16 @@ func animate(sim,dt):
 		var d=int(sim.route_data[i].driver)
 		cart.visible=path.size()>1 and d>=0 and d<workers.size()
 		if not cart.visible:continue
-		cart.set_driver({"id":str(workers[d].id)})
+		cart.set_driver(preload("res://scripts/town/recruit_portrait.gd").driver(workers[d]))
 		var len=0.
 		for j in range(1,path.size()):len+=path[j-1].distance_to(path[j])
-		# Interpolate between quarter-hour supply ticks without changing inventory.
+		# Loop the route for display. Only weekly simulation transfers inventory.
 		var idle=vehicle.partner<0 and not sim.needs_cart(sim.e)
-		var pct=fposmod(float(vehicle.travel)+g.carry/sim.route_data[i].hours,1.)
+		var pct=fposmod(elapsed/maxf(12.,len*.55)+i*.31,1.)
 		# A home delivery posts when the cart reaches the dock, the end of
 		# the loaded leg. A village pickup posts on return to our store.
 		if vehicle.partner<0:pct=fposmod(pct+.5,1.)
-		if idle and float(vehicle.travel)+g.carry/sim.route_data[i].hours>=.5:pct=0.
+		if idle:pct=0.
 		var goal=len*(1.-absf(2.*pct-1.))
 		for j in range(1,path.size()):
 			var dir=path[j]-path[j-1]

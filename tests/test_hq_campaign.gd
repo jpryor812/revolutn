@@ -8,6 +8,14 @@ func _initialize():run.call_deferred()
 func dismiss():
 	g.ui.pop.hide()
 	g.pending.clear()
+func talk():
+	for down in [true,false]:
+		var ev=InputEventKey.new()
+		ev.keycode=KEY_E
+		ev.pressed=down
+		root.push_input(ev,true)
+	await process_frame
+
 func advance(n):
 	for j in int(n*4):
 		g.step(.25)
@@ -39,14 +47,15 @@ func run():
 	g.build.cancel()
 	g.economy.buy_rig("small")
 	g.economy.sign(g.s.econ.offers[0].id)
-	# Keep the scripted home battle below separate from the three-day survey.
+	# Keep the scripted home battle below separate from the three-week survey.
 	g.s.defense.due=g.now()+120.
+	var opening_cost=g.wages()+g.economy.bill()
 	var initial=g.s.cash
 	advance(14)
 	check(not g.sites("scout") and g.council.c.search>0,"Scout searches without an office")
 	g.show_page("Villages")
 	var labels=g.ui.body.find_children("*","Label",true,false)
-	check(labels.any(func(label):return " d left" in label.text),"Live village survey uses days")
+	check(labels.any(func(label):return " wk left" in label.text),"Live village survey uses weeks")
 	g.close_page()
 	check(g.save_game(),"Manual save")
 	var balance=g.s.cash
@@ -54,32 +63,44 @@ func run():
 	check(g.s.orders>0 and g.s.sales>0,"First export pays")
 	check(g.ui.next_task()[0]=="Shipping","A fulfilled order prompts another sale")
 	g.ui.flash_time=0.
+	g.ui.turn_refresh=0.
 	g.ui.frame(0.)
-	check(g.ui.task_button.visible,"A new contract prompt stays visible on the map")
-	g.ui.task_button.pressed.emit()
+	check(g.ui.turn_button.text=="Sign contracts","A new contract prompt stays visible on the map")
+	g.ui.turn_button.pressed.emit()
 	check(g.page=="Shipping","Action prompt opens the order book")
 	check(not g.ui.next_task() or g.ui.next_task()[0]!="Shipping","Opening Shipping acknowledges the sale")
 	g.close_page()
 	check(g.s.villages[0].seen,"Scouts discover first village")
 	var result=g.s.orders
+	var closing=g.s.cash
+	check(closing==initial+313-3*opening_cost,"One $313 starter order pays against three weeks of wages and fleet bills")
 	check(g.load_game() and g.s.cash==balance,"Restore in-transit export")
 	g.paused=true
 	advance(72)
-	check(g.s.orders==result and g.s.cash>initial,"Revenue reconciles after reload")
+	check(g.s.orders==result and g.s.cash==closing and g.s.sales==313,"Revenue reconciles after reload")
 	g.council.visit(0)
 	check(g.third and not g.land.visible and g.mission=="village","Bounded village visit")
 	g.combat.player.position=Vector3(0,0,-6)
-	g.council.interact()
+	await talk()
 	check(g.ui.pop.visible,"Meet chair")
 	dismiss()
 	g.council.defend(0)
 	check(g.battle and g.combat.running,"Pledge triggers active defense")
 	g.combat.resolve(true)
-	dismiss()
-	check(g.s.villages[0].partner and not g.mission and g.land.visible and not g.battle,"Defense grants partnership and returns home")
+	check(not g.s.villages[0].partner and g.mission=="village" and g.combat.site.chair.visible and not g.battle,"Defense ends at the village matriarch without charging a share")
+	g.combat.player.position=Vector3(0,0,12)
+	await talk()
+	check(not g.ui.pop.visible,"Walk back to the matriarch before discussing the pact")
+	g.leave_site()
+	g.council.visit(0)
+	g.combat.player.position=Vector3(0,0,-6)
+	await talk()
+	var sign=g.ui.dialog.find_children("*","Button",true,false).filter(func(b):return "contract revenue" in b.text)
+	check(g.ui.pop.visible and sign.size()==1,"Can return to sign after leaving without repeating the fight")
+	if sign:sign[0].pressed.emit()
+	check(g.s.villages[0].partner and not g.mission and g.land.visible and g.page=="Villages" and g.council.choosing==0,"Offer revenue to open the resident list")
 	var pop=g.population()
 	var local=g.s.villages[0].population
-	g.council.choose_residents(0)
 	var picks=g.s.villages[0].picks
 	for j in [0,1,2,3]:
 		for frame in 3:await process_frame
@@ -93,7 +114,7 @@ func run():
 	var submit=g.ui.body.find_children("*","Button",true,false).filter(func(b):return b.text.begins_with("Welcome new citizens"))
 	check(submit.size()==1 and not submit[0].disabled and g.ui.body.size.x<=g.ui.scroll.size.x+2,"Resident list fits the panel and allows confirmation")
 	if submit:submit[0].pressed.emit()
-	check(g.page=="Hiring" and g.s.people[-3].name.begins_with(expert) and g.s.people[-3].skills.values().max()==5,"Hire the selected expert with the advertised skills")
+	check(g.page=="Hiring" and g.s.people[-3].name.begins_with(expert) and g.s.people[-3].skills.values().max()==3,"Hire the selected expert with the advertised skills")
 	g.close_page()
 	check(g.population()==pop+3 and g.s.villages[0].population==local-3 and g.s.villages[0].migrants==2,"Move part of the village workforce")
 	g.start_home("infantry",6)
