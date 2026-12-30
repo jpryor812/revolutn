@@ -1,7 +1,7 @@
 extends SceneTree
 const Combat=preload("res://scripts/hq/combat.gd")
 class Home extends Node3D:
-	var s={"seed":3,"week":1,"people":[],"buildings":[],"ammo":200,"cash":1500,"metal":10,"wood":20,"kills":0}
+	var s={"seed":3,"week":1,"people":[],"buildings":[],"ammo":60,"cash":1500,"metal":10,"wood":20,"kills":0}
 	var mission=""
 	var third=true
 	var page=""
@@ -101,11 +101,39 @@ func run():
 	rifle.cooldown=0.
 	c.decide_enemy(rifle)
 	check(rifle.cooldown==1. and c.RIFLE_ACCURACY==.33,"Regular infantry fire at 44 m with 33% base accuracy")
+	check(not rifle.support and rifle.velocity.z>0.,"The vanguard keeps advancing while shooting")
 	for frame in 29:rifle.pose(1./30.,g.camera)
 	check(rifle.cooldown>0.,"Rifle cannot fire early")
 	rifle.pose(1./30.,g.camera)
 	check(rifle.cycling_rifle and rifle.cooldown==0.,"Rifle can fire again after 30 frames at 30 FPS")
 	rifle.position=old_pos
+	var rear=c.foes.back()
+	var rear_pos=rear.position
+	var rear_lane=rear.column_lane
+	var clock=c.elapsed
+	var cover=false
+	var volley=false
+	c.add_obstacle(Rect2(89.,22.,2.,2.),{},2.1)
+	c.player.position=Vector3(90,0,40)
+	rear.position=Vector3(87,0,21)
+	rear.column_lane=0.
+	rear.tracking_founder=true
+	for frame in 240:
+		c.elapsed+=1./30.
+		if frame%4==0:c.decide_enemy(rear)
+		c.march(rear,1./30.)
+		rear.pose(1./30.,g.camera)
+		if rear.tactics.phase=="duck" and c.obstructed(rear.position,c.player.position):cover=true
+		if cover and rear.tactics.phase=="fire" and rear.recoil>0.:
+			volley=true
+			break
+	check(rear.support and cover and volley,"Rear infantry shelter behind a boulder and emerge to provide covering fire")
+	rear.tactics.release(c)
+	rear.position=rear_pos
+	rear.column_lane=rear_lane
+	c.elapsed=clock
+	c.hp=100
+	c.rebuild()
 	c.friends=friends
 	c.player.position=player_pos
 	var person=c.friends[1]
@@ -118,7 +146,52 @@ func run():
 	check(person.person.status=="active" and person.hp==60,"Revive before capture")
 	c.damage(person,100)
 	c.rescue_clock(person,26)
-	check(person.person.status=="captured","Capture after timeout")
+	check(person.person.status=="down" and person.visible,"Time alone can never take a resident")
+	var supporters=c.foes.filter(func(a):return a.support)
+	check(supporters.size()==2,"Two of six provide covering fire")
+	# Isolate one collector. Verify acquisition, motion under fire, escape
+	# with the original actor and interception before reaching the road.
+	for attempt in 2:
+		var collector=c.foes[attempt]
+		collector.position=person.position+Vector3(0,0,-9)
+		collector.column_lane=0.
+		collector.cooldown=0.
+		collector.tracking_founder=true
+		collector.exit_point=c.planar(person.position)+Vector2(0.,-20.)
+		c.player.position=person.position+Vector3(3,0,0)
+		c.decide_enemy(collector)
+		check(collector.velocity.length()>0. and collector.recoil>0. and not collector.captive,"Approach the resident while shooting")
+		for i in 125:
+			c.elapsed+=.033
+			if i%4==0:c.decide_enemy(collector)
+			c.march(collector,.033)
+			if collector.captive:break
+		var pickup=person.position
+		for i in 64:
+			c.elapsed+=.033
+			c.decide_enemy(collector)
+			c.march(collector,.033)
+			collector.pose(.033,g.camera)
+			if collector.captive:c.Party.attach(c,collector)
+		check(collector.captive==person and person.carrier==collector and person.visible and person.position.distance_to(pickup)>2 and person.position.y>.9 and not c.aid_target(),"Collector lifts the actual resident and runs away")
+		if not attempt:
+			c.damage(collector,2)
+			check(person.person.status=="active" and not person.carrier and person.visible,"Intercepting the carrier releases the resident")
+			c.damage(person,100)
+			c.rescue_clock(person,6.)
+		else:
+			for i in 320:
+				if not collector.hp:break
+				c.elapsed+=.033
+				c.decide_enemy(collector)
+				c.march(collector,.033)
+				if collector.captive:c.Party.attach(c,collector)
+			check(person.person.status=="captured" and not person.visible and not collector.visible,"Only reaching the escape point completes a capture")
+	var target=c.foes[2]
+	target.position=Vector3(66,0,0)
+	for y in [1.16,1.7]:
+		check(c.shot_target(Vector3(66.27,y,3),Vector3(66.27,y,-3)).get("collider")==target,"A centered torso or head shot connects")
+		check(not c.shot_target(Vector3(66.36,y,3),Vector3(66.36,y,-3)),"A 36 cm near miss no longer hits")
 	var before=[g.s.cash,g.s.metal,g.s.wood,g.s.ammo,g.stock]
 	for a in c.foes:c.damage(a,2)
 	check(before==[g.s.cash,g.s.metal,g.s.wood,g.s.ammo,g.stock],"Knockouts grant no money, materials, ammo or crates")
@@ -131,8 +204,13 @@ func run():
 	for i in 55:
 		if c.running:c.frame(.033)
 	check(g.result and not c.running and c.raid.due>g.stamp,"Successful defense schedules following raid after the retreat")
+	g.s.cash=499
 	c.ransom(2)
-	check(g.s.people[1].status=="active" and g.s.cash==1300,"Prisoner exchange once")
+	check(g.s.people[1].status=="captured" and g.s.cash==499,"Exchange requires the full ransom")
+	g.s.cash=1500
+	c.ransom(2)
+	c.ransom(2)
+	check(g.s.people[1].status=="active" and g.s.cash==1000,"Prisoner exchange costs $500 once")
 	c.equip("ammo")
 	check(g.stock==11,"Ammunition spends actual warehouse stock")
 	g.add_building("armory",9,20)

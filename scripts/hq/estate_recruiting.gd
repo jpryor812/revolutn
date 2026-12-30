@@ -5,7 +5,7 @@ const Lab=preload("res://scripts/town/lab_tree.gd")
 const Classic=preload("res://scripts/town/recruiting.gd")
 const TOPICS=[
 	["Soldiers defeated",20,150,500,1000],
-	["Settlement attacks repelled with no captured citizens",1,5,15,30],
+	["Settlement attacks repelled with no captured citizens",1,4,8,12],
 	["Partner villages",1,4,7,11],
 	["Cash on hand",5000,25000,150000,400000],
 	["Settlement defense",10,40,100,200],
@@ -17,9 +17,26 @@ const TOPICS=[
 	["Population",15,50,120,220],
 	["Spare happiness",1,5,10,17]]
 const PRESTIGE={"schooner":1,"coaster":2,"freighter":3,"liner":5}
-const ROUND=168.
+const ROUND=24.
 const WEEKS=4
-const PROMISE_SCALE=20
+const PROMISE_SCALE=30
+const SHARE_PERCENT=1
+const SHARE_RATE=SHARE_PERCENT/100.
+const SHARE_OFFER={"id":"share","name":"%d%% of every contract"%SHARE_PERCENT,"cost":0,"points":90,
+	"note":"No deposit. $%d per $1,000 of gross contract sales while employed."%(10*SHARE_PERCENT)}
+
+static func promise(id):
+	return SHARE_OFFER if id=="share" else Classic.promise(id)
+
+# Revalue open offers from earlier saves once. Completed contests retain their results.
+static func refresh_shares(c):
+	for deal in c.promises:
+		if deal.id=="share":deal.points=SHARE_OFFER.points
+	for i in c.rival_promises.size():
+		for deal in c.rival_promises[i]:
+			if deal.id=="share":
+				c.rival_points[i]+=SHARE_OFFER.points-deal.points
+				deal.points=SHARE_OFFER.points
 
 static func targets(k):
 	# There are nine varieties. Half-completed research fills three early grades.

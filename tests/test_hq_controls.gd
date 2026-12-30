@@ -60,7 +60,9 @@ func run():
 	verify(g.page=="Ledger" and not g.frozen(),"Begin from welcome screen")
 	await click(g.ui.sidebar.sections.Commerce)
 	verify(g.page=="Shipping","Open shipping from ledger")
-	await click(button(g.ui.body,"Sign"))
+	await click(button(g.ui.body,"Sign at risk"))
+	verify(g.ui.pop.visible and not g.s.econ.signed,"No vehicle requires a risk confirmation")
+	await click(button(g.ui.dialog,"Sign anyway"))
 	verify(g.s.econ.signed.size()==1,"Sign the first order through UI")
 	await key(KEY_L)
 	verify(g.page=="Ledger","L opens ledger from other pages")
@@ -76,6 +78,11 @@ func run():
 	verify(g.ui.skills.pending==[0,1] and g.economy.price(g.s.econ.offers.front())==base,"Skill selection requires confirmation")
 	await key(KEY_ENTER)
 	verify(g.ui.skills.points()==0 and g.economy.price(g.s.econ.offers.front())>base and g.economy.lot_price("wood",10)==255,"Confirmed skills change live estate prices")
+	g.s.level=7
+	var cash=g.s.cash
+	var receipts=g.s.revenue
+	for skill in ["2","3","4","4"]:g.ui.skills.learn(skill)
+	verify("$2000" in g.ui.skills.skill_effect(4) and g.s.cash==cash+2000 and g.s.revenue==receipts+2000,"Capital injection pays the advertised $2000 only once")
 	await key(KEY_U)
 	verify(not g.ui.skills and not g.frozen(),"U closes skills and restores play")
 	await key(KEY_M)
@@ -119,6 +126,10 @@ func run():
 	motion.reset()
 	await key(KEY_B)
 	verify(g.build.belt.visible and g.third and g.build.selected=="cottage","On-foot builder opens at the cottage")
+	await key(KEY_F)
+	verify(g.build.instant() and g.build.selected=="cottage" and "$240" in g.build.price(g.Catalog.ITEMS.cottage,1),"On-foot instant mode updates the active quote")
+	await key(KEY_F)
+	verify(not g.build.instant(),"On-foot mode returns to normal prices")
 	await key(KEY_RIGHT)
 	await process_frame
 	if DisplayServer.get_name()!="headless":
@@ -145,6 +156,24 @@ func run():
 	verify(not g.build.selected and not g.paused,"Escape cancels placement")
 	await key(KEY_TAB)
 	verify(not g.third,"Return overhead")
+	g.build.choose_overhead("well")
+	await process_frame
+	var anchor=root.get_visible_rect().size*Vector2(.67,.43)
+	var target=g.aim_point(anchor)
+	var height=g.zoom
+	var pinch=InputEventMagnifyGesture.new()
+	pinch.position=anchor
+	pinch.factor=1.35
+	root.push_input(pinch,true)
+	await process_frame
+	verify(g.zoom<height and g.build.selected=="well" and target.distance_to(g.aim_point(anchor))<.1,"Pinch zoom keeps the placement target under the pointer")
+	await scroll_belt(MOUSE_BUTTON_WHEEL_DOWN)
+	verify(g.zoom>height/1.35 and g.build.selected=="well","Wheel zoom preserves the overhead plan")
+	await click(g.build.belt.timing)
+	verify(g.build.instant() and g.build.belt.timing.text.begins_with("Queue"),"Overhead placement switches cash and timing without reopening Build")
+	await key(KEY_F)
+	verify(not g.build.instant(),"Overhead F restores queue pricing")
+	await key(KEY_ESCAPE)
 	await key(KEY_SPACE)
 	verify(g.paused,"Pause time")
 	await key(KEY_SPACE)

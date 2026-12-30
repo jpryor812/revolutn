@@ -1,4 +1,5 @@
 extends RefCounted
+const Payroll=preload("res://scripts/hq/payroll.gd")
 ## Unconfirmed edits live only in the journal. Rows are keyed by person id so
 ## pay, training and the underlying simulation keep using the committed jobs.
 const SHOP_NAMES={"shipping":"Shipping","stand":"Bananas","rum":"Rum","restaurant":"Gun stand"}
@@ -52,10 +53,7 @@ func power(crew):
 	return crew.reduce(func(total,p):return total+int(p.level),0)
 
 func wages(roster):
-	var sum=0
-	for p in roster:
-		if p.status!="captured":sum+=p.get("salary",2+int(p.level))
-	return sum
+	return Payroll.total(roster)
 
 func shipping(crew):
 	return power(crew.filter(func(p):return focus(p)=="shipping"))
@@ -137,6 +135,6 @@ func commit(g):
 		g.town.stats()
 		g.economy.recompute()
 		g.land.refresh()
-		g.note("Confirmed %d changes. New shifts last 24 hours."%changed.size())
+		g.note("Confirmed %d changes. New shifts last one week."%changed.size())
 	clear()
 	return true

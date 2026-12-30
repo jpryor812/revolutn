@@ -17,6 +17,22 @@ func check_art():
 		var plate=art.plate(key,stock.illustrate.bind(item),56,44,3)
 		verify(plate.get_width()==168 and plate==art.plate(key,Callable(),56,44,3),"Cached illustration for "+item)
 
+func check_amenities():
+	for kind in ["field","park","pool","packing"]:
+		var preview=g.build.belt.model(kind)
+		var sample={"id":99,"kind":kind,"x":0.,"z":0.,"progress":1.,"hp":100,"turn":1}
+		var placed=g.land.materials.make(sample,g.land)
+		var key="EstateDetail"+kind.capitalize()+"Housing"
+		var icon=preview.get_node_or_null(key)
+		var world=placed.get_node_or_null(key)
+		verify(icon and world and icon.mesh==world.mesh and icon.mesh.get_surface_count()<=2,kind+" shares baked geometry between menu and map")
+		if world:
+			var bounds=world.get_aabb()
+			var size=g.Catalog.ITEMS[kind].size
+			verify(bounds.size.x<=size.x+.2 and bounds.size.z<=size.y+.2,kind+" fits its plot")
+		preview.free()
+		placed.free()
+
 func run():
 	check_art()
 	g=load("res://scenes/hq.tscn").instantiate()
@@ -26,8 +42,9 @@ func run():
 	root.add_child(g)
 	current_scene=g
 	g.paused=true
+	check_amenities()
 	for i in 8:await process_frame
-	for page in ["Production","Research","Fleet","Logistics","Build","Market","Hiring","Settlement","Shipping","Villages"]:
+	for page in ["Ledger","Production","Research","Fleet","Logistics","Build","Market","Hiring","Settlement","Shipping","Villages"]:
 		g.show_page(page)
 		await capture(page)
 		verify(g.ui.scroll.get_h_scroll_bar().max_value<=g.ui.scroll.size.x+2,page+" fits the journal")

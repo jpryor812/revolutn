@@ -6,7 +6,8 @@ const Pieces=preload("res://scripts/build/piece_catalog.gd")
 const Services=preload("res://scripts/build/service_art.gd")
 const C=preload("res://scripts/hq/catalog.gd")
 const Plans=preload("res://scripts/hq/land_architecture.gd")
-const SERVICE={"generator":"generator","field":"pitch","park":"park","rum":"rum","stand":"stand","restaurant":"bakery","ranch":"dairy","coop":"coop","radio":"radio_post","auto":"auto_peel","gatling":"hand_peel","mortar":"mortar","warehouse":"warehouse","cold":"icehouse","depot":"depot","fertilizer":"compost","purifier":"purifier","lab":"research_bench","garage":"rack","mill":"generator","irrigation":"well_house","armory":"arms","foundry":"industrial"}
+const Amenities=preload("res://scripts/hq/estate_amenities.gd")
+const SERVICE={"generator":"generator","rum":"rum","stand":"stand","restaurant":"bakery","ranch":"dairy","coop":"coop","radio":"radio_post","auto":"auto_peel","gatling":"hand_peel","mortar":"mortar","warehouse":"warehouse","cold":"icehouse","depot":"depot","fertilizer":"compost","purifier":"purifier","lab":"research_bench","garage":"rack","mill":"generator","irrigation":"well_house","armory":"arms","foundry":"industrial"}
 const DEFENSE={"wall":"wood_wall","steel_wall":"scrap_wall","stone_wall":"stone_wall","barricade":"barricade","tower":"guard_tower","pump":"water_pump"}
 var kit={}
 var plants={}
@@ -161,7 +162,7 @@ func scaffold(host,b,d):
 	if d.x>=6 and d.y>=6:
 		prop(host,"coffee_sacks",Vector3(-d.x*.28,.14,d.y*.25))
 		prop(host,"crate_stack_b",Vector3(-d.x*.17,.14,0))
-	sign_at(host,"%d%%"%floori(100*b.progress),h+.7)
+	sign_at(host,"",h+.7)
 	var timer=host.get_child(-1)
 	timer.name="Completion"
 	timer.fixed_size=true
@@ -169,7 +170,7 @@ func scaffold(host,b,d):
 	timer.pixel_size=.00095
 	timer.visibility_range_end=280
 
-func make(b,land):
+func make(b,land,era=0):
 	load_kit()
 	var p=Node3D.new()
 	var id=b.kind
@@ -199,16 +200,13 @@ func make(b,land):
 			pavers[id]=paving
 		footing.material_override=pavers[id]
 	if id in Plans.FACADES or id in ["farm","nursery","office","cottage","dock","shipyard","mine","quarry","pool","peel","mine_trap","light","trench"]:
-		Plans.install(p,id,d)
+		Plans.install(p,["office","regional","industrial","empire"][era] if id=="office" else id,d)
 	if id in SERVICE or id in DEFENSE or id in ["church","lumber","stable","scout","statue","well","gate"]:
 		standard(p,id,d)
 		match id:
 			"stable":prop(p,"donkey",Vector3(0,.15,d.y*.29),1.1)
 			"lumber":prop(p,"firewood",Vector3(-2.21,.1,3.),1.3)
 			"coop":prop(p,"hen",Vector3(d.x*.32,.1,d.y*.35))
-			"park":
-				prop(p,"bandstand",Vector3(0,.22,-1.85))
-				for side in [-1,1]:prop(p,"flowerbed",Vector3(3.7*side,.21,-1.5))
 		if id in ["warehouse","depot","cold"]:
 			# The shelves reflect the stock ledger, including empty new stores.
 			var cargo=Node3D.new()
@@ -230,18 +228,8 @@ func make(b,land):
 				bundle.hide()
 		return p
 	match id:
-		"packing":
-			# Open work tables, not another cargo shed.
-			for side in [-1,1]:
-				var x=side*2.4
-				A._box(p,Vector3(3.5,.14,1.45),"c68849",Vector3(x,.98,0))
-				for leg in [-1,1]:
-					for end in [-1,1]:
-						A._box(p,Vector3(.14,.96,.14),"64452c",Vector3(x+leg*1.5,.52,end*.55))
-				for j in 9:
-					A._box(p,Vector3(.42,.08,2.45),"ffe4ac" if j%2 else "238275",Vector3(x+(j-4)*.42,2.6,0),Vector3(.12,0,0))
-				for leg in [-1,1]:
-					A._box(p,Vector3(.10,2.68,.10),"734527",Vector3(x+leg*1.6,1.36,-.85))
+		"packing","park","field","pool":
+			Amenities.make(p,self,id)
 		"farm","nursery":
 			var factor=d.x/16.
 			grove(p,b,factor)
@@ -285,7 +273,7 @@ func make(b,land):
 			var tint=Color(["f2a07f","a5dcbc","9fd0e6","f5b5c4","f8d77f"][n%5])
 			if id=="office":tint=Color("ffd978")
 			var size=minf(d.x/6.7,d.y/7.4)
-			prop(p,"hut_b" if id=="cottage" and n%2 else "hut_a",Vector3.ZERO,size).set_instance_shader_parameter("tint",tint)
+			if id!="office" or not era:prop(p,"hut_b" if id=="cottage" and n%2 else "hut_a",Vector3.ZERO,size).set_instance_shader_parameter("tint",tint)
 			prop(p,"flowerbed",Vector3(-d.x*.3,.08,d.y*.36),.87)
 			if id=="office":
 				var bench=Node3D.new()
@@ -293,8 +281,9 @@ func make(b,land):
 				bench.position=Vector3(C.BENCH.x,.1,C.BENCH.y)
 				Pieces.build_meshes(bench,Pieces.get_def("workbench"))
 				prop(p,"sign_oficina",Vector3(0,3.53,4.21),1.4)
-				prop(p,"flagpole",Vector3(4.8,0,3))
-				prop(p,"company_flag",Vector3(4.8,0,3),1.,PI).set_instance_shader_parameter("flutter",1.)
+				var mast=Vector3(4.8,0,3) if not era else Vector3(4.1,3.*(era+1)+1.2,0)
+				prop(p,"flagpole",mast)
+				prop(p,"company_flag",mast,1.,PI).set_instance_shader_parameter("flutter",1.)
 				prop(p,"bench",Vector3(-4.78,.08,0),1.,-PI*.5)
 			else:
 				prop(p,"pot",Vector3(2.88,.07,3.34))

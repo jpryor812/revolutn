@@ -43,7 +43,7 @@ func run():
 		var both=g.ui.body.find_children("*","Button",true,false).filter(func(b):return b.text.begins_with(title))
 		check(both.size()==2 and both[0].size.x<g.ui.scroll.size.x*.6 and both[0].global_position.y<grid_top.global_position.y and both[1].global_position.y>=grid_top.get_global_rect().end.y,"Compact Improve above and expandable row below forecast • "+title)
 	var index=-1
-	for prefix in ["Capacity","Crop","Picking","Packing","To dock","Shipments","Opening stock","Exportable left"]:
+	for prefix in ["Capacity","Crop","Picking","Packing","To dock","Shipments","Opening inventory","Closing inventory"]:
 		var next=labels.find_custom(func(t):return t.begins_with(prefix))
 		check(next>index,"In order • "+prefix)
 		index=next
@@ -63,7 +63,7 @@ func run():
 	await click("Buy Donkey cart")
 	check(g.page=="Production" and g.ui.scroll.scroll_vertical==0,"Return to revised capacity without changing pages")
 	check(not words().any(func(t):return "no staffed cart" in t),"Constraint clears immediately")
-	check(str(floori(sim.insights.haul)) in words() and str(floori(sim.insights.haul*7)) in words(),"Capacity reflects purchased transport per day and week")
+	check(str(floori(sim.insights.haul)) in words() and str(floori(sim.insights.haul*4)) in words(),"Capacity reflects purchased transport per week and four weeks")
 	var path=sim.visuals.path_for(sim,g.s.vehicles.front())
 	check(path.size()>3 and path.front().distance_to(sim.road.first_store)<11. and path.back()==sim.road.first_pier,"Cart uses road from warehouse apron to dock")
 	check(sim.road.chain[1].front()==sim.road.first_store and not (g.pos(g.sites("packing")[0]) in path),"Packing house excluded from freight route")
@@ -85,7 +85,7 @@ func run():
 	var grid=g.ui.body.find_child("CrateLedger",true,false)
 	var days=sim.project(6)
 	for row in grid.get_children():
-		if row.text!="Exportable left":continue
+		if row.text!="Closing inventory":continue
 		for i in days.size():
 			check(grid.get_child(row.get_index()+1+i).text==str(days[i].close),"Closing stock matches day %d of signed forecast"%(i+1))
 	g.show_page("Production")
@@ -100,8 +100,15 @@ func run():
 	sim.put(sim.e,1,"Cavendish",g.now(),"added")
 	sim.e.lots.back().ready=1
 	var extra=sim.e.offers.front()
+	extra.hours=22
 	extra.fruit="Cavendish"
 	extra.n=1
+	var due=signed.due
+	signed.due=g.now()+.25
+	var independent=sim.quote(extra)
+	check(independent.landed==1 and independent.other_short==0 and not independent.delay,"A fruit order already impossible on its own does not block another buyer")
+	signed.due=due
+	check(sim.itinerary().any(func(r):return r.order==signed.id),"The signed order can still sail without the new buyer")
 	var quote=sim.quote(extra)
 	check(quote.landed==1 and quote.hours<30. and quote.other_short==signed.n,"Quote catches the cost to an earlier order after the new delivery arrives")
 	g.ui.refresh()
@@ -111,18 +118,22 @@ func run():
 	await click("Buy Wooden schooner")
 	check(sim.e.fleet.size()==2 and "Wooden schooner   × 2" in words(),"Added ship and fleet capacity refresh together")
 	await click("Add packing house")
-	check(button("Choose packing house")!=null,"Packing exposes its building shortcut")
+	check(button("Place Packing house")!=null and "+240 crates/week" in words(),"Packing exposes its building shortcut")
 	await click("Add farmers")
 	await click("Open Hiring")
 	check(g.page=="Hiring","Picking links to Hiring")
 	g.show_page("Production")
 	await click("Increase storage")
-	await click("Choose warehouse")
-	check(g.page=="Build" and g.build.category=="Production" and button("Place Small warehouse"),"Storage links to warehouse construction")
+	check(button("Place Small warehouse") and button("Place Medium warehouse") and button("Place Large warehouse") and g.ui.body.find_children("*","TextureRect",true,false).size()>=3,"Storage uses the three illustrated construction tiles")
+	check(g.ui.scroll.get_h_scroll_bar().max_value<=g.ui.scroll.size.x+2,"Operations storage fits the journal")
+	await click("Instant build")
+	check(g.build.instant() and words().any(func(t):return "$1000" in t and "Instant" in t),"Instant price refreshes on the tile")
+	await click("Builder queue")
+	await click("Place Small warehouse")
+	check(not g.page and g.build.selected=="small_warehouse","Storage starts placement directly")
+	g.build.cancel()
 	g.show_page("Production")
 	await click("Plant trees")
-	await click("Choose grove")
-	check(g.page=="Build" and g.build.category=="Production","Trees link to plantation plans")
 	await click("Place Banana grove")
 	check(not g.page and g.build.selected=="farm","Grove purchase opens placement")
 	g.build.cancel()

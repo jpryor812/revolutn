@@ -1,16 +1,19 @@
 extends Node
+const Perks=preload("res://scripts/hq/specialist_perks.gd")
+const Payroll=preload("res://scripts/hq/payroll.gd")
+const Firms=preload("res://scripts/hq/rival_firms.gd")
 const EstateTime=preload("res://scripts/hq/estate_time.gd")
 const Rules=preload("res://scripts/hq/estate_recruiting.gd")
 const Classic=Rules.Classic
 const Founder=preload("res://scripts/town/founder.gd")
-## Daily company accounts and recruiting. The same named competitors bid for
+## Weekly company accounts and recruiting. The same named competitors bid for
 ## specialists, finance their own growth, and challenge for the palace.
 var specialists=preload("res://scripts/hq/specialist_book.gd").new()
 const JOBS=["builder","salesperson","farmer","guard","botanist","scout","recruiter"]
 const GROUPS=["Settlement","Defense","Commerce","Partnerships","Agriculture"]
 const GOALS=[
 	["Residents",18],["Residents",30],["Happiness",60],["Specialists",3],["Completed buildings",30],
-	["Knockouts",100],["Successful defenses",5],["Knockouts",300],["Successful defenses",20],["Successful defenses",40],
+	["Knockouts",100],["Successful defenses",5],["Knockouts",300],["Successful defenses",9],["Successful defenses",14],
 	["Orders paid",30],["Gross exports",250000],["Ships",4],["Gross exports",750000],["Ships",6],
 	["Partners",1],["Partners",2],["Partners",3],["Partners",4],["Partners",5],
 	["Trees",80],["Trees",160],["Crates grown",20000],["New varieties",3],["New varieties",6]]
@@ -30,7 +33,9 @@ func restore():
 	if not s.has("race"):
 		s.race={"cards":[],"marks":[],"win":"","retry":0.,"next":24.,"interviews":0,"threat":-1,"until":0.,"count":0,"review":0.}
 		for i in 3:s.rivals[i].merge({"fleet":1,"plots":4,"staff":12,"specials":0,"reserve":0,"revenue":0,"dividends":0})
+	Firms.restore(s)
 	r=s.race
+	r.perks={}
 	selected=-1
 	if not r.has("next_rival"):
 		r.next_rival=g.now()+14*24
@@ -38,17 +43,20 @@ func restore():
 			p.radio_progress=clampf(r.review/72.,0.,1.)
 			break
 	for c in r.cards:
+		if c.winner=="Your company" and c.get("role","") in Perks.EFFECTS:r.perks[c.role]=true
 		if not c.winner:
 			if not c.has("likes"):c.close=ceilf(c.start/24.)*24.+Rules.ROUND*Rules.WEEKS
 			Rules.make_rounds(c,int(s.seed))
+			Rules.refresh_shares(c)
 	last=g.now()
 
 func open_contest(announce=true,finder=0):
 	var n=int(r.count)
 	var job=JOBS[n%JOBS.size()]
 	var name=specialists.candidate(job,n)
-	var end=ceilf(g.now()/24.)*24.+Rules.ROUND*Rules.WEEKS
-	r.cards.push_front({"name":name,"role":job,"level":5+n%3,"start":g.now(),"close":end,"daily":0,"used":[],"last":-1,"winner":"","scores":[],"id":n,"bid":0})
+	var start=ceilf(g.now()/24.)*24.
+	var end=start+Rules.ROUND*Rules.WEEKS
+	r.cards.push_front({"name":name,"role":job,"level":5+n%3,"start":start,"close":end,"daily":0,"used":[],"last":-1,"winner":"","scores":[],"id":n,"bid":0})
 	r.cards.front().finder=finder
 	Rules.make_rounds(r.cards.front(),int(g.s.seed))
 	r.count+=1
@@ -63,29 +71,18 @@ func arrive():
 	r.interviews+=1
 	g.landing.enqueue(g.make_worker(name,job,3))
 
-func daily():
+func daily(defer_recruiting=false):
+	preload("res://scripts/hq/company_trade.gd").collect(g)
+	preload("res://scripts/hq/contract_market.gd").close(g.economy)
 	var s=g.s
 	for i in 3:
 		var f=s.rivals[i]
-		var pick=mini(f.plots*40,14*f.staff)
-		var shipped=mini(pick,70*f.fleet)
-		var income=roundi(shipped*(5+i%2+.1*f.specials)*(maxf(0.,1.-.03*mini(15,f.partners)-.02*f.get("shares",0))))
-		f.revenue+=income
-		f.orders+=int(shipped/100.)+1
-		f.cash+=income-f.staff*4-f.fleet*18-65-f.get("special_pay",0)
-		if f.cash>17000 and f.fleet<7 and f.fleet*70<pick:
-			f.cash-=9000
-			f.fleet+=1
-		elif f.cash>10000 and f.plots<14 and pick<=70*f.fleet:
-			f.cash-=1800
-			f.plots+=1
-			f.staff+=3
-		f.score=mini(25,mini(5,f.partners)+mini(5,f.fleet)+mini(5,int(f.orders/120.))+mini(5,int(f.plots/3.))+mini(5,int(s.week/9.)))
+		Firms.operate(g.economy,f,i,s.week,g.economy.Market.era(s.week-1))
 		if f.score>=20 and f.cash>=STAKE and r.threat<0 and r.win=="":
 			f.cash-=STAKE
 			r.threat=i
 			r.until=g.now()+168.
-			g.pause_event("Palace challenge",f.name+" has committed $500,000. Their assault begins in seven days. Prepare your own attack before then.",[])
+			g.pause_event("Palace challenge",f.name+" has committed $500,000. Their assault begins in seven weeks. Prepare your own attack before then.",[])
 	if r.threat>=0 and g.now()>=r.until and r.win=="":
 		var rival=s.rivals[int(r.threat)]
 		r.threat=-1
@@ -93,6 +90,9 @@ func daily():
 			r.win=rival.name
 			g.pause_event("The palace has fallen",r.win+" overthrew the General. You may keep managing the estate.",[])
 		else:g.note(rival.name+" lost at the palace and must fund another campaign.")
+	if not defer_recruiting:close_round()
+
+func close_round():
 	for c in r.cards:
 		if c.winner:continue
 		c.was=specialists.order_for(c).find(0)
@@ -109,7 +109,8 @@ func staff():
 	return g.workers("recruiter").slice(0,powered_towers())
 
 func recruit_hours(level):
-	return (168.-8.*(clampi(level,1,10)-1))/(1.25 if Founder.owned(g.s,21) else 1.)
+	var hours=(168.-8.*(clampi(level,1,10)-1))/(1.25 if Founder.owned(g.s,21) else 1.)
+	return hours*.85 if Perks.has(g.s,"recruiter") else hours
 
 func next_arrival(p):
 	return (1.-p.get("radio_progress",0.))*recruit_hours(p.level)
@@ -123,22 +124,19 @@ func recruit_bonus():
 	return base
 
 func share_rate():
-	return .02*g.s.people.filter(func(p):return p.get("contract_share",false) and p.status!="captured").size()
+	return Rules.SHARE_RATE*g.s.people.filter(func(p):return p.get("contract_share",false) and p.status!="captured").size()
 
 func week(c):
 	return clampi(floori((g.now()-c.start)/Rules.ROUND),0,Rules.WEEKS-1)
 
 func refresh_pitches(c):
-	# Pitches can improve through the end of their week. Past rounds stay fixed.
-	if week(c)!=c.round:c.round=week(c)
+	# Interest is fixed. Every revealed topic uses the latest grade at signing.
+	if c.winner:return
+	c.round=week(c)
 	if not c.pitches:return
 	var amounts=Rules.amounts(g)
 	for p in c.pitches:
-		if p.id==3:
-			# Cash is a live claim through signing, including pledge deposits.
-			p.points=Classic.pitch_points(c.likes[3],Rules.grade(3,amounts[3]))
-		elif p.turn==c.round and g.now()<c.close:
-			p.points=maxf(p.points,Classic.pitch_points(c.likes[p.id],Rules.grade(p.id,amounts[p.id])))
+		p.points=Classic.pitch_points(c.likes[p.id],Rules.grade(p.id,amounts[p.id]))
 
 func pitches_left(c):
 	return Classic.PITCHES-c.pitches.filter(func(p):return p.turn==week(c)).size()
@@ -158,11 +156,15 @@ func pitch(c,k):
 
 func promise(c,id):
 	if c.winner or g.now()>=c.close or promises_left(c)<=0 or has_entry(c.promises,id):return
-	var p=Classic.promise(id)
+	var p=Rules.promise(id)
 	if not p or (id=="job" and c.role=="scout"):return
 	var down=Rules.promise_cost(p)
 	if not g.pay(down):return
 	c.promises.append({"id":id,"turn":week(c),"points":p.points,"rest":down})
+	refresh_pitches(c) # A deposit can change a previously pitched cash grade.
+
+func interested(c):
+	return c.get("finder",-1)==0 or c.get("daily",0)>0 or c.get("bid",0)>0 or c.get("pitches",[]).size()>0 or c.get("promises",[]).size()>0
 
 func adjust(c,n):
 	if c.winner or g.now()>=c.close:return
@@ -179,7 +181,7 @@ func owed(c):
 
 func advance_rivals(c):
 	# One pitch on days 1, 3 and 5 of each week. The discovery bonus is immediate.
-	var days=mini(28,floori((g.now()-c.start)/24.))
+	var days=mini(28,7*floori((g.now()-c.start)/Rules.ROUND))
 	while c.rival_days<days:
 		c.rival_days+=1
 		var day=int(c.rival_days-1)%7
@@ -189,14 +191,14 @@ func advance_rivals(c):
 				c.rival_terms[i]=mini(20,5+i+int(f.score/2.)+int(c.level/2.))
 			if day in [0,2,4]:
 				var k=(int(c.rival_days/7)*3+int(day/2.)+i*3)%12
-				var grade=Classic.rival_grade(i+1,k,g.s.week)
+				var grade=Classic.rival_grade(i+1,k,ceili(g.s.week/3.))
 				if k==2:grade=Rules.grade(k,f.partners)
 				if k==3:grade=Rules.grade(k,f.cash)
 				if k==8:grade=Rules.grade(k,f.orders)
 				if k==10:grade=Rules.grade(k,f.staff)
 				c.rival_points[i]+=Classic.pitch_points(c.likes[k],grade)
 			if day==2 and c.rival_days<=17:
-				var deal=Classic.PROMISES[i+int(c.rival_days/7)+1]
+				var deal=Rules.promise(Classic.PROMISES[i+int(c.rival_days/7)+1].id)
 				var deposit=Rules.promise_cost(deal)
 				if f.cash>=deposit*2+3000:
 					f.cash-=deposit
@@ -216,9 +218,12 @@ func decide(c):
 	advance_rivals(c)
 	var result=score(c)
 	var reason=""
+	var earned=result[0]
 	if c.daily==0:
-		result[0]=0
-		reason="A salary offer was required."
+		# Keep earned points in the archive, but exclude a missing salary
+		# from the signing comparison even when every company scores zero.
+		result[0]=-1
+		reason="No salary offered. You earned %s points but did not qualify."%specialists.points_text(earned)
 	# Re-rank if a winning company cannot cover its outstanding promises.
 	var rank=-1
 	while true:
@@ -240,7 +245,9 @@ func decide(c):
 		if rank==0:g.pay(bill)
 		else:company.cash-=bill
 		break
+	if c.daily==0:result[0]=earned
 	c.scores=result
+	c.winner_index=rank
 	if rank==0:
 		var p=g.add_worker(c.name,c.role,c.level,true)
 		specialists.move_in(c,p)
@@ -249,8 +256,12 @@ func decide(c):
 		if has_entry(c.promises,"share"):p.contract_share=true
 		if p.role=="scout":g.council.normalize_scouts()
 		c.winner="Your company"
+		if not Perks.has(g.s,c.role):
+			r.perks[c.role]=true
+			reason="Permanent company perk   •   "+Perks.EFFECTS[c.role]+("\n"+reason if reason else "")
 		g.earn(12)
 		g.town.stats()
+		g.economy.recompute()
 	else:
 		var f=g.s.rivals[rank-1]
 		f.specials+=1
@@ -274,9 +285,12 @@ func recruitment(ui):
 	var crew=staff()
 	ui.heading("Radio office   •   %d staffed / %d towers"%[crew.size(),g.sites("radio").size()])
 	if not powered_towers():ui.text("Build a generator and radio tower under Build → Company. One generator powers all recruiting towers.")
-	if not crew:ui.text("Each recruiter needs a radio tower. A level 1 recruiter brings one resident a week. Each extra level saves a third of a day.")
+	if not crew:ui.text("Each recruiter needs a radio tower. Level 1 takes %s per arrival with current bonuses."%EstateTime.days(recruit_hours(1)))
 	for p in crew:ui.row("%s   •   L%d"%[p.name,p.level],"Next arrival in "+EstateTime.days(next_arrival(p)))
 	if g.sites("radio").size()<g.workers("recruiter").size():ui.text("Build another radio tower to put the waiting recruiters to work.")
+	if r.perks:
+		ui.heading("Permanent company perks")
+		for role in r.perks:ui.row(role.capitalize(),Perks.EFFECTS[role])
 	ui.heading("Specialist offers")
 	if r.cards:ui.action("All specialists",specialists.all_files)
 	var active=r.cards.filter(func(c):return not c.winner)
@@ -287,7 +301,7 @@ func recruitment(ui):
 			if c.id==selected:target=c
 		selected=target.id
 		for c in active:
-			ui.action("%s   •   %s L%d   •   %d h left"%[c.name,c.role.capitalize(),c.level,ceili(c.close-g.now())],specialists.present.bind(c))
+			ui.action("%s   •   %s L%d   •   %d wk left"%[c.name,c.role.capitalize(),c.level,ceili((c.close-g.now())/24.)],specialists.present.bind(c))
 	ui.heading("Signed specialists   •   your score / winning score")
 	for c in r.cards:
 		if c.winner:ui.action("%s   •   %s   %s"%[c.name,c.winner,specialists.result_text(c)],specialists.present.bind(c))
@@ -325,7 +339,7 @@ func tick(h):
 		if not c.winner:
 			if week(c)>c.get("announced_round",0):
 				c.announced_round=week(c)
-				g.note("Recruiting   •   %s   •   Week %d opens today"%[c.name,week(c)+1])
+				g.note("Recruiting   •   %s   •   Week %d opens this week"%[c.name,week(c)+1])
 			if c.pitches:refresh_pitches(c)
 	var data=progress()
 	for i in data.size():
@@ -343,13 +357,13 @@ func standings():
 func race_alert():
 	if r.win:return ["Winner   •   "+r.win,"Competition"]
 	if r.threat>=0:
-		return ["%s attacks palace in %d h"%[g.s.rivals[r.threat].name,maxi(0,ceili(r.until-g.now()))],"Republic"]
+		return ["%s attacks palace in %d wk"%[g.s.rivals[r.threat].name,maxi(0,ceili((r.until-g.now())/24.))],"Republic"]
 	if eligible():return ["Palace assault available","Republic"]
 	var target={}
 	for c in r.cards:
 		if not c.winner and c.close>g.now() and (not target or c.close<target.close):target=c
 	if target:
-		return ["%s   •   %s in %d h"%[target.name,"Offer closes" if target.daily else "Recruiting closes",ceili(target.close-g.now())],"Recruiting"]
+		return ["%s   •   %s in %d wk"%[target.name,"Offer closes" if target.daily else "Recruiting closes",ceili((target.close-g.now())/24.)],"Recruiting"]
 	return ["Path to the palace   •   %d / 20"%r.marks.size(),"Republic"]
 
 func ledger_panel(ui):
@@ -411,7 +425,7 @@ func explain_companies(ui,rows):
 			info_icon(grid,"Company standings","Ranked by milestones earned. Orders are completed contracts, partners are current allies and cash is the money available to spend.")
 		else:
 			var row_data=rows[i-1]
-			var detail="Rival scores reflect partners, ships, orders, farmland and campaign time. A rival with 20 milestones and $500,000 can launch a palace challenge."
+			var detail="Rival scores reflect partners, a specialist hire, ships, completed exports, farmland and campaign time. A rival with 20 milestones and $500,000 can launch a palace challenge."
 			if row_data[0]=="Your company":detail="You have %d of the 20 required milestones. You also need three in each group and $500,000 in cash to mobilize."%r.marks.size()
 			info_icon(grid,row_data[0],detail)
 		grid.move_child(grid.get_child(-1),i*grid.columns+columns)
@@ -425,15 +439,15 @@ func panel(ui,key):
 	ui.text("Earn at least three milestones in each group and twenty overall. Commit $500,000 to lead every available citizen against the General.")
 	explain(ui,key,"Qualifying for the assault","Three in each of the five groups gives you 15 milestones. Earn five more in any combination to reach 20.")
 	if r.win:ui.text("Revolution won by "+r.win)
-	elif r.retry>g.now():ui.text("Regroup for %d hours."%ceili(r.retry-g.now()))
+	elif r.retry>g.now():ui.text("Regroup for %d weeks."%ceili((r.retry-g.now())/24.))
 	else:ui.action("Mobilize   •   $500,000   •   %d citizens"%g.workers_available(),prepare,not eligible())
 	if r.win:explain(ui,key,"Campaign result","The palace has fallen. You can keep managing your company after the campaign ends.")
-	else:explain(ui,key,"Mobilizing your citizens","Only active citizens join the assault. Confirming spends $500,000 even if you lose. After a defeat you must wait seven days and fund the next attempt.")
+	else:explain(ui,key,"Mobilizing your citizens","Only active citizens join the assault. Confirming spends $500,000 even if you lose. After a defeat you must wait seven weeks and fund the next attempt.")
 	if r.threat>=0:
-		ui.text("Rival attack in %d hours"%ceili(r.until-g.now()))
+		ui.text("Rival attack in %d weeks"%ceili((r.until-g.now())/24.))
 		explain(ui,key,"Palace challenge","A rival has paid for an assault. If they have at least 22 milestones when the countdown ends, they win the campaign.")
 	var rows=[["Your company",r.marks.size(),g.s.orders,g.s.villages.filter(func(v):return v.partner).size(),"$%d"%g.s.cash]]
-	for f in g.s.rivals:rows.append([f.name,f.score,f.orders,f.partners,"$%d"%f.cash])
+	for f in g.s.rivals:rows.append([f.name,f.score,f.orders,f.partners,"$%d"%f.cash if "cash" in f.intel else "Private"])
 	rows.sort_custom(func(a,b):return a[1]>b[1])
 	ui.table(["Company","Milestones","Orders","Partners","Cash"],rows)
 	if key=="Republic":explain_companies(ui,rows)
@@ -442,6 +456,13 @@ func panel(ui,key):
 		ui.action(alert[0],g.show_page.bind("Recruiting"))
 		explain(ui,key,"Specialist offer","Open Recruiting before the deadline to adjust your offer. Active specialists count toward Settlement.")
 	if key=="Competition":
+		ui.heading("Diplomacy    /    rival companies")
+		ui.text("Select a leader to visit their harbor, negotiate or fund espionage. Learn Preferred Customer, Charming Smile and Jungle Intelligence to recruit informants.")
+		for i in g.s.rivals.size():
+			var firm=g.s.rivals[i]
+			var incoming=g.turns.Letters.Trade.proposal(g.s,i)
+			ui.action(firm.name+"   •   "+Firms.LEADERS[i]+"   /   "+Firms.CITIES[i]+("   •   View offer" if incoming else ""),ui.open_trade.bind(i))
+			ui.text(Firms.STRATEGIES[i])
 		ui.heading("Your milestones    •    3 required in each group")
 		var progress_rows=[]
 		for i in GROUPS.size():
@@ -473,4 +494,4 @@ func conclude(won):
 		g.pause_event("La revolución","Your people took the palace. From forty trees to a free republic in %d weeks. You may continue running the company."%g.s.week,[])
 	else:
 		r.retry=g.now()+168.
-		g.pause_event("Regroup","The palace held. Repair, recover your people and rebuild the campaign fund. You can try again in seven days.",[])
+		g.pause_event("Regroup","The palace held. Repair, recover your people and rebuild the campaign fund. You can try again in seven weeks.",[])

@@ -13,6 +13,10 @@ func run():
 	g.intro=false
 	root.add_child(g)
 	var s=g.s
+	var jobs=preload("res://scripts/hq/job_plan.gd").new()
+	check(g.wages()==192 and jobs.wages(s.people)==192,"Starting payroll and hiring preview match")
+	var roster=[{"level":1,"role":"idle"},{"level":2},{"level":10},{"level":10,"status":"captured"},{"salary":35,"level":3}]
+	check(jobs.wages(roster)==12+16+48+35,"Idle pay, level scaling, captivity and negotiated pay")
 	var t=g.town
 	var sim=g.economy
 	var agent=g.workers("salesperson")[0]
@@ -55,9 +59,9 @@ func run():
 	var path=OS.get_temp_dir()+"/estate-workforce-%d.save"%OS.get_process_id()
 	check(g.write_save(path) and g.load_game(path) and t.sales_bonus()==60. and g.s.econ.reserve==0 and sim.stock(g.s.econ)==2 and t.market_plan().rows[0].sold==48 and t.market_plan().crates==2,"Reload releases legacy reserves and preserves sales history and loose fruit")
 	g.s.hour+=71.75
-	check(t.market_plan().rows[0].sold==48,"Opened and sealed fruit keep for three days")
+	check(t.market_plan().rows[0].sold==48,"Opened and sealed fruit keep for three weeks")
 	g.s.hour+=.25
-	check(t.market_plan().rows[0].sold==0,"Loose bananas expire 72 hours after packing")
+	check(t.market_plan().rows[0].sold==0,"Loose bananas expire three weeks after packing")
 	DirAccess.remove_absolute(path)
 	print("SUMMARY ",fails," errors")
 	quit(fails)

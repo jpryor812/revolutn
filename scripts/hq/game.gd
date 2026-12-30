@@ -1,9 +1,12 @@
 extends Node3D
+const CartLoot=preload("res://scripts/hq/cart_loot.gd")
+const Payroll=preload("res://scripts/hq/payroll.gd")
 ## Settlement campaign. No dependencies on the open world's save, clock or input.
 const Catalog=preload("res://scripts/hq/catalog.gd")
 const ROLES=["idle","farmer","builder","guard","scout","salesperson","botanist","recruiter"]
-const HOURS_PER_SECOND=168./720.
-var save_path="user://estate-v1.save"
+var turns=preload("res://scripts/hq/weekly_turn.gd").new()
+const office=preload("res://scripts/hq/office_eras.gd")
+var save_path="user://weekly-v2.save"
 var s={}
 var land
 var build
@@ -19,7 +22,7 @@ var foot_yaw=0.
 var third=false
 var paused=false
 var reading_first_sale=false
-var speed=4.
+var night_preview=false
 var launch_week=preload("res://scripts/hq/launch_week.gd").new()
 var mission=""
 var battle=false
@@ -38,20 +41,19 @@ var ready_game=false
 var intro=true
 var lit_hour=-1.
 var last_save=0.
-var auto_path="user://estate-auto.save"
+var auto_path="user://weekly-auto-v2.save"
 var sun=DirectionalLight3D.new()
 var env=Environment.new()
-var day=preload("res://scripts/hq/estate_day.gd").new()
 var crates=preload("res://scripts/hq/estate_carry.gd").new()
 var landing=preload("res://scripts/hq/landing.gd").new()
 var wildlife=preload("res://scripts/hq/estate_wildlife.gd").new()
 var evening=preload("res://scripts/hq/estate_light.gd").new()
 
 func now():
-	return (s.week-1)*168.+s.hour
+	return (s.week-1)*24.+s.hour
 
 func clock_text():
-	return "%s %02d:%02d"%[["Mon","Tue","Wed","Thu","Fri","Sat","Sun"][floori(s.hour/24.)%7],int(s.hour)%24,int(s.hour*60.)%60]
+	return "Week %d"%s.week
 
 func goal():return 20+10*s.level
 
@@ -106,10 +108,7 @@ func power(role):
 	return total
 
 func wages():
-	var sum=0
-	for p in s.people:
-		if p.status!="captured":sum+=p.get("salary",2+int(p.level))
-	return sum
+	return Payroll.total(s.people)
 
 func need():return 2*population()
 func condition_line():return town.condition_line()
@@ -124,8 +123,8 @@ func place(kind,p,progress=1.):
 	return b
 
 func fresh(seed_value):
-	s={"format":1,"week":1,"hour":6.,"level":1,"xp":0,"cash":8000,"wood":120,"metal":0,"stone":60,"ammo":200,
-		"happy":50,"food":14,"water":14,"beds":12,"built":0,"short_since":-1.,"people":[],"buildings":[],"next_id":1,
+	s={"format":2,"era":0,"week":1,"hour":0.,"level":1,"xp":0,"cash":8000,"wood":120,"metal":0,"stone":60,"ammo":60,
+		"happy":50,"food":14,"water":14,"beds":12,"built":0,"projects":0,"short_since":-1.,"people":[],"buildings":[],"next_id":1,
 		"seed":seed_value,"kills":0,"wins":0,"vehicles":[],"villages":[],"recruits":[],"rivals":[],"effects":{},"history":[],
 		"cleared":{},"clearing":[],"bonus":1.,"varieties":["Gros Michel"],"sales":0,"orders":0,"revenue":0,"expenses":0,"books":[]}
 	for name in ["Imperial Fruit","El Dorado","Paradise Produce"]:
@@ -185,9 +184,9 @@ func _ready():
 	update_camera()
 	if intro:
 		var opts=[["Land at the dock",begin],["Start in management   •   Skip introductions",quick_start]]
-		if FileAccess.file_exists(auto_path):opts.append(["Resume last morning",load_game.bind(auto_path)])
+		if FileAccess.file_exists(auto_path):opts.append(["Resume last week",load_game.bind(auto_path)])
 		if FileAccess.file_exists(save_path):opts.push_front(["Continue saved campaign",load_game])
-		pause_event("Banana Company   /   Puerto Platanera","You arrive at Puerto Platanera with $8,000. Meet Doña Remedios in the village, plant your first grove and defend the harvest.\n\nLand at the dock for the guided start. Management opens with a working estate.",opts)
+		pause_event("Banana Company   /   Puerto Platanera","You arrive at Puerto Platanera with $8,000. Meet Doña Remedios in the village, plant your first grove and defend the harvest.\n\nLand at the dock for the guided start. Management opens with a working estate. One turn is one week. Press T to review actions or finish the week. Upgrade headquarters in Company → Ledger.",opts)
 
 func begin():
 	town.founding_village()
@@ -230,25 +229,28 @@ func lighting():
 	add_child(sun)
 
 func time_of_day():
-	var h=23. if day.night_preview else fposmod(s.hour+carry,24.)
+	var h=23. if night_preview else fposmod(10.+(6.-s.get("prep",6.)),24.)
 	var height=0. if third else zoom
 	if absf(h-lit_hour)<.01 and height==evening.view_height:return
 	lit_hour=h
 	evening.hour(h,height)
 
 func note(words):
-	s.history.push_front("W%d %s   •   "%[s.week,clock_text()]+str(words))
+	s.history.push_front(clock_text()+"   •   "+str(words))
 	if s.history.size()>180:s.history.pop_back()
 	if ui:ui.flash(words)
 
 func pause_event(title,body,actions):
-	day.stop()
 	if not actions:actions=[["Continue",Callable()]]
+	if mission and not battle and not ui.pop.visible:
+		ui.modal(title,body,actions)
+		cursor()
+		return
 	pending.append([title,body,actions])
-	if ui and not battle:next_event()
+	if ui and not battle and not turns.resolving:next_event()
 
 func next_event():
-	if not battle and not ui.pop.visible and pending:
+	if not battle and not mission and not race.specialists.card.is_open and not ui.pop.visible and pending:
 		combat.shooter.cancel()
 		var ev=pending.pop_front()
 		ui.modal(ev[0],ev[1],ev[2])
@@ -256,6 +258,7 @@ func next_event():
 
 func open_workbench():
 	if workbench:return
+	ui.site_prompt.hide()
 	combat.shooter.cancel()
 	workbench=load("res://scripts/hq/estate_workbench.gd").new()
 	bench_layer.add_child(workbench)
@@ -278,13 +281,15 @@ func toggle_page(key):
 	if page==key:close_page()
 	else:show_page(key)
 
-func show_page(key):
+func show_page(key,operation=""):
 	if race.specialists.card.is_open:race.specialists.back_list()
+	if turns.preparing(self) and key in ["Republic","Villages","Recruiting"]:
+		note("Finish the defense before starting another mission.")
+		return
 	if key=="Market":
 		build.show_materials()
 		return
 	if key!="Hiring":ui.coach.review=-1
-	day.stop()
 	if landing.opening and key!=landing.required_page() and key!="Ledger":return
 	if (mission!="" or battle) and key!="Defense":
 		note("Return to headquarters to manage the estate." if mission!="" else "Finish the raid to resume estate management.")
@@ -306,14 +311,13 @@ func show_page(key):
 		zoom=110.
 	if key!="Logistics":economy.visuals.stop_tracking(self)
 	if key in ["Logistics","Production"]:
-		economy.view.expanded="Logistics" if key=="Logistics" else ""
+		economy.view.expanded="Logistics" if key=="Logistics" else operation
 		ui.sidebar.pending_y=0
 	if s.get("trade_intro","") and not page:reading_first_sale=true
 	page=key
 	ui.reviewed(key)
 	ui.refresh()
 	if key=="Recruiting":race.specialists.open_selected()
-	if key=="Logistics":ui.sidebar.jump_to_section("op_Logistics")
 	cursor()
 
 func close_page():
@@ -346,38 +350,46 @@ func draw_panel(book,key):
 		"Research":book.sidebar.research_tree()
 		"Republic","Recruiting","Competition":race.panel(book,key)
 		"Ledger":
+			if s.has("week_review"):
+				book.buttons([["Last weekly report",turns.Review.show_last.bind(self)],["Auto report  "+("Off" if s.get("quiet_reports",false) else "On"),turns.Review.toggle.bind(self)]])
+			elif s.has("report"):book.text("Last week   •   "+s.report)
 			book.sidebar.estate_ledger()
 			if landing.opening:
 				book.action("Return to introduction",close_page)
 				return
+			office.display(self,book)
 			if s.books:
-				book.heading("Last seven days")
-				book.table(["Day","Revenue","Spent","Net"],s.books)
+				book.heading("Last seven weeks")
+				book.table(["Week","Revenue","Spent","Net"],s.books)
 		"History":
 			book.heading("Tasks in progress")
 			book.row("Next patrol",combat.summary())
 			book.row("Construction","%d unfinished"%s.buildings.filter(func(b):return b.progress<1).size())
 			for boat in s.econ.fleet:
-				if boat.load:book.row(boat.city+"   •   %d crates"%boat.load,"%.1f h"%(boat.at-now()))
+				if boat.load:book.row(boat.city+"   •   %d crates"%boat.load,"%.1f wk"%((boat.at-now())/24.))
 			book.buttons([["Work queue",show_page.bind("Works")],["Shipping",show_page.bind("Shipping")]])
 			book.heading("Company wire")
 			if not s.history:book.text("No dispatches yet.")
 			for message in s.history:book.text(message)
 
 func status():
+	if mission=="cart" and not battle:return CartLoot.hint(self)
 	if not paused and (not landing.opening or landing.stage in ["workshop","guard_workshop"]) and landing.near_bench():return "E   Use office workbench"
 	if build.belt.visible and build.belt.choosing:return "Select the barricade   •   Enter or left click"
 	if landing.opening:
 		if paused:return "Paused    •    Resume with Esc"
 		return landing.hint()
 	var handling=crates.hint(self)
-	if handling:return handling+build.inspection_hint(true)
+	if handling:
+		var alternate=build.inspection_hint()
+		return handling+("   /   "+alternate if alternate else "")
 	if third and not battle and not mission and landing.nearby():return "E   Talk to "+landing.nearby().person.name
 	if third and not battle and not mission and not build.selected and landing.drill.nearby():return "E   Guard orders   •   "+landing.drill.nearby().name
+	if turns.preparing(self) and not build.selected:return "Prepare defenses   •   B build   •   L journal   •   T fight now"
 	if build.selected:return ("Click to place   •   " if build.allowed and build.selected!="clear" else "")+build.message+("    •    Right click ends" if build.selected=="clear" else "    •    R rotate   /   Right click ends")
 	var inspection=build.inspection_hint()
 	if inspection:return inspection
-	if mission=="village" and not battle:return "Approach the chair   •   E to negotiate   •   Esc to go home"
+	if mission=="village" and not battle:return "Approach the matriarch   •   E to talk   •   Esc to go home"
 	if not battle and not mission and s.get("trade_intro","") and not build.selected:
 		return ui.coach.hint(self)
 	return combat.summary()+("   •   Tab overhead" if third and not battle else "")
@@ -388,38 +400,44 @@ func step(h):
 		# Keep fruit and the calendar moving while waiting for the founder.
 		# No petitions, departures or unscripted encounters during orientation.
 		s.hour+=h
-		if s.hour>=168.:
-			s.hour-=168.
+		if s.hour>=24.:
+			s.hour-=24.
 			s.week+=1
 		economy.tick(h)
 		if s.defense.get("orders",false) or s.defense.get("tutorial",false):combat.tick(h)
 		return
-	day.tick(self,h)
 	var previous_day=floori(now()/24.)
-	var before=now()
 	s.hour+=h
-	if s.hour>=168.:
-		s.hour-=168.
+	if s.hour>=24.:
+		s.hour-=24.
 		s.week+=1
-	if floori(now()/24.)!=previous_day:
+	var closing_week=floori(now()/24.)!=previous_day
+	if closing_week:
 		s.books.push_front([previous_day+1,"$%d"%s.revenue,"$%d"%s.expenses,"$%d"%(s.revenue-s.expenses)])
 		s.books=s.books.slice(0,7)
 		s.revenue=0
 		s.expenses=0
 		town.daily()
-		race.daily()
-	build.tick(h)
+		race.daily(true)
+	var prepaid=minf(s.get("prepaid",0.),h)
+	s.prepaid=s.get("prepaid",0.)-prepaid
+	if h>prepaid:build.tick(h-prepaid)
 	land.tick(h)
 	town.tick(h)
 	council.tick(h)
 	var awaiting_first=s.sales==0
 	economy.tick(h)
-	if floori((before-6.)/24.)!=floori((now()-6.)/24.):note("New contracts available   •   Commerce → Shipping")
+	# Resolve offers against the final grades, including work, research and
+	# deliveries completed on this week's last simulation step.
+	if closing_week:
+		race.close_round()
+		note("New contracts available   •   Commerce → Shipping")
 	if awaiting_first and s.econ.get("first_receipt",{}):announce_deposit(s.econ.first_receipt)
 	race.tick(h)
 	combat.tick(h)
-	launch_week.tick(self)
-	if intro and floori(now()/24.)!=previous_day and not frozen() and not battle and not mission:write_save(auto_path)
+	if not turns.resolving:launch_week.tick(self)
+	if closing_week and not turns.resolving:turns.Letters.weekly(self)
+	if not turns.resolving and intro and closing_week and not frozen() and not battle and not mission:write_save(auto_path)
 
 func announce_deposit(receipt):
 	var detail="%s received %d crates.\n\nCash deposited     +$%d\n\n"%[receipt.port,receipt.crates,receipt.net]
@@ -445,18 +463,14 @@ func _notification(what):
 
 func _process(dt):
 	if not ready_game or workbench:return
+	if pending and not ui.pop.visible and not battle and not mission:next_event()
+	turns.frame(self,dt)
 	var active=not frozen()
-	var visit_walk=mission=="village" and not battle and not paused and not ui.pop.visible and page==""
-	if active and (not landing.opening or (not page and landing.stage not in ["farm","hale","landing"])):
-		var factor=day.rate(self)
-		carry+=minf(.25,dt)*HOURS_PER_SECOND*factor
-		while carry>=.25 and not frozen():
-			carry-=.25
-			step(.25)
-			if battle or frozen():
-				carry=0.
-				break
-		active=not frozen()
+	var visit_walk=mission in ["village","cart"] and not battle and not paused and not ui.pop.visible and page==""
+	# The opening patrol has its own real-time countdown even before turn one.
+	if active and s.defense.get("tutorial",false) and not battle:
+		s.defense.due-=dt/turns.SECONDS_PER_HOUR
+		if s.defense.due<=now():combat.join_patrol()
 	if active:
 		land.frame(dt)
 		economy.frame(dt)
@@ -533,9 +547,9 @@ func switch_view():
 
 func set_third(value):
 	if not value and build and build.belt.visible:build.belt.hide()
-	day.stop()
 	return_on_foot=false
 	third=value
+	ui.rival_bar()
 	Engine.max_fps=30
 	if third:
 		combat.shooter.camera_reach=INF
@@ -556,6 +570,17 @@ func focus(p):
 	set_third(false)
 	center=p
 	zoom=45.
+
+func zoom_map(factor,at):
+	# Hold the target footprint under the cursor while changing height.
+	economy.visuals.stop_tracking(self)
+	var prior=aim_point(at)
+	zoom=clampf(zoom*factor,15.,650.)
+	update_camera()
+	var delta=prior-aim_point(at)
+	center=(center+Vector2(delta.x,delta.z)).clamp(Vector2(-400,-680),Vector2(400,120))
+	update_camera()
+	if build.selected:build.frame(0.)
 
 func _unhandled_input(event):
 	if not ready_game:return
@@ -596,10 +621,22 @@ func _unhandled_input(event):
 		return
 	if build.belt.visible and build.belt.controls(event):return
 	if build.selected and build.input(event):return
+	if not third and (not landing.opening or build.selected):
+		if event is InputEventMagnifyGesture and event.factor>0.:
+			zoom_map(1./event.factor,event.position)
+			return
+		if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			zoom_map(.86 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1./.86,event.position)
+			return
+		if event is InputEventKey and event.pressed and event.keycode in [KEY_EQUAL,KEY_PLUS,KEY_KP_ADD,KEY_MINUS,KEY_KP_SUBTRACT]:
+			zoom_map(1./.86 if event.keycode in [KEY_MINUS,KEY_KP_SUBTRACT] else .86,get_viewport().get_mouse_position())
+			return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode if event.keycode else event.physical_keycode:
 			KEY_ESCAPE:
 				if page:close_page()
+				elif mission=="cart" and not battle:
+					pause_event("Leave the wagon?","The supplies will be lost if you leave now.",[["Stay",Callable()],["Abandon cargo",CartLoot.abandon.bind(self)]])
 				elif mission and not battle:leave_site()
 				else:
 					combat.shooter.cancel()
@@ -620,12 +657,16 @@ func _unhandled_input(event):
 				if not landing.opening:combat.motion.ride(combat)
 			KEY_O:
 				if battle or not landing.opening:crates.open(self)
-			KEY_I:build.inspect_near(true)
+			KEY_F:
+				if not battle and not build.belt.visible:crates.interact(self,true)
+			KEY_I:build.inspect_near()
 			KEY_K:toggle_page("Recruiting")
-			KEY_T:day.toggle(self)
-			KEY_Z:day.offer_sleep(self)
+			KEY_T:
+				if turns.preparing(self):turns.fight(self)
+				else:turns.act(self)
+			KEY_Z:note("Rest and recovery happen between weeks.")
 			KEY_N:
-				day.night_preview=not day.night_preview
+				night_preview=not night_preview
 				time_of_day()
 			KEY_U:toggle_page("Skills")
 			KEY_M:toggle_page("Villages")
@@ -639,12 +680,17 @@ func _unhandled_input(event):
 			KEY_E:
 				if combat.shooter.focus.active and not frozen():combat.input(event)
 				elif combat.shooter.riding:combat.motion.dismount()
+				elif mission=="cart" and not battle:CartLoot.collect(self)
 				elif mission=="village" and not battle and not combat.shooter.focus.active:council.interact()
 				elif battle and not combat.aid_target() and not combat.near_post() and crates.interact(self):pass
 				elif not battle and third and not page and not paused:
 					if combat.shooter.focus.active:combat.input(event)
 					elif landing.opening:landing.talk()
-					elif not crates.interact(self) and not landing.talk():inspect_near()
+					else:
+						var menu=build.walk_menu()
+						if menu:build.open_walk_menu(menu)
+						elif s.get("manual_case",{}) and crates.interact(self):pass
+						elif not landing.talk():note("Approach a building to open its menu.")
 				else:combat.input(event)
 			_:
 				if not frozen() or mission=="village":combat.input(event)
@@ -652,8 +698,6 @@ func _unhandled_input(event):
 	if not third:
 		if landing.opening:return
 		if event is InputEventMouseButton and event.pressed:
-			if event.button_index==MOUSE_BUTTON_WHEEL_UP:zoom=maxf(15.,zoom*.86)
-			if event.button_index==MOUSE_BUTTON_WHEEL_DOWN:zoom=minf(650.,zoom*1.16)
 			if event.button_index==MOUSE_BUTTON_LEFT and not build.selected:
 				var p=aim_point(event.position)
 				if build.inspect_at(Vector2(p.x,p.z)):return
@@ -662,9 +706,6 @@ func _unhandled_input(event):
 			economy.visuals.stop_tracking(self)
 			center-=event.relative*zoom*.0012
 	elif not frozen() or mission=="village":combat.input(event)
-
-func inspect_near():
-	build.inspect_near()
 
 func visit(kind):
 	if battle or mission!="":return
@@ -676,7 +717,7 @@ func visit(kind):
 	yaw=0.
 	pitch=-.13
 	set_third(true)
-	note("Village council   •   Walk to the chair and press E" if kind=="village" else "Prepare for battle")
+	note("Village council   •   Walk to the matriarch and press E" if kind=="village" else "Prepare for battle")
 
 func leave_site():
 	if battle:return
@@ -712,7 +753,7 @@ func start_home(kind,strength):
 func finish_battle(won):
 	var visit_kind=mission
 	battle=false
-	if visit_kind=="cart" and launch_week.resolve(self,won):
+	if visit_kind=="cart" and CartLoot.resolve(self,won):
 		town.stats()
 		return
 	if visit_kind=="":
@@ -727,6 +768,13 @@ func finish_battle(won):
 		else:
 			set_third(false)
 			pause_event("After the raid",s.defense.last+"\nCheck the repair queue for damage and Defense for missing citizens and ammunition.",[["Inspect the estate",show_page.bind("Works")],["Defense",show_page.bind("Defense")],["Continue",Callable()]])
+	elif visit_kind=="village":
+		council.result(won)
+		if won and council.c.selected>=0:
+			combat.site.await_pact()
+		else:
+			leave_site()
+			next_event()
 	elif visit_kind=="palace":
 		leave_site()
 		race.conclude(won)
@@ -737,7 +785,7 @@ func finish_battle(won):
 	town.stats()
 
 func save_game():
-	if battle or mission or ui.pop.visible:
+	if battle or mission or ui.pop.visible or pending or turns.resolving or turns.preparing(self) or s.get("attack_pending",false):
 		note("Save at headquarters between engagements.")
 		return false
 	if write_save(save_path):
@@ -767,25 +815,26 @@ func load_game(path=""):
 	if not file:return false
 	var data=file.get_var(false)
 	file.close()
-	if not data is Dictionary or data.get("format",0)!=1 or not data.has_all(["people","buildings","defense","econ","week","hour"]):
+	if not data is Dictionary or data.get("format",0)!=2 or not data.has_all(["people","buildings","defense","econ","week","hour"]):
 		note("Could not read that settlement save.")
 		return false
 	close_workbench()
-	day.stop()
-	day.night_preview=false
+	night_preview=false
 	pending.clear()
 	ui.pop.hide()
 	battle=false
 	paused=false
 	carry=0.
-	speed=4.
 	leave_site()
 	s=data
+	turns.review.clear()
+	turns.prep_clock=0.
+	turns.autosave_pending=false
+	ui.turn_refresh=0.
 	ui.dispatch_stamp=null
 	ui.coach.review=-1
-	day.tick(self,0.)
 	time_of_day()
-	for node in [build,council,town,economy,combat,race,land]:node.restore()
+	for node in [build,council,town,race,economy,combat,land]:node.restore()
 	town.stats()
 	set_third(false)
 	landing.restore()

@@ -53,6 +53,8 @@ func navigation():
 			await click(panel.tabs[child])
 			verify(g.page==child and panel.tabs[child].is_visible_in_tree() and panel.group_of(child)==group,"Open "+child+" and retain "+group)
 	await click(panel.sections.Commerce)
+	# Two compact offers may fit entirely on screen. Expand one for scrolling.
+	if button(g.ui.body,"Details"):await click(button(g.ui.body,"Details"))
 	g.ui.scroll.scroll_vertical=120
 	var previous=g.ui.scroll.scroll_vertical
 	await click(panel.tabs.Fleet)
@@ -103,7 +105,7 @@ func run():
 	verify(g.economy.insights.reachable==60 and floori(g.economy.insights.crop)==240,"Both planted groves immediately contribute to 240 crates per day")
 	var first_offer=button(g.ui.body,"Sign")
 	verify(first_offer and g.ui.scroll.get_global_rect().encloses(first_offer.get_global_rect()),"Page two shows the first contract")
-	verify(g.ui.body.find_children("*","Label",true,false).any(func(l):return l.text=="Ship by"),"Compare departure days before signing")
+	verify(g.ui.body.find_children("*","Label",true,false).any(func(l):return l.text=="Sailing"),"Compare departure days before signing")
 	var overview=g.ui.scroll.scroll_vertical
 	await click(button(g.ui.lesson_body,"See sailing dates"))
 	var quote_labels=g.ui.body.find_children("*","Label",true,false).map(func(l):return l.text)
@@ -121,7 +123,7 @@ func run():
 	verify(g.s.trade_intro=="cart_bought" and g.economy.insights.haul>0,"Purchase staffs the dock route and updates rate")
 	verify(g.ui.lesson_body.find_children("*","Label",true,false).any(func(l):return "First payment pending" in l.text),"Cart purchase distinguishes transport from payment")
 	var summary=g.ui.lesson_body.find_children("*","Label",true,false).map(func(l):return l.text)
-	verify("$670" in summary and "Crates sold" in summary and "Expected net revenue" in summary and "240 crates / day" in summary,"Capex and contract summary")
+	verify("$670" in summary and "Crates sold" in summary and "Expected net revenue" in summary and "240 crates / week" in summary,"Capex and contract summary")
 	var order=g.s.econ.signed[0]
 	var balance=g.economy.project(1+floori(order.due/24.)-floori(g.now()/24.)).back().close
 	verify("%d crates"%balance in summary and "$%d after shares"%roundi(order.n*order.price) in summary,"End stock and expected revenue match order forecast")
@@ -161,13 +163,25 @@ func run():
 	await click(button(g.ui.body,"Buy 10 wood"))
 	await click(button(g.ui.lesson_body,"Place Church"))
 	verify(place_near(Vector2(38,6)) and g.page=="Settlement","Place a church for happiness")
-	await click(button(g.ui.lesson_body,"Place Watchtower"))
+	var before_tower=[g.s.cash,g.s.wood,g.s.stone,g.build.structure_work()]
+	await click(button(g.ui.lesson_body,"Instant build Watchtower"))
+	await key(KEY_F)
+	verify(g.build.instant() and not g.build.can_toggle(),"The watchtower lesson requires an instant build")
 	verify(place_near(Vector2(7,-12)) and g.page=="Settlement","Place the watchtower near the road")
-	verify(g.town.queued_services().defense==3 and g.combat.warning_hours()==.5,"Empty tower plans only the building bonus")
+	verify([g.s.cash+380,g.s.wood+10,g.s.stone+2,g.build.structure_work()]==before_tower and not g.build.instant(),"Tower costs 4x cash and normal materials, leaving earlier work unchanged")
+	verify(g.town.queued_services().defense==0 and g.town.defense==8 and g.combat.warning_hours()==.5,"Instant tower contributes defense immediately")
 	await click(button(g.ui.lesson_body,"Assign Lupe"))
 	var lupe=g.workers("guard").front()
-	verify(lupe.watch=="tower" and g.town.queued_services().defense==6 and g.town.defense==6 and g.combat.warning_hours()==.5,"Reserving the unfinished post does not grant early warning or defense")
-	verify(g.build.structure_work()/g.build.rate("builder")<g.town.GRACE and g.s.cash>0,"Founders can afford all services before the first departure")
+	verify(lupe.watch=="tower" and g.town.queued_services().defense==0 and g.town.defense==8 and g.combat.warning_hours()==2,"Instant post immediately grants early warning")
+	verify(g.ui.needs[2][1].text=="Food 6/12 (20)" and g.ui.needs[4][1].text=="Defense 8/12","HUD previews only pending services in parentheses")
+	verify(g.ui.header.size.x<=root.get_visible_rect().size.x,"All projected service totals fit the header")
+	if g.s.wood<12:
+		await click(button(g.ui.lesson_body,"Buy materials"))
+		await click(button(g.ui.body,"Buy 10 wood"))
+	for j in 4:
+		await click(button(g.ui.lesson_body,"Place Barricade"))
+		verify(place_near(Vector2(-7-j*3,-13)),"Barricade covers one more point of defense")
+	verify(g.build.structure_work()/g.build.rate("builder")<g.town.departure_grace() and g.s.cash>0,"Founders can afford all services before the first departure")
 	g.build.tick(60.)
 	g.town.stats()
 	g.economy.recompute()
@@ -196,7 +210,7 @@ func run():
 	await click(button(g.ui.body,"Lupe • Tower"))
 	var card=g.landing.drill.card
 	verify(card.is_open and card.choose("Front path"),"Choose a guard from Defense and leave the tower")
-	verify(g.town.defense==9 and g.combat.warning_hours()==.5,"Unstaffed tower has no lookout bonus or early warning")
+	verify(g.town.defense==12 and g.combat.warning_hours()==.5,"Reassigning a lookout keeps the guard level but removes the early warning")
 	verify(card.choose("Watchtower") and card.choose("Tower 1"),"Choose a specific guard tower from the old campaign post picker")
 	card.close()
 	await process_frame
@@ -247,7 +261,7 @@ func run():
 	verify(g.write_save(path) and g.load_game(path),"Save and load guard orders")
 	DirAccess.remove_absolute(path)
 	lupe=g.workers("guard").front()
-	verify(lupe.post==other.id and g.town.defense==15,"One lookout, two towers and no double count on reload")
+	verify(lupe.post==other.id and g.town.defense==14,"One lookout, two towers and no double count on reload")
 	g.s.defense.due=g.now()+2.
 	g.s.defense.warned=false
 	g.combat.tick(.25)

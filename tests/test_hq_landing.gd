@@ -78,6 +78,11 @@ func run():
 	await snap("Plantation")
 	verify("grace period" in g.town.condition_line(),"No premature worker departure countdown")
 	await click(button(g.ui.body,"Choose site"))
+	var before_zoom=g.zoom
+	await scroll_belt(MOUSE_BUTTON_WHEEL_UP)
+	verify(g.zoom<before_zoom and g.build.selected=="farm","Zoom into a placement during the guided opening")
+	await key(KEY_MINUS)
+	verify(is_equal_approx(g.zoom,before_zoom),"Keyboard zoom out while building")
 	verify(not g.build.commit(g.build.path(Vector2.ZERO)) and g.s.cash==7000,"No charge for invalid planting")
 	var pt=Vector2(-55,18)
 	var pixel=g.camera.unproject_position(g.land.ground(pt))
@@ -101,14 +106,14 @@ func run():
 	verify(g.save_game() and g.load_game() and pier.stage=="small_warehouse","Resume between grove and warehouse")
 	for i in 3:await process_frame
 	await click(button(g.ui.body,"Build at"))
-	verify(g.sites("small_warehouse").size()==1 and g.economy.road.storage==250 and g.s.cash==6435,"Starter warehouse adds 250 crates of capacity")
+	verify(g.sites("small_warehouse").size()==1 and g.economy.road.storage==250 and g.s.cash==6310,"Starter warehouse adds 250 crates of capacity")
 	var small=g.sites("small_warehouse")[0]
 	verify(g.Catalog.size_of(small)==Vector2(4,4),"Small warehouse uses a quarter of its previous footprint")
 	var shelves=g.land.structures[small.id].node.get_node("Inventory")
 	var timer=g.land.structures[g.sites("farm")[0].id].node.get_node("Bloom")
 	g.economy.update_stores()
 	verify(not g.economy.stock(g.s.econ) and not shelves.get_child(0).visible,"No decorative stock in the new warehouse")
-	verify("Next bloom" in timer.text,"Bloom timer tied to production")
+	verify("Harvest" in timer.text,"Bloom timer tied to production")
 	g.economy.add_crates(1)
 	g.economy.update_stores()
 	verify(shelves.get_child(0).visible,"Only real inventory appears")
@@ -121,7 +126,7 @@ func run():
 	var bloom=timer.text
 	g.step(.5)
 	g.economy.update_stores()
-	verify(timer.text!=bloom,"Harvest timer runs before the first raid")
+	verify(timer.text==bloom,"Harvest week holds before the first raid")
 	walk_to(pier.desk()+Vector2(0,3))
 	await snap("Bench")
 	await key(KEY_E)
@@ -239,7 +244,7 @@ func run():
 	g.combat.hp=100
 	await defend_patrol()
 	verify(not g.battle and g.s.wins==1 and g.s.kills==6 and g.s.defense.raids==1,"First defense counts once")
-	verify(g.s.defense.warned and g.s.defense["size"]==20 and is_equal_approx(g.s.defense.due,g.now()+168.),"Second collection is 20 troops in one week")
+	verify(not g.s.defense.warned and g.s.defense["size"]==20 and g.s.defense.due-g.now() in [96.,120.,144.],"Second collection is 20 troops with a hidden 4–6 week delay")
 	verify(g.third and pier.stage=="investigate" and not g.ui.pop.visible,"Patrol leaves a physical letter")
 	verify(g.write_save("user://orders.save") and g.load_game("user://orders.save") and pier.stage=="investigate","The fallen dispatch survives a save")
 	hero.position=g.land.ground(g.s.defense.dispatch)
@@ -345,8 +350,12 @@ func run():
 	verify(not g.combat.has_repeater(),"Purchases require an armory")
 	g.place("armory",Vector2(55,10))
 	var cash=g.s.cash
+	g.s.cash=999
 	await key(KEY_F)
-	verify(g.combat.raid.rifle and g.s.cash==cash-250,"Buy and equip the repeater")
+	verify(not g.combat.has_repeater() and g.s.cash==999,"Repeater purchase requires the full $1000")
+	g.s.cash=cash
+	await key(KEY_F)
+	verify(g.combat.raid.rifle and g.s.cash==cash-1000,"Buy and equip the repeater")
 	await key(KEY_M)
 	var original_size=g.combat.shooter.weapon.magazine
 	await key(KEY_DOWN)
@@ -413,10 +422,12 @@ func run():
 	g.land.refresh()
 	g.town.stats()
 	var road_defense=g.town.defense
-	verify(road_defense==initial_defense+2+3,"Front path guards cannot simultaneously staff the new tower")
+	verify(road_defense==initial_defense+2+2,"Two barricades and an unstaffed watchtower")
 	g.workers("guard").front().watch="" # Test post staffing outside the forced tutorial orders.
 	g.town.stats()
-	verify(g.town.defense==road_defense+3,"Automatic duty fills the tower and adds its post bonus")
+	verify(g.town.defense==road_defense and g.combat.warning_hours()==2,"Lookout gives warning without counting the guard twice")
+	for i in 4:g.place("barricade",Vector2(82,3*i))
+	g.town.stats()
 	verify(g.s.food==20 and g.s.water==20 and g.s.happy>=g.need() and g.town.defense>=g.population(),"Working village improvements resolve the founding deficits")
 	print("SUMMARY ",failures," errors")
 	quit(1 if failures else 0)

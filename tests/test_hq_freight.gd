@@ -56,10 +56,10 @@ func run():
 	var bloom=g.land.structures[g.sites("farm").back().id].node.get_node("Bloom")
 	g.carry=0.
 	sim.frame(.01)
-	check("24h 00m" in bloom.text,"Freshly planted grove starts at 24 hours")
+	check("Week 2" in bloom.text,"New grove harvests after one full week")
 	g.carry=.1
 	sim.frame(.01)
-	check("23h 54m" in bloom.text,"Bloom time follows six in-game minutes between simulation ticks")
+	check("Week 2" in bloom.text,"Animation time leaves harvest unchanged")
 	g.carry=0.
 	g.ui.refresh()
 	await capture("Buyers")
@@ -79,7 +79,7 @@ func run():
 	await capture("Transport")
 	var route=sim.new_route("small")
 	var labels=g.ui.body.find_children("*","Label",true,false).map(func(node):return node.text)
-	check("%d / day"%floori(route.capacity) in labels and "%d / week"%floori(route.capacity*7) in labels,"Donkey quote shows daily and weekly rates")
+	check("%d / week"%floori(route.capacity) in labels and "%d / 4 weeks"%floori(route.capacity*4) in labels,"Donkey quote shows one and four week rates")
 	var cash=g.s.cash
 	await click("Buy Donkey cart")
 	check(g.s.trade_intro=="cart_bought" and g.s.cash==cash-450 and sim.insights.haul>0,"First cart has a real driver, cost and rate")

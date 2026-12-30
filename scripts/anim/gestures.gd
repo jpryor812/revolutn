@@ -15,6 +15,24 @@ const PROPS := {
 
 const DATA := {
 	# ---- manners and moods
+	"terms": {"len": 4.6, "girth": true,
+		"R": [[.45,"chest",Vector3(-.029,1.52,.155),Vector3(.62,.72,.03),Vector3(.61,-.17,-.88),.28]],
+		"L": [[.45,"chest",Vector3(.177,1.16,.212),Vector3(.96,.07,-.16),Vector3(.12,.72,-.76),.39]],
+		"head": [[.2,Vector3.ZERO],[.72,Vector3(-.047,.05,.06)],[1.64,Vector3(.056,-.03,.05)],[2.5,Vector3.ZERO]]},
+	"offer": {"len": 2.9,
+		"R": [[.25,"chest",Vector3(-.365,1.426,.43),Vector3(-.31,.27,.85),Vector3(.48,.85,.18),.23],
+			[.65,"chest",Vector3(-.48,1.515,.41),Vector3(-.57,.25,.68),Vector3(.45,.87,.24),.18],
+			[1.15,"chest",Vector3(-.44,1.465,.40),Vector3(-.55,.27,.72),Vector3(.33,.95,.25),.14],
+			[1.58,"chest",Vector3(-.21,1.33,.31),Vector3(.21,.34,.91),Vector3(.56,.67,-.30),.32],
+			[2.11,"chest",Vector3(-.27,1.42,.41),Vector3(-.09,.33,.94),Vector3(.31,.93,-.30),.17],
+			[2.6,"chest",Vector3(-.28,1.25,.32),Vector3(.15,.16,.98),Vector3(.45,.87,-.23),.42]],
+		"head": [[0.,Vector3.ZERO],[.58,Vector3(-.045,.04,.045)],[1.43,Vector3(.045,-.05,-.03)],[2.12,Vector3(-.05,.03,.03)],[2.7,Vector3.ZERO]]},
+	"welcome": {"len": 1.8, "wiggle": Vector3(.048,.01,.02), "rate": 1.55,
+		"R": [[.35,"chest",Vector3(-.34,1.77,.16),Vector3(-.12,.98,.14),Vector3(.10,-.18,1),.11]],
+		"head": [[0,Vector3.ZERO],[.5,Vector3(.05,.0,.06)],[1.5,Vector3.ZERO]]},
+	"pledge": {"len": 2.35,
+		"R": [[.4,"chest",Vector3(.04,1.43,.21),Vector3(.88,.43,-.03),Vector3(.13,-.17,-.93),.14]],
+		"chest": [[0,Vector3.ZERO],[.57,Vector3(.075,-.04,0)],[1.6,Vector3.ZERO]]},
 	"hat_tip": {"len": 2.1, "mood": "pleased",
 		"hat": [[.40,"head",Vector3.ZERO,Vector3.ZERO],[.80,"head",Vector3(-.035,.145,.05),Vector3(.30,0,.16)],[1.30,"head",Vector3(-.035,.150,.05),Vector3(.34,0,.16)],[1.70,"head",Vector3.ZERO,Vector3.ZERO]],
 		"R": [[.40,"hat",Vector3(-.172,1.812,.080),Vector3(.45,.35,.80),Vector3(.95,-.1,-.45),.50]],
@@ -81,6 +99,11 @@ const DATA := {
 		"R": [[0.,"root",Vector3(-.06,1.98,.40),Vector3(.35,.60,.70),Vector3(.95,0,-.3),.45],[.35,"root",Vector3(-.02,2.10,.42),Vector3(.45,.65,.60),Vector3(.9,0,-.4),.85],[.7,"root",Vector3(-.10,2.05,.40),Vector3(.45,.65,.60),Vector3(.9,0,-.4),.85],[1.1,"root",Vector3(-.02,2.10,.42),Vector3(.45,.65,.60),Vector3(.9,0,-.4),.85],[1.65,"prop",Vector3(-.02,-.02,0),Vector3(.45,.1,.85),Vector3(.9,0,-.4),.95],[2.2,"prop",Vector3(-.02,-.02,0),Vector3(.45,.1,.85),Vector3(.9,0,-.4),.95],[2.6,"root",Vector3(-.06,1.98,.40),Vector3(.35,.60,.70),Vector3(.95,0,-.3),.45]],
 		"L": [[0.,"prop",Vector3(-.08,-.52,.02),Vector3(.45,.25,.85),Vector3(.45,.85,-.2),.35]],
 		"head": [[0.,Vector3(-.42,0,0)],[1.1,Vector3(-.42,0,0)],[1.8,Vector3(.15,0,0)],[2.2,Vector3(.15,0,0)],[2.6,Vector3(-.42,0,0)]], "chest": [[0.,Vector3(-.12,0,0)],[1.1,Vector3(-.12,0,0)],[1.7,Vector3(.10,0,0)],[2.2,Vector3(.10,0,0)],[2.6,Vector3(-.12,0,0)]], "hip": [[0.,Vector3(0,.0,.02),0.]]},
+	"carry_resident": {"len": 2., "loop": [.55,2.], "walk": true, "mood":"effort",
+		"R": [[0.,"chest",Vector3(-.33,1.02,.47),Vector3(.24,.14,.89),Vector3(.84,.55,-.05),.58]],
+		"L": [[0.,"chest",Vector3(-.33,1.02,.47),Vector3(.24,.14,.89),Vector3(.84,.55,-.05),.58]],
+		"chest": [[0.,Vector3(.47,0.,0.)],[.55,Vector3(-.105,0.,0.)]],
+		"hip": [[0.,Vector3(0,-.42,-.12),.22],[.55,Vector3(0,-.03,.015),.0]]},
 	"carry_crate": {"len": 2.0, "loop": [0.,2.0], "tool": "crate", "girth": true, "walk": true,
 		"prop": [[0.,"chest",Vector3(0,1.165,.375),Vector3(-.05,0,0)]],
 		"R": [[0.,"prop",Vector3(-.262,-.130,.050),Vector3(.25,.0,.95),Vector3(.75,.65,0),.55]], "L": [[0.,"prop",Vector3(-.262,-.130,.050),Vector3(.25,.0,.95),Vector3(.75,.65,0),.55]],
@@ -209,6 +232,8 @@ func apply(rig: Node3D, dt: float) -> bool:
 			was.origin += Vector3(side*.05, .0, .07)*sin(reach*PI)*(1. if not leaving else .6)           # swing out round the body, not through it
 			pole = pole.lerp(Vector3(side*.75, -.65, -.30), reach)
 			if name in ["salute","wave","twirl","hat_tip","wipe_brow","cheer"]: pole = pole.lerp(Vector3(side, -.35, .10), reach)
+			elif name=="offer": pole = pole.lerp(Vector3(side*.08,-1.,-.56), reach)
+			elif name=="welcome": pole = pole.lerp(Vector3(side*.22,-1.,.09), reach)
 			rig._solve(i, was.origin, pole, was.basis)
 			var curl: float = out[1]
 			if out[2] > 0.: rig.close_hand(j, was.basis, lerpf(.3, 1., reach), lerpf(.3, 1., reach))

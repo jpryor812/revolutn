@@ -45,12 +45,12 @@ func run():
 		check(ui.lesson_panel.visible and ui.lesson_panel.global_position.x>=ui.sidebar.global_position.x+ui.sidebar.size.x,role+" • explanation stays on map side")
 		var tables=ui.lesson_body.find_children("*","GridContainer",true,false).filter(func(t):return t.columns==6)
 		check(tables[0].get_child(17).text=="10",role+" • all individual levels")
-		if role=="scout":check(tables.size()==1 and tables[0].get_child(23).text=="7½ d","Independent scouting time")
+		if role=="scout":check(tables.size()==1 and tables[0].get_child(23).text=="7½ wk","Independent scouting time")
 		elif role in ["guard","recruiter"]:check(tables.size()==1,"No combined-level table for "+role)
 		elif role=="salesperson":check(tables[1].get_child(23).text=="14","Storefront capacity by individual skill")
 		else:check(tables[1].get_child(17).text=="50",role+" • team examples")
-		if role=="recruiter":check(tables[0].get_child(8).text=="6⅔ d" and tables[0].get_child(23).text=="4 d","Recruiter training saves a third of a day")
-		if role=="botanist":check(tables[0].get_child(23).text=="3 d","Common variety with a level ten botanist")
+		if role=="recruiter":check(tables[0].get_child(8).text=="6⅔ wk" and tables[0].get_child(23).text=="4 wk","Recruiter training saves a third of a week")
+		if role=="botanist":check(tables[0].get_child(23).text=="3 wk","Common variety with a level ten botanist")
 		if role=="guard":
 			check(tables[0].get_child(23).text=="70%" and tables[0].get_child(7).text=="25%","Individual guard accuracy")
 		var b=next_button()
@@ -76,7 +76,7 @@ func run():
 	g.town.counts["stand"]=1
 	plan.toggle(g,sales)
 	var staged=plan.projected(sales)
-	check(staged.focus=="stand" and ui.sidebar.job_output("salesperson",staged.level,staged)=="%d cr/d"%(4+staged.level),"Storefront toggle shows individual daily crate capacity")
+	check(staged.focus=="stand" and ui.sidebar.job_output("salesperson",staged.level,staged)=="%d cr/wk"%(4+staged.level),"Storefront toggle shows individual weekly crate capacity")
 	plan.assign(g,extra,"scout")
 	g.town.counts["stand"]=0
 	check(not plan.commit(g) and extra.role=="builder","Stale shop availability rejects the entire batch")
@@ -86,7 +86,7 @@ func run():
 	plan.toggle(g,scout)
 	check(plan.edits.is_empty(),"Swapping cannot bypass another scout's shift")
 	g.s.hour+=24.
-	check(not g.town.locked(extra) and not g.town.locked(sales),"Shift expires after one day")
+	check(not g.town.locked(extra) and not g.town.locked(sales),"Shift expires after one week")
 	plan.assign(g,extra,"idle")
 	check(plan.commit(g) and g.town.locked(extra),"Confirmed idle assignment also starts a shift")
 	print("SUMMARY ",errors," errors")

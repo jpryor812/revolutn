@@ -11,12 +11,17 @@ var payment_button
 var race_button
 var deadline_button
 var dispatch_stamp=null
+var turn_button
+var skip_button
+var turn_refresh=0.
 var task_button
 var task_page=""
 var estate_links=[]
 var landing_date=Label.new()
 var arrival_stamp=-1
 var raid_timer=Label.new()
+const Diplomacy=preload("res://scripts/hq/diplomacy.gd")
+var rivals=VBoxContainer.new()
 var sidebar
 var lesson_body
 var lesson_scroll
@@ -31,6 +36,8 @@ var stats=Label.new()
 var conditions=Label.new()
 var needs=[]
 var banner=Label.new()
+var site_prompt=PanelContainer.new()
+var site_title=Paper.label("",18,CREAM)
 var alert=Label.new()
 var pop=ColorRect.new()
 var dialog=VBoxContainer.new()
@@ -96,7 +103,7 @@ func setup(game):
 	services.size_flags_stretch_ratio=1.25
 	var levels=HBoxContainer.new()
 	services.add_child(levels)
-	levels.add_theme_constant_override("separation",10)
+	levels.add_theme_constant_override("separation",7)
 	for title in ["People","Beds","Food","Water","Defense","Joy"]:
 		var label=Paper.label("",14,GREEN,ThemeDB.fallback_font)
 		levels.add_child(label)
@@ -104,8 +111,10 @@ func setup(game):
 	services.add_child(conditions)
 	conditions.add_theme_font_size_override("font_size",13)
 	conditions.clip_text=true
-	for speed in [0,.5,1,2,4,8]:
-		make_button(header,"Ⅱ" if not speed else str(speed)+"×",change_speed.bind(speed),false,"Pause   •   Space" if not speed else "Campaign speed",false)
+	turn_button=make_button(header,"Next week   T",g.turns.act.bind(g),false,"T reviews the next action or finishes this week.",false,true)
+	turn_button.custom_minimum_size.x=156
+	turn_button.clip_text=true
+	skip_button=make_button(header,"End week",g.turns.act.bind(g,true),false,"Finish this week without reviewing every action.",false)
 	make_button(header,"Save",g.save_game,false,"F5",false)
 	make_button(header,"Load",g.load_game,false,"F9",false)
 	sidebar=load("res://scripts/hq/estate_journal.gd").new()
@@ -125,6 +134,23 @@ func setup(game):
 	banner.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	banner.add_theme_font_size_override("font_size",15)
 	banner.add_theme_color_override("font_color",CREAM)
+	var prompt_center=CenterContainer.new()
+	add_child(prompt_center)
+	edge(prompt_center,[0,1,1,1],[0,-192,0,-120])
+	prompt_center.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	prompt_center.add_child(site_prompt)
+	site_prompt.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	site_prompt.add_theme_stylebox_override("panel",Paper.sheet(Color("103c33f5"),GOLD,2,14,7))
+	var words=HBoxContainer.new()
+	words.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	words.add_theme_constant_override("separation",8)
+	site_prompt.add_child(words)
+	words.add_child(Paper.label("Press",18,CREAM))
+	var key=Paper.label("E",18,GREEN,Paper.stencil())
+	key.add_theme_stylebox_override("normal",Paper.sheet(GOLD,GOLD,1,8,4))
+	words.add_child(key)
+	words.add_child(site_title)
+	site_prompt.hide()
 	task_button=make_button(self,"",open_task,false,"Review the next outstanding task",false,true)
 	edge(task_button,[1,0,1,0],[-376,130,-12,176])
 	task_button.hide()
@@ -171,6 +197,9 @@ func setup(game):
 	g.build.belt=load("res://scripts/hq/build_belt.gd").new()
 	add_child(g.build.belt)
 	g.build.belt.setup(g.build)
+	add_child(rivals)
+	edge(rivals,[1,0,1,0],[-310,70,-12,222])
+	for i in g.s.rivals.size():rivals.add_child(Diplomacy.badge(self,i))
 	add_child(pop)
 	pop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	pop.color=Color(0.03,.08,.06,.6)
@@ -185,7 +214,34 @@ func setup(game):
 	dialog.add_theme_constant_override("separation",14)
 	pop.hide()
 
+func open_trade(index):
+	if pop.visible or g.third or g.turns.blocked(g) or skills:
+		g.note("Finish the current task to meet a rival.")
+		return
+	healing_popup=false
+	pop.get_child(0).hide()
+	pop.show()
+	var room=Diplomacy.new()
+	room.name="Diplomacy"
+	pop.add_child(room)
+	room.setup(g,index)
+	g.cursor()
+
+func rival_bar():
+	rivals.visible=not g.third and not pop.visible and not skills and not g.workbench and not g.race.specialists.card.is_open
+	if not rivals.visible:return 0
+	for i in 3:
+		var f=g.s.rivals[i]
+		var b=rivals.get_child(i)
+		b.get_node("Score").text="%d / 25"%f.score
+		var offer=Diplomacy.Trade.proposal(g.s,i)
+		b.get_node("Offer").visible=not offer.is_empty()
+		var info=Diplomacy.Trade.briefing(f)
+		b.get_node("Intel").text=info if info else (Diplomacy.Firms.CITIES[i]+"    ·    "+offer.kind if offer else Diplomacy.Firms.LEADERS[i]+"    ·    Trade")
+	return 158
+
 func open_inventory():
+	site_prompt.hide()
 	if not inventory:
 		inventory=load("res://scripts/hq/estate_inventory.gd").new()
 		add_child(inventory)
@@ -215,7 +271,7 @@ func payment_text():
 	if not signed:return "Shipping   •   Find buyers"
 	var pay=g.economy.next_payment()
 	if pay:
-		return "%s   •   %d crates   •   Est. $%d net in %s"%[pay.port,pay.crates,pay.net,g.economy.view.eta(pay.hours)]
+		return "%s   •   %d crates   •   $%d net on Week %d"%[pay.port,pay.crates,pay.net,1+floori(pay.at/24.)]
 	var order=signed[0]
 	var reason="At risk"
 	if g.s.econ.get("arrears",0)>0:reason="Upkeep due"
@@ -230,7 +286,7 @@ func next_task():
 	var s=g.s
 	var e=s.econ
 	var expired=e.get("missed_order",false)
-	if (expired or s.orders>s.get("reviewed_orders",0)) and e.signed.size()<g.economy.slots() and g.economy.road.docks and e.get("arrears",0)<=0:
+	if (expired or s.orders>s.get("reviewed_orders",0)) and g.economy.outstanding(e).size()<g.economy.slots() and g.economy.road.docks and e.get("arrears",0)<=0:
 		for offer in e.offers:
 			if e.fleet.any(func(ship):return g.economy.suitable(ship,offer)):
 				return ["Shipping","Order expired   •   Find a buyer" if expired else "Order filled   •   Sign another contract"]
@@ -252,6 +308,7 @@ func reviewed(page):
 
 func open_task():
 	if task_button.visible and task_page:g.show_page(task_page)
+	elif not g.turns.blocked(g) and g.turns.task(g):g.turns.act(g)
 
 func dispatch_bar():
 	var managing=not g.landing.opening and not g.battle and not g.mission and not g.build.selected
@@ -264,7 +321,7 @@ func dispatch_bar():
 		return
 	var race=g.s.race
 	var stamp=hash([g.now(),g.s.econ.signed,g.s.vehicles,g.s.econ.get("arrears",0),g.economy.insights,
-		g.s.orders,g.s.next_id,g.s.varieties.size(),g.town.desk.target,race.marks.size(),race.threat,race.win,g.page,g.s.cash,race.count,race.cards[0].daily if race.cards else 0,g.s.rivals])
+		g.s.orders,g.s.next_id,g.s.varieties.size(),g.town.desk.target,race.marks.size(),race.threat,race.win,g.page,g.s.cash,race.count,race.cards[0].daily if race.cards else 0,g.s.rivals.map(func(f):return f.score)])
 	if stamp!=dispatch_stamp:
 		dispatch_stamp=stamp
 		var task=next_task()
@@ -273,20 +330,13 @@ func dispatch_bar():
 		payment_button.text=payment_text()
 		race_button.text="Milestones   •   "+g.race.standings()
 		deadline_button.text=g.race.race_alert()[0]
-	task_button.visible=task_page!="" and not g.page and not pop.visible and not skills and not g.workbench and not g.s.get("trade_intro","") and not alert.visible
+	task_button.visible=turn_button.disabled and task_page!="" and not g.page and not pop.visible and not skills and not g.workbench and not g.s.get("trade_intro","") and not alert.visible
 
 func resume_view():
 	if g.third and (g.paused or g.page):
 		g.paused=false
 		g.close_page()
 	elif not g.third or not g.landing.opening:g.switch_view()
-	g.cursor()
-
-func change_speed(v):
-	g.reading_first_sale=false
-	g.paused=v==0
-	if v: g.speed=float(v)
-	else:g.combat.shooter.cancel()
 	g.cursor()
 
 func empty(node):
@@ -322,17 +372,41 @@ func invoke(cb):
 	if cb.is_valid():cb.call()
 	if sidebar.visible: refresh.call_deferred()
 
-func modal(title,words,actions,healing=false):
+func modal(title,words,actions,healing=false,insert=null):
 	healing_popup=healing
 	pop.get_child(0).anchor_right=1.
 	pop.color=Color(.03,.08,.06,.60)
 	empty(dialog)
-	dialog.add_child(Paper.label(str(title),26,GREEN,Paper.stencil(),true))
-	dialog.add_child(Paper.label(str(words),17,Paper.INK,ThemeDB.fallback_font,true))
+	if insert:dialog.add_child(insert)
+	else:
+		dialog.add_child(Paper.label(str(title),26,GREEN,Paper.stencil(),true))
+		var speakers=[]
+		if str(title).begins_with("Doña Remedios"):speakers=[{"costume":"elder"}]
+		elif str(title).begins_with("Bruno & Emilio"):speakers=g.s.passengers.slice(0,2)
+		elif str(title).begins_with("Lupe & Beto"):speakers=g.workers("guard").slice(0,2)
+		else:
+			for passenger in g.s.passengers:
+				if str(title).begins_with(passenger.name+"   /"):speakers.append(passenger)
+		var line=dialog
+		if speakers:
+			line=HBoxContainer.new()
+			dialog.add_child(line)
+			for who in speakers:
+				var face=Diplomacy.Face.new()
+				face.person=who
+				face.live=true
+				face.custom_minimum_size=Vector2(90,90)
+				face.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+				line.add_child(face)
+		line.add_child(Paper.label(str(words),17,Paper.INK,ThemeDB.fallback_font,true))
 	for i in actions.size():
 		var a=actions[i]
 		var option=make_button(dialog,a[0],choose.bind(a[1]),a[2] if a.size()>2 else false,"",true,i==0)
-		option.custom_minimum_size.y=46
+		if insert:
+			option.autowrap_mode=TextServer.AUTOWRAP_OFF
+			option.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+			option.custom_minimum_size.x=220
+		option.custom_minimum_size.y=42 if insert else 46
 		option.add_theme_font_size_override("font_size",16)
 	pop.show()
 	var enabled=dialog.get_children().filter(func(node):return node is Button and not node.disabled)
@@ -454,7 +528,7 @@ func ledger_version():
 	var e=s.econ
 	return hash([s.cash,s.wood,s.stone,s.metal,s.bonus,s.revenue,s.expenses,
 		g.land.revision,g.economy.insights,g.economy.road.signature,g.economy.route_data,
-		e.today,e.lots,e.fleet,e.signed,e.offers,e.blooms,e.get("arrears",0),
+		e.today,e.lots,e.fleet,e.signed,e.offers,e.auctions,e.blooms,e.get("arrears",0),
 		g.economy.local_market_stamp(),g.economy.shares()])
 
 func refresh():
@@ -490,10 +564,14 @@ func refresh():
 	sidebar.restore_position(old)
 	working=false
 	since=0.
+	turn_refresh=0.
 
 func frame(dt):
 	var motion=g.combat.motion
 	var gun=g.combat.shooter
+	var menu=g.build.walk_menu()
+	site_prompt.visible=not menu.is_empty()
+	if site_prompt.visible:site_title.text="to open the %s menu"%menu.title
 	stamina.visible=g.third and not g.build.belt.visible and not pop.visible and not g.page
 	quickshot.visible=stamina.visible
 	var on_foot=stamina.visible and not skills and not g.combat.mount and not g.paused
@@ -547,22 +625,24 @@ func frame(dt):
 	var raid=s.defense
 	var notices=[]
 	if not g.battle and not g.mission and g.landing.stage!="investigate":
-		if raid.get("orders",false) or raid.get("warned",false):
-			var minutes=ceili(maxf(0.,raid.due-g.now()-g.carry)*60.)
-			notices.append("%d troops    •    %dd %02dh %02dm"%[raid["size"],minutes/1440,(minutes/60)%24,minutes%60])
+		if raid.get("warned",false):
+			var minutes=ceili(maxf(0.,s.get("prep",raid.due-g.now()-g.carry))*60.)
+			notices.append("%d troops    •    %02dh %02dm"%[raid["size"],(minutes/60)%24,minutes%60])
 		if s.econ.signed:
 			var sailing=INF
 			g.economy.next_payment()
 			for trip in g.economy.cached_trips:
-				if trip.departure>g.now():sailing=minf(sailing,trip.departure-g.now()-g.carry)
-			if is_finite(sailing):notices.append("Next shipment   •   "+g.economy.visuals.countdown(sailing))
+				if trip.departure>g.now():sailing=minf(sailing,trip.departure)
+			if is_finite(sailing):notices.append("Next shipment   •   Week %d"%(1+floori(sailing/24.)))
 			elif s.econ.signed.any(func(o):return o.sent<o.n):notices.append("Shipment blocked   •   Check Shipping")
 	raid_timer.visible=not notices.is_empty()
 	raid_timer.text="\n".join(notices)
-	raid_timer.offset_bottom=114+22*maxi(0,notices.size()-1)
-	var top=raid_timer.offset_bottom+6 if raid_timer.visible else 68
+	var shift=rival_bar()
+	raid_timer.offset_top=70+shift
+	raid_timer.offset_bottom=114+shift+22*maxi(0,notices.size()-1)
+	var top=raid_timer.offset_bottom+6 if raid_timer.visible else 68+shift
 	task_button.position.y=maxf(130.,top)
-	if raid_timer.visible:alert.position.y=top
+	if shift or raid_timer.visible:alert.position.y=top
 	if lesson_panel.visible:
 		if alert.visible:top=maxf(top,alert.position.y+alert.size.y+5.)
 		var height=get_viewport().get_visible_rect().size.y
@@ -575,29 +655,43 @@ func frame(dt):
 		view_button.text=("Resume on foot" if g.paused or g.page else "Overhead   Tab") if g.third else "Third person   Tab"
 		view_button.disabled=(g.battle or g.mission!="") and not g.paused and not g.page
 	var n=g.population()
-	var rate="0.1×" if g.battle else ("¼×" if g.third else str(g.speed)+"×")
-	if g.day.waiting:rate="16×  T to stop"
-	elif g.day.fast:rate="F  4×"
-	clock.text="BANANA COMPANY    •    Week %d   %s    %s"%[s.week,g.clock_text(),"Paused" if g.frozen() or (g.landing.opening and g.page!="") else rate]
+	turn_refresh-=dt
+	var prep=g.turns.preparing(g)
+	var disabled=bool(g.turns.blocked(g)) and not prep
+	if turn_refresh<=0. or turn_button.disabled!=disabled:
+		turn_refresh=.2
+		turn_button.disabled=disabled
+		var task=[] if disabled or prep else g.turns.task(g)
+		turn_button.text=task[1] if task else ("Fight now   T" if prep else "Next week   T")
+		turn_button.tooltip_text=turn_button.text+"   •   T" if task else ("End preparations and face the attack." if prep else "Finish all work and advance one week.")
+		skip_button.visible=not task.is_empty()
+	clock.text=g.turns.date(s.week)+("   •   Paused" if g.paused else "")
 	stats.text="$%d    Wood %d    Stone %d    Metal %d    •    Lv %d    %d / %d XP"%[s.cash,s.wood,s.stone,s.metal,s.level,s.xp,g.goal()]
 	var values=[n,s.beds,s.food,s.water,g.town.defense,s.happy]
+	var planned=g.town.queued_services()
+	var gains=[0,planned.beds,planned.food,planned.water,planned.defense,planned.happy]
 	for i in needs.size():
 		var label=needs[i][1]
 		var target=g.need() if i==5 else n
 		var value="%s %d"%[needs[i][0],values[i]]+("/%d"%target if i>0 else "")
-		if value!=label.text:label.text=value
+		if gains[i]:value+=" (%d)"%(values[i]+gains[i])
+		if value!=label.text:
+			label.text=value
+			label.tooltip_text="%d now, %d after construction. Residents need %d."%[values[i],values[i]+gains[i],target] if gains[i] else ""
 		var ink=Color("862314") if values[i]<target else GREEN
 		if label.get_theme_color("font_color")!=ink:label.add_theme_color_override("font_color",ink)
 	conditions.text=g.condition_line()
 	conditions.tooltip_text=conditions.text
 	conditions.add_theme_color_override("font_color",Color("782411") if s.short_since>=0 and not g.landing.opening else GREEN)
 	if g.page=="Ledger":
-		banner.text="Today   •   Net $%d"%(s.revenue-s.expenses)
+		banner.text="This week   •   Net $%d"%(s.revenue-s.expenses)
 	elif g.page and not g.landing.opening and not s.get("trade_intro","") and not g.battle:
 		banner.text="Esc   Close journal"
 	else:banner.text=g.status()
 	if sidebar.visible and not pop.visible and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not is_instance_valid(sidebar.comparing):
 		var changed=current in FORECAST_PAGES and ledger_stamp!=ledger_version()
-		if changed or (not g.landing.opening and not g.frozen() and since>1.5):
+		# In weekly planning, shipping changes only on transactions. Leave
+		# the controls alive while the player scrolls to an offer or bids.
+		if changed or (current!="Shipping" and not g.landing.opening and not g.frozen() and since>1.5):
 			since=0.
 			if current!="Hiring" or roster_stamp!=roster_version():refresh()

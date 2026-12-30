@@ -22,6 +22,17 @@ var velocity=Vector3.ZERO
 var pose_dt=0.
 var slot=0
 var column_lane=0.
+# A carrier stays targetable until they actually cross the escape line.
+var support=false
+var looter=false
+var exit_point=Vector2.ZERO
+var captive
+var carrier
+var lift_until=0.
+var carrying_crate=false
+var fetch
+var fetch_until=0.
+var last_goal=Vector2.INF
 var gun
 var route=PackedVector2Array()
 var blocked=false
@@ -46,7 +57,7 @@ func outfit(who,index=0,p={}):
 	if hero:body=Art.person("cast/player","")
 	elif who=="matriarch":body=Art.person("elder","")
 	elif enemy:body=Art.person("cast/soldier_"+"abc"[index%3],"")
-	else:body=Art.person("villager_"+"abcd"[index%4],"")
+	else:body=Art.person(preload("res://scripts/town/recruit_portrait.gd").costume(p),"")
 	var host=self
 	if hero:
 		host=Node3D.new()
@@ -58,6 +69,9 @@ func outfit(who,index=0,p={}):
 	rig=Rig.new()
 	host.add_child(rig)
 	rig.setup(body,enemy)
+	if not hero and not enemy:
+		preload("res://scripts/anim/cast_details.gd").dress(body,p,rig)
+		rig.fabric.set_instance_shader_parameter("livery",preload("res://scripts/town/recruit_portrait.gd").livery(p))
 	if hero and rig.cloth:rig.cloth.fitted=true
 	rig.idles=not armed
 	if hero:rig.set_gun("38_revolver")

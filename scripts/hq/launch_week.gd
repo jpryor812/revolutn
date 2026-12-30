@@ -1,25 +1,27 @@
 extends RefCounted
+const Surprises=preload("res://scripts/hq/surprises.gd")
 
 # Keep one-off story flags with the campaign, separate from recurring scout jobs.
 func start(g):
 	if g.s.has("launch_week"):return
 	g.s.launch_week={"morning":(floori(g.now()/24.)+1)*24.,"cart":"waiting","specialist":false,"lesson":-1,"radio":false}
-	g.note("Tomorrow   •   New contracts at 06:00. Watch for scout reports at noon.")
+	g.note("Press T to review your actions. End week resolves work and reveals fresh contracts.")
 
 func tick(g):
-	if not g.s.has("launch_week") or g.battle or g.mission or g.ui.pop.visible or g.pending:return
+	if not g.s.has("launch_week") or g.battle or g.mission or g.ui.pop.visible:return
 	var event=g.s.launch_week
-	var hour=g.now()-event.morning
-	if hour>=36 and event.cart in ["waiting","offered"]:
+	var elapsed=g.now()-event.morning
+	if elapsed>=24 and event.cart=="offered":
 		event.cart="missed"
 		instructions(g,false)
-		return
-	if hour>=12 and event.cart=="waiting":
+	if elapsed>=0 and event.cart=="waiting":
+		if not Surprises.claim(g,"first_cart"):return
+		event.morning=g.now()
 		event.cart="offered"
-		g.pause_event("Government supply cart","Four soldiers are escorting radio equipment past the village. Take them on in person and loot the wagon for 30 wood, 30 metal and 15 stone. You have until noon tomorrow.",[
+		g.pause_event("Government supply cart","Four soldiers are escorting radio equipment past the village. Take them on in person and loot the wagon for 30 wood, 30 metal and 15 stone. You have until the end of this week.",[
 			["Intercept in third person",intercept.bind(g)],["Later   •   Republic → Villages",Callable()]])
 		return
-	if hour>=20 and not event.specialist:
+	if elapsed>=24 and not event.specialist:
 		event.specialist=true
 		event.lesson=0
 		g.race.open_contest(false,0)
@@ -34,34 +36,14 @@ func tick(g):
 
 func intercept(g):
 	var event=g.s.launch_week
-	if event.cart!="offered" or g.battle or g.mission or g.now()>=event.morning+36:return
+	if event.cart!="offered" or g.battle or g.mission or g.now()>=event.morning+24:return
 	event.cart="fight"
 	g.close_page()
 	g.visit("cart")
 	g.fight("cart",4)
 
-func resolve(g,won):
-	if g.s.get("launch_week",{}).get("cart")!="fight":return false
-	if won:
-		g.s.launch_week.cart="loot"
-		g.pause_event("Wagon secured","The escort fled. Recover the cargo to power your first recruiting station.",[["Loot cart   •   30 wood, 30 metal, 15 stone",collect.bind(g)]])
-	else:
-		g.s.launch_week.cart="missed"
-		g.leave_site()
-		instructions(g,false)
-	return true
-
-func collect(g):
-	if g.s.launch_week.cart!="loot":return
-	g.s.launch_week.cart="looted"
-	g.s.wood+=30
-	g.s.metal+=30
-	g.s.stone+=15
-	g.leave_site()
-	instructions(g,true)
-
 func instructions(g,won):
-	var body="Recovered 30 wood, 30 metal and 15 stone." if won else "The cart got away. Buy missing supplies under Build → Materials."
+	var body="The escort is gone. Use the supplies or buy missing materials from Captain Hale." if won else "The cart got away. Buy missing supplies under Build → Materials."
 	body+="\n\nBuild a generator, then a radio tower under Company. Together they cost $340, 15 wood, 19 metal and 10 stone. When construction finishes, assign a recruiter in Hiring."
 	g.pause_event("Start radio recruitment",body,[["Build   •   Company",g.build.show_buildings.bind("Company","generator")],["Materials",g.build.show_materials],["Later",Callable()]])
 
@@ -88,6 +70,6 @@ func power(g,ui):
 
 func lesson_text(n):
 	match n:
-		0:return "Beat the other three companies over four weeks. The finder earns 10 points and wins ties. Offer at least $1 a day under Promises to qualify."
-		1:return "Pitch three topics a week. Start with your strongest grades. Interest stays hidden until you pitch. Each topic can be used once. Cash on hand tracks your balance through signing."
-		_:return "Offer a salary and up to two promises each week. Deposits are lost if another company wins. Save enough for signing day or unpaid promises lose their points."
+		0:return "Beat the other three companies over four weeks. The finder earns 10 points and wins ties. Offer at least $1 a week under Promises to qualify."
+		1:return "Pitch three topics a week. Start with your strongest grades. Interest stays hidden until you pitch. Each topic can be used once. Every pitch follows your current grade through signing."
+		_:return "Offer a salary and up to two promises each week. Deposits are lost if another company wins. Save enough for signing week or unpaid promises lose their points."

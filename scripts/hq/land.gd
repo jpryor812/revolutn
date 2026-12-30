@@ -25,6 +25,11 @@ var detail:Detail
 var heights=PackedFloat32Array()
 var flora={}
 var gardens=[]
+# Freestanding trees on meadow land are their own clearing orders, keyed
+# by trunk rather than by lot. Nearby trees never share their removal.
+var single_trees={}
+var trees_by_tile={}
+var patch_counts={}
 var forest_cover=[]
 var garden_revision=-1
 var noise=FastNoiseLite.new()
@@ -48,6 +53,9 @@ func restore():
 		for c in terrain.get_children(): c.free()
 		flora.clear()
 		gardens.clear()
+		single_trees.clear()
+		trees_by_tile.clear()
+		patch_counts.clear()
 		forest_cover.clear()
 		garden_revision=-1
 		noise.seed=seed_used
@@ -155,6 +163,48 @@ func _wild(p:Vector2)->String:
 	if patch<-.03 and absf(p.x-river(p.y))>12.:return "forest"
 	return "plain"
 
+func resource_key(point:Vector2)->String:
+	return single_trees[point][5] if single_trees.has(point) else _tile(point)
+
+func resource_kind(point:Vector2)->String:
+	if single_trees.has(point):
+		return "plain" if single_trees[point][4] else "forest"
+	return zone(point)
+
+func resource_size(point:Vector2)->Vector2:
+	return Vector2(3,3) if single_trees.has(point) else Vector2(10,10)
+
+func resource_name(point:Vector2)->String:
+	var count=patch_counts.get(resource_key(point),1)
+	if resource_kind(point)=="rock":return "boulder" if count==1 else "%d boulders"%count
+	return "tree" if count==1 else "%d trees"%count
+
+# On foot, use the actual trunk or rock instead of the entire clearing lot.
+func nearby_resource(p:Vector2,reach:float)->Vector2:
+	if reach<=0.:return Vector2.INF
+	var tile=p.snapped(Vector2(10,10))
+	var best=Vector2.INF
+	var distance=reach*reach
+	for i in range(-1,2):
+		for j in range(-1,2):
+			var point=tile+Vector2(i,j)*10.
+			var key=_tile(point)
+			for ref in trees_by_tile.get(key,[]):
+				if ref[4]:continue
+				var d=p.distance_squared_to(ref[3])
+				if d<distance:
+					best=ref[3]
+					distance=d
+			if g.s.cleared.has(key):continue
+			for ref in flora.get(key,[]):
+				if not ref[3]:continue # Decorative ferns disappear with the lot.
+				var at=ref[2].origin
+				var d=p.distance_squared_to(Vector2(at.x,at.z))
+				if d<distance:
+					best=point
+					distance=d
+	return best
+
 # A raised crown or outcrop can project beyond the edge of its ground
 # patch. Test neighbouring resource meshes only on a click in open space.
 func resource_patch(p:Vector2,eye:Vector3)->Vector2:
@@ -167,19 +217,23 @@ func resource_patch(p:Vector2,eye:Vector3)->Vector2:
 		for j in range(-1,2):
 			var point=tile+Vector2(i,j)*10.
 			var key=_tile(point)
-			if g.s.cleared.has(key):continue
-			for ref in flora.get(key,[]):
+			var nearby=trees_by_tile.get(key,[])
+			if not g.s.cleared.has(key):nearby=nearby+flora.get(key,[])
+			for ref in nearby:
+				if ref.size()>4:
+					if ref[4]:continue
+					if p.distance_squared_to(ref[3])<.6:return ref[3]
 				var inverse=ref[2].affine_inverse()
 				var hit=ref[0].mesh.get_aabb().intersects_segment(inverse*eye,inverse*target)
 				if hit==null:continue
 				var distance=eye.distance_squared_to(ref[2]*hit)
 				if distance<closest:
-					result=point
+					result=ref[3] if ref.size()>4 else point
 					closest=distance
 	return result
 
 func set_cleared(p:Vector2):
-	var key=_tile(p)
+	var key=resource_key(p)
 	g.s.cleared[key]=true
 	_apply_clear(key)
 	revision+=1
@@ -342,6 +396,11 @@ func jungle():
 				if id=="ore":
 					basis=basis.rotated(Vector3.RIGHT,r.randf_range(-.52,.52)).scaled(Vector3(r.randf_range(1.85,3.2),r.randf_range(1.15,3.),r.randf_range(1.4,2.95)))
 				if q.y< -7. and q.y>Pass.ENTRY and absf(Pass.distance_from_road(q))<5.:continue
+				# Thin some resource sites to a solitary mature specimen.
+				# Consume the original random sequence to preserve older saves.
+				if region in ["forest","rock"] and posmod(i*7+j*11+seed_used,3)==0:
+					if n>0 and id!="fern":continue
+					if n==0:basis=basis.scaled(Vector3.ONE*1.2)
 				pos.y-=.17 if id!="grass" else .01
 				var xf=Transform3D(basis,pos)
 				var label="%s:%d:%d"%[id,floori(q.x/120.),floori(q.y/120.)]
@@ -423,6 +482,14 @@ func jungle():
 			if trees or id=="ore":
 				var xf=data[i][1]
 				var pt=Vector2(xf.origin.x,xf.origin.z)
+				if garden:
+					tile="tree:%d,%d"%[roundi(pt.x*1000.),roundi(pt.y*1000.)]
+					garden.append(tile)
+					single_trees[pt]=garden
+					var area=_tile(pt)
+					if not trees_by_tile.has(area):trees_by_tile[area]=[]
+					trees_by_tile[area].append(garden)
+				else:patch_counts[tile]=patch_counts.get(tile,0)+1
 				if pt.length()<110. and pt.y<72. and absf(Pass.distance_from_road(pt))>3.8:
 					var size=xf.basis.get_scale()
 					var radius=.68*minf(size.x,size.z) if id=="ore" else (.29 if id.begins_with("palm") else .48)*size.x
@@ -431,7 +498,7 @@ func jungle():
 			if garden:
 				continue
 			if not flora.has(tile):flora[tile]=[]
-			flora[tile].append([mm,i,data[i][1]])
+			flora[tile].append([mm,i,data[i][1],trees or id=="ore"])
 		var stand=MultiMeshInstance3D.new()
 		stand.multimesh=mm
 		if id!="ore":stand.material_override=preload("res://assets/models/village/foliage.tres")
@@ -478,13 +545,13 @@ func refresh():
 				var apron=Site.size_of(b)-Vector2(.2,.2)-direction.abs()*.6
 				crossings.append([Rect2(start-apron*.5,apron),deck])
 		var id=int(b.id)
-		var code=hash([b.kind,b.x,b.z,b.get("turn",0),b.get("strain",""),floori(b.progress*10),b.hp<=0])
+		var code=hash([b.kind,b.x,b.z,b.get("turn",0),b.get("strain",""),floori(b.progress*10),b.hp<=0,g.s.get("era",0) if b.kind=="office" else 0])
 		live[id]=true
 		if structures.has(id):
 			if structures[id].code==code:continue
 			structures[id].node.free()
 		revision+=1
-		var model=materials.make(b,self)
+		var model=materials.make(b,self,g.s.get("era",0))
 		model.name=b.kind+"_"+str(id)
 		town.add_child(model)
 		structures[id]={"node":model,"code":code}
@@ -495,7 +562,7 @@ func refresh():
 		revision+=1
 	if garden_revision!=revision:
 		garden_revision=revision
-		detail.update_yards(g.s.buildings,gardens,disabled)
+		detail.update_yards(g.s.buildings,gardens,disabled,g.s.cleared)
 	_populate()
 
 const JOBS={"farmer":"farm","recruiter":"radio","scout":"office","salesperson":"dock","botanist":"lab","guard":"tower","builder":"mill","idle":"well"}
@@ -544,16 +611,18 @@ func _populate():
 		if not bodies.has(id):
 			var host=Node3D.new()
 			residents.add_child(host)
-			var actor=Art.person("villager_"+"abcd"[id%4],"")
+			var actor=Art.person(preload("res://scripts/town/recruit_portrait.gd").costume(person),"")
 			actor.scale=Vector3.ONE*(.98+.018*(id%5))
 			host.add_child(actor)
 			var rig=Rig.new()
 			host.add_child(rig)
 			rig.setup(actor)
+			rig.fabric.set_instance_shader_parameter("livery",preload("res://scripts/town/recruit_portrait.gd").livery(person))
 			rig.clock=fmod(id*1.79,6.)
 			rig.cycle=fmod(id*.37,1.)
 			bodies[id]={"body":host,"rig":rig,"wait":0.,"first":true,"gesture":""}
 		var data=bodies[id]
+		preload("res://scripts/anim/cast_details.gd").dress(data.rig.sk,person,data.rig)
 		data.rig.fabric.set_instance_shader_parameter("outfit",1. if job=="guard" else 0.)
 		data.rig.fabric.set_instance_shader_parameter("ribbon",1. if job in ["guard","builder"] else 0.)
 		var held=person.get("gun","")

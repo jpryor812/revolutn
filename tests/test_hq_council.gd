@@ -85,7 +85,15 @@ func _initialize():
 	council.visit(0)
 	council.interact()
 	actions[0][1].call()
+	battle=false
 	council.result(true)
+	check(not v.partner and v.defended,"Defense reserves the meeting, not the revenue share")
+	check(council.sign_pact(0) and not council.sign_pact(0),"Agree to a single pact")
+	for era in 4:
+		s.era=era
+		var levels=[]
+		for j in 8:levels.append_array(council.volunteer_levels(0,j,j<2))
+		check(levels.min()==[2,2,2,3][era] and levels.max()==[3,4,5,6][era],"Worker levels follow office era %d"%era)
 	leave_site()
 	check(v.partner and v.stock==36 and s.cash==8780,"Win without duplicate investment")
 	check(v.migrants==5 and v.population>=v.migrants+10,"Five movers available with ten remaining")
@@ -102,7 +110,7 @@ func _initialize():
 	check(v.loyalty==50 and v.stock<15,"No manual partner battle; lost supplies")
 	council.aid(0,"security")
 	check(v.security==12 and s.metal==12,"Finance local defense")
-	s.week=7
+	s.week=23
 	time=530
 	council.tick(.25)
 	check(s.rivals[0].partners==1 and v.partner,"Rival earns a different partnership")
@@ -112,7 +120,7 @@ func _initialize():
 	time+=1.
 	council.c.village_event=0.
 	council.tick(.25)
-	check(council.c.village_event>315 and council.c.village_event<355,"Scout opportunity every two weeks")
+	check(council.c.village_event>47 and council.c.village_event<=48,"Scout opportunity every two weeks")
 	council.c.convoy=time+24
 	council.c.cart_source=-1
 	council.c.cart_size=6
@@ -150,6 +158,7 @@ func _initialize():
 	council.c.cart_source=0
 	council.c.cart_size=4
 	council.intercept()
+	battle=false
 	council.result(true)
 	leave_site()
 	var loyalty=v.loyalty

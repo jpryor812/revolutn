@@ -2,6 +2,9 @@ extends "res://scripts/build/workshop_art.gd"
 ## Facades face +Z. Bake each plan into shared painted and metal surfaces.
 const Batch=preload("res://scripts/build/component_mesh.gd")
 const FACADES={
+	"regional":["fada84","b95132",2,5],
+	"industrial":["fff2cc","28666d",3,5],
+	"empire":["f3c470","164a40",4,5],
 	"duplex":["f3b276","c45334",2,4],
 	"apartment":["f6d68d","256d71",3,5],
 	"school":["ffd168","ba4333",1,5],
@@ -135,6 +138,10 @@ static func facade(r,id,d):
 		for x in [-1,1]:
 			plank(r,x*(d.x*.5-.32),h+.49,s*half*.5,.16,.24,half/cos(pitch),trim).rotation.x=pitch
 	pipe(r,0,h+.6+half*.16,0,.157,d.x-.35,plan[1],2)
+	if id in ["regional","industrial","empire"]:
+		cupola(r,h+1.1,0.,3.1 if id=="empire" else 2.35)
+		for side in [-1,1]:
+			fence(r,5.51*side,-4.5,2.65)
 	if id in ["school","station"]:cupola(r,h+1.,0.,2.3)
 	if id=="clinic":
 		plank(r,0,h+1.91,1.79,2.91,2.89,.13,CREAM)

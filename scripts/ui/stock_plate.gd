@@ -65,6 +65,16 @@ static func illustrate(id:String)->String:
 			<path d="M12 20H29V37L12 35Z" fill="url(#hull)"/>
 			<path d="M14 22L27 35M27 22L14 34" stroke="#81bc9b"/>
 			<path d="M38 24L45 23V29L38 30Z" fill="#ffce58"/>'''
+		"soldiers":
+			for point in [[13,28,.76],[43,28,.76],[28,32,1.05]]:
+				art+='''<g transform="translate(%d %d) scale(%.2f)">
+				<path d="M-13 6Q-11 -3 0 -3Q11 -3 13 6Z" fill="#38605c"/>
+				<path fill="#c9824f" d="M-8 -11A8 9 0 1 0 8 -11V-18H-8Z"/>
+				<path fill="#587269" d="M-8 -13L-11 -19Q-10 -25 0 -25Q10 -25 11 -19L8 -13Z"/>
+				<path d="M-10 -13Q0 -8 10 -13L9 -16H-9Z" fill="#233337"/>
+				<path d="M-8 -18H8" stroke="#da542c" stroke-width="3"/>
+				<circle cy="-19" r="2.6" fill="url(#brass)"/>
+				<path d="M-6 5L4 -1" stroke="#edbe78" stroke-width="3"/></g>'''%point
 		"Hiring":
 			art+='''<path d="M3 29Q9 21 16 19L19 8Q33 -2 41 12L43 22Q58 30 49 34Q23 44 4 33Z" fill="url(#brass)"/>
 			<path d="M15 18Q26 25 42 17L44 23Q30 32 13 24Z" fill="url(#hull)"/>

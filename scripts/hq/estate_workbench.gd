@@ -2,7 +2,7 @@ extends "res://scripts/ui/workbench_screen.gd"
 ## Share the original camera, floating models, panels and controls. The estate
 ## pays out of the company stores and saves equipment with the defense roster.
 const RECIPES = preload("res://scripts/hq/catalog.gd").GUN_COSTS
-const PRICE = 250
+const PRICE = 1000
 const MODS = [
 	{"id":"spring","name":"Return spring","effect":"20% less reload time","metal":2},
 	{"id":"capacity","name":"Extended feed","effect":"Holds 2 more bananas","metal":3},

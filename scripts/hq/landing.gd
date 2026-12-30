@@ -1,4 +1,5 @@
 extends Node3D
+const Payroll=preload("res://scripts/hq/payroll.gd")
 ## The current task and pending hires travel with the save. Actors, boats and dock
 ## coordinates are reconstructed against the current working pier.
 const Actor=preload("res://scripts/hq/combat_actor.gd")
@@ -415,7 +416,7 @@ func talk():
 		if opening and g.s.has("charter"):
 			var offers=[]
 			for p in g.s.passengers:
-				offers.append("%s   •   %s L%d   •   $%d/day"%[p.name,p.role.capitalize(),p.level,p.get("salary",2+p.level)])
+				offers.append("%s   •   %s L%d   •   $%d/week"%[p.name,p.role.capitalize(),p.level,Payroll.wage(p)])
 			g.pause_event("Bruno & Emilio   /   At the pier","“We heard you stood up to the General. I build, Emilio farms. Is there work for us here?”\n\nOffer work and protection at these starting wages. You can change jobs in Hiring.\n\n"+"\n".join(offers),[["Welcome both   •   Open Hiring",welcome],["Talk later",Callable()]])
 			return true
 		var opts=[["Welcome aboard   •   Open Hiring",hire_at_dock.bind(w)],["Talk later",Callable()]]
@@ -432,7 +433,7 @@ func hire_at_dock(w):
 	g.show_page("Hiring")
 
 func roles(w):
-	g.pause_event("A job for "+w.name,"Choose a job. Each offer shows skill level and daily pay. You can reassign workers in Hiring.",[["Back to the pier",Callable()]])
+	g.pause_event("A job for "+w.name,"Choose a job. Each offer shows skill level and weekly pay. You can reassign workers in Hiring.",[["Back to the pier",Callable()]])
 	var grid=GridContainer.new()
 	grid.columns=3
 	g.ui.dialog.add_child(grid)
@@ -440,7 +441,7 @@ func roles(w):
 	for job in g.ROLES:
 		if job=="idle":continue
 		var level=w.skills[job]
-		g.ui.make_button(grid,"%s   L%d   $%d"%[job.capitalize(),level,2+level],g.ui.choose.bind(resolve.bind(w,job)),false,"",true,job==w.role)
+		g.ui.make_button(grid,"%s   L%d   $%d"%[job.capitalize(),level,Payroll.wage(w,level)],g.ui.choose.bind(resolve.bind(w,job)),false,"",true,job==w.role)
 
 func resolve(w,job):
 	if not w in g.s.passengers:return
@@ -544,7 +545,7 @@ func panel(ui):
 			ui.text(PROJECTS[stage][1])
 			ui.row("Placed","%d / 2"%g.s.get("barricades_placed",0))
 			var post=g.Catalog.ITEMS.barricade
-			ui.table(["Each post","Materials","Defense"],[["$%d"%post.cash,"%d wood"%post.wood,"+1"]])
+			ui.table(["Each post","Materials","Defense"],[["$%d"%g.build.cash_cost(post),"%d wood"%post.wood,"+1"]])
 			ui.make_button(ui.body,"➜   Barricade   •   Build on foot",choose_post,false,"",true,true)
 			ui.text("Left click when the outline turns green. Your aim shifts to the next flag automatically. Right click to cancel.")
 			ui.heading("Hold the road")
@@ -565,9 +566,9 @@ func panel(ui):
 			var sign="$" if key=="cash" else ""
 			costs.append([key.capitalize(),sign+str(g.s[key]),"−"+sign+str(expense),sign+str(g.s[key]-expense)])
 		ui.table(["Budget","On hand","Build cost","Left"],costs)
-		ui.make_button(ui.body,"Build at the marked site   •   $%d"%(n*item.cash),place_here,false,"",true,true)
+		ui.make_button(ui.body,"Build at the marked site   •   $%d"%(n*g.build.cash_cost(item)),place_here,false,"",true,true)
 		ui.action("Choose site   •   Place by hand",g.build.choose.bind(stage))
-		ui.teach(ui.text.bind("The gold flags mark the suggested site. To place it yourself, move the footprint until it turns green and left click."))
+		ui.teach(ui.text.bind("The gold flags mark the suggested site. Choose site to place it yourself. Zoom with the wheel, pinch or + / −. Left click when the footprint turns green."))
 		ui.teach(ui.heading.bind("Next   /   "+("Store the harvest" if first else "Protect the harvest")))
 		ui.teach(ui.text.bind("Stay in Build after planting. Next you’ll put up a small warehouse." if first else "Doña Remedios needs your protection, too. She’ll bring scrap metal so you can craft a revolver at the office workbench."))
 
@@ -720,7 +721,6 @@ func after_patrol(won):
 	var raid=g.s.defense
 	raid.erase("tutorial")
 	g.s.erase("frame_estate")
-	g.speed=4.
 	g.set_third(true)
 	g.town.stats()
 	if g.town.shortages:g.s.short_since=g.now()
@@ -728,10 +728,11 @@ func after_patrol(won):
 		g.pause_event("The patrol broke through",raid.last+"\n\nRegroup at the north road. Press X by a barricade, hold right click or V to aim, and stop the soldiers before they reach your warehouse.",[["Try the defense again",retry_patrol]])
 		return
 	raid.orders=true
-	raid.warned=true
+	raid.major=true
+	raid.warned=false
 	raid.kind="infantry"
 	raid["size"]=20
-	raid.due=g.now()+168.
+	raid.due=g.now()+24.*(4+int(g.s.seed)%3)
 	raid.dispatch=g.combat.planar(g.combat.free_spot(raid.get("dispatch",Course.ROAD)))
 	opening=true
 	set_stage("investigate")
@@ -750,7 +751,7 @@ func investigate():
 	if orders_page:return
 	g.combat.shooter.cancel()
 	g.ui.pop.get_child(0).hide()
-	orders_page=Letter.new().setup(["Captain,","Investigate the new arrival at Puerto Platanera.","Confiscate the bananas. If they resist, send 20 more troops next week."],"Gen. Bombardón","Return to Doña Remedios by the office.",close_orders)
+	orders_page=Letter.new().setup(["Captain,","Investigate the new arrival at Puerto Platanera.","Confiscate the bananas. If they resist, send reinforcements in the coming weeks."],"Gen. Bombardón","Return to Doña Remedios by the office.",close_orders)
 	g.ui.pop.add_child(orders_page)
 	g.ui.pop.show()
 	g.cursor()

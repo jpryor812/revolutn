@@ -5,6 +5,10 @@ func shows(words):
 		if item.text.contains(words):return true
 	return false
 
+func visible_action(prefix):
+	var action=button(g.ui.body,prefix)
+	return action and g.ui.scroll.get_global_rect().encloses(action.get_global_rect())
+
 func select_plot(point):
 	# A click can arrive without a preceding mouse motion at that point.
 	var screen=g.camera.unproject_position(g.land.ground(point))
@@ -63,7 +67,7 @@ func run():
 	g.center=Vector2(-12,40)
 	await frames(2)
 	await select_plot(g.pos(grove))
-	verify(g.page=="Inspect" and shows("Gros Michel") and shows("crates/day"),"Grove reports its variety and picking capacity")
+	verify(g.page=="Inspect" and shows("Gros Michel") and shows("crates/week"),"Grove reports its variety and picking capacity")
 	await tap(KEY_ESCAPE)
 	g.paused=false
 	await tap(KEY_TAB)
@@ -71,8 +75,11 @@ func run():
 	var c=g.combat
 	c.player.position=c.ground(g.pos(stable)+Vector2.DOWN*5.)
 	await frames(2)
-	verify(g.status().contains("Inspect Donkey stable"),"Nearby stable advertises inspection")
+	verify(g.ui.site_prompt.visible and "Vehicles" in g.ui.site_title.text and "Inspect Donkey stable" in g.status(),"Stable advertises the Vehicles menu and separate inspection")
 	await tap(KEY_E)
+	verify(g.page=="Logistics" and sim.view.expanded=="Logistics" and not g.ui.site_prompt.visible,"E opens the advertised vehicle controls")
+	await tap(KEY_ESCAPE)
+	await tap(KEY_I)
 	verify(g.page=="Inspect" and shows("No dock vehicle"),"On-foot interaction diagnoses missing haulage")
 	await click(button(g.ui.body,"Open Vehicles"))
 	verify(g.page=="Logistics" and sim.view.expanded=="Logistics","Stable leads to vehicles in Operations")
@@ -80,21 +87,51 @@ func run():
 	verify(g.third and is_equal_approx(g.yaw,.63),"Leaving the journal restores the founder and heading")
 	c.player.position=c.ground(g.pos(store)+Vector2.DOWN*7.)
 	await frames(2)
-	verify(g.status().contains("Carry packed") and g.status().contains("Inspect"),"Crate pickup retains E and advertises alternate inspection")
+	verify(g.ui.site_prompt.visible and "Warehouse" in g.ui.site_title.text and "F   Carry packed" in g.status() and "Inspect" in g.status(),"Stocked warehouse shows separate menu, carry and inspection controls")
+	await tap(KEY_E,true)
+	verify(g.page=="Production" and sim.view.expanded=="small_warehouse" and shows("500 of 500") and visible_action("Place Small warehouse") and not g.s.has("manual_case"),"E opens Warehouse without taking stock")
+	await tap(KEY_ESCAPE)
 	await tap(KEY_I,true)
 	verify(g.page=="Inspect" and g.build.pin==store.id and sim.stored(sim.e)==500 and not g.s.has("manual_case"),"I inspects a stocked store without taking a crate")
 	await tap(KEY_ESCAPE)
+	c.player.position=c.ground(g.pos(grove))
+	await frames(2)
+	verify(g.ui.site_prompt.visible and "Plant trees" in g.ui.site_title.text,"Banana trees show the planting shortcut")
+	await tap(KEY_E)
+	verify(g.page=="Production" and sim.view.expanded=="farm" and visible_action("Place Banana grove") and sim.stored(sim.e)==500,"E reveals Plant trees and leaves the harvest alone")
+	await tap(KEY_ESCAPE)
+	c.player.position=c.ground(g.pos(g.sites("packing").front())+Vector2.DOWN*6.)
+	await frames(2)
+	verify(g.ui.site_prompt.visible and "Packing house" in g.ui.site_title.text,"Packing house shows its own prompt")
+	await tap(KEY_ESCAPE)
+	verify(g.paused and not g.ui.site_prompt.visible,"Pausing hides the prompt")
+	await tap(KEY_ESCAPE)
+	verify(g.ui.site_prompt.visible,"Resuming restores the nearby menu")
+	await tap(KEY_E)
+	verify(g.page=="Production" and sim.view.expanded=="packing" and visible_action("Place Packing house"),"E reveals the packing controls")
+	await tap(KEY_ESCAPE)
+	c.player.position=c.ground(g.pos(g.sites("cottage").front())+Vector2.DOWN*5.)
+	await frames(2)
+	verify(g.ui.site_prompt.visible and "Village needs" in g.ui.site_title.text,"Cottages advertise Village needs")
+	await tap(KEY_E)
+	verify(g.page=="Settlement","E opens needs at a cottage")
+	await tap(KEY_ESCAPE)
+	c.player.position=c.ground(Vector2(0,30))
+	await frames(2)
+	verify(not g.ui.site_prompt.visible,"Walking away clears the prompt even on a road")
 	c.player.position=c.ground(g.pos(dock)+Vector2.DOWN*12.)
+	await frames(2)
+	verify(g.ui.site_prompt.visible and "Materials" in g.ui.site_title.text,"The far pier advertises Hale's materials")
 	await tap(KEY_I)
 	verify(g.page=="Inspect" and g.build.pin==dock.id,"I inspects even at Hale’s market")
 	await tap(KEY_ESCAPE)
 	c.player.position=c.ground(g.pos(dock)+Vector2.DOWN*2.)
 	await tap(KEY_E)
-	verify(g.page=="Inspect" and g.build.pin==dock.id,"E inspects the dock at the shore")
+	verify(g.page=="Shipping" and g.build.pin==dock.id,"E opens Shipping on the shore end of the dock")
 	await tap(KEY_ESCAPE)
 	g.build.choose("farm")
 	await tap(KEY_I)
-	verify(not g.page and g.build.selected=="farm","Inspection cannot interrupt construction")
+	verify(not g.page and g.build.selected=="farm" and not g.ui.site_prompt.visible,"Inspection cannot interrupt construction")
 	g.build.cancel()
 	await tap(KEY_TAB)
 	store.hp=0
@@ -105,7 +142,7 @@ func run():
 	g.close_page()
 	var extra=g.place("small_warehouse",Vector2(-40,45),.25)
 	g.build.inspect_at(g.pos(extra))
-	verify(shows("Construction") and shows("25% complete") and not shows("Stored here"),"Unfinished storage shows progress and stays out of stock figures")
+	verify(shows("Construction") and shows("1 Week Left") and not shows("% complete") and not shows("Stored here"),"Unfinished storage shows remaining time and stays out of stock figures")
 	store.hp=100
 	extra.progress=1.
 	g.land.refresh()
@@ -114,12 +151,12 @@ func run():
 	verify(shows("12 / 250 crates") and shows("512 / 750"),"A second store separates its crates from shared stock")
 	g.close_page()
 	g.build.inspect_at(g.pos(g.sites("packing").front()))
-	verify(shows("Packing capacity") and shows("240 crates/day") and button(g.ui.body,"Open Operations")!=null,"Packing house reports shared capacity and links to Production")
+	verify(shows("Packing capacity") and shows("240 crates/week") and button(g.ui.body,"Open Operations")!=null,"Packing house reports shared capacity and links to Production")
 	await frames(3)
 	verify(g.ui.scroll.get_h_scroll_bar().max_value<=g.ui.scroll.size.x+2,"Inspection fits the journal without sideways scrolling")
 	g.close_page()
 	# A camera looking through the crown can hit plain ground behind it.
-	var tree=g.land.flora["-8,2"].front()
+	var tree=g.land.flora["-8,2"].filter(func(ref):return ref[3]).front()
 	var crown=tree[2]*tree[0].mesh.get_aabb().get_center()
 	var empty=Vector2(-74,20)
 	var eye=crown+(crown-g.land.ground(empty))*5.
@@ -127,6 +164,16 @@ func run():
 	g.land.flora={"-8,2":[tree]}  # isolate this canopy from overlapping neighbours
 	verify(g.land.resource_patch(empty,eye)==Vector2(-80,20),"Pick an overhanging tree by its canopy")
 	g.land.flora=original_flora
+	await tap(KEY_TAB)
+	for tile in [Vector2(-80,20),Vector2(60,10)]:
+		var point=g.land.flora[g.land.resource_key(tile)].filter(func(ref):return ref[3]).front()[2].origin
+		c.player.position=point
+		await frames(2)
+		verify(g.ui.site_prompt.visible and "clearing" in g.ui.site_title.text,"Approaching a natural resource shows the clearing menu")
+		await tap(KEY_E)
+		verify(g.page=="Inspect" and g.build.land_pin==tile and button(g.ui.body,"Clear "),"E previews the correct resource without clearing it")
+		await tap(KEY_ESCAPE)
+	await tap(KEY_TAB)
 	g.paused=true # Keep the quoted work unchanged across click frames.
 	for tile in [Vector2(-80,20),Vector2(60,10)]:
 		g.center=tile
@@ -141,6 +188,27 @@ func run():
 		await click(button(g.ui.body,"Cancel clearing"))
 		verify(not g.s.clearing,"Reopen a patch and cancel without changing stock")
 		g.close_page()
+	# Freestanding meadow trees are separate from neighbouring forest plots.
+	var trunk=Vector2.INF
+	for p in g.land.single_trees:
+		if p.length()>53. or g.land.zone(p)!="plain" or g.land.single_trees[p][4]:continue
+		if g.s.buildings.any(func(b):return g.build.rect(b).grow(1.).has_point(p)):continue
+		trunk=p
+		break
+	verify(trunk!=Vector2.INF,"Freestanding trees exist on meadow land")
+	if trunk!=Vector2.INF:
+		g.center=trunk
+		await frames(3)
+		await select_plot(trunk)
+		verify(g.page=="Inspect" and g.build.land_pin==trunk and button(g.ui.body,"Clear tree"),"Click through a single tree to inspect its own clearing action")
+		await click(button(g.ui.body,"Clear tree"))
+		verify(g.s.clearing.size()==1 and g.build.clearing_tags.has(trunk) and "wk" in g.build.clearing_tags[trunk].text,"Queued tree shows its completion time in the world")
+		var wood=g.s.wood
+		g.build.tick(120.)
+		await frames(2)
+		verify(g.s.wood==wood+24 and g.land.single_trees[trunk][4] and not g.build.clearing_tags,"Clearing removes the trunk and timer, and pays once")
+		g.land.restore()
+		verify(g.land.single_trees[trunk][4] and g.land.resource_kind(trunk)=="plain","Cleared individual tree stays removed after reloading the estate")
 	g.build.show_buildings("Village","cottage")
 	await frames(5)
 	verify(button(g.ui.body,"Place Cottage") and button(g.ui.body,"Materials"),"Build shows the cottage plan and material counter")

@@ -1,6 +1,9 @@
 extends Node
+const Perks=preload("res://scripts/hq/specialist_perks.gd")
 const Founder=preload("res://scripts/town/founder.gd")
 ## A paid shipment is a delivery, never the signature or the dispatch.
+const Market=preload("res://scripts/hq/contract_market.gd")
+const Office=preload("res://scripts/hq/office_eras.gd")
 const Routes=preload("res://scripts/hq/econ_routes.gd")
 const Paper=preload("res://scripts/hq/econ_panel.gd")
 const Traffic=preload("res://scripts/hq/econ_traffic.gd")
@@ -10,9 +13,11 @@ const HULLS={
 	"coaster":["Coastal steamer",6500,320,.8,40,2],
 	"freighter":["Tramp freighter",25000,800,.65,140,5],
 	"liner":["Great White liner",85000,1800,.4,280,8]}
-const PORTS=[["Havana",16,0],["Miami",22,0],["New Orleans",32,1],["Houston",36,1],["New York",48,2],["Boston",54,2],["Liverpool",80,3]]
+const PORTS=[["Havana",16,0],["New Orleans",32,0],["Miami",22,1],["Houston",36,1],["New York",48,2],["Boston",54,2],["Liverpool",80,3]]
 const SUPPLIES={"wood":30,"stone":60,"metal":90,"crates":80}
 const BLOOM_HOURS=24.
+const CONTRACT_RATE=1.25
+const MAX_PLANNED=4
 const STORE_CAPACITY={"small_warehouse":250,"warehouse":500,"cold":250,"depot":1000}
 var g
 var e:Dictionary
@@ -62,6 +67,7 @@ func restore():
 		g.s.econ={"lots":[],"signed":[],"offers":[],"fleet":[{"kind":"schooner","at":0.,"load":0}],"picked":0,"shipped":0,"id":0,"lost":0,"phase":{},"reserve":0,"day":floori(g.now()/24.),"today":opening(0)}
 		g.s.vehicles=[]
 	e=g.s.econ
+	if not e.has("auctions"):e.auctions=[]
 	# The retired market slider must not strand fruit in older saves.
 	e.reserve=0
 	# JSON saves duplicate objects shared between the lesson and the order book.
@@ -90,8 +96,8 @@ func put(book,n,fruit,born,by):
 	book.today[by]+=n
 	book.today.close+=n
 
-# Company inventory includes dock cargo until departure. The warehouse
-# regains space when a cart arrives and can't sell or consume those crates.
+# stored() is loose stock available to workers, shops and the player.
+# stock() includes loaded crates, which reserve storage until departure.
 func stored(book,fruit=""):
 	return stock(book,fruit)-staged(book,fruit)
 
@@ -101,46 +107,96 @@ func staged(book,fruit=""):
 		if fruit=="" or batch.fruit==fruit:ready+=int(batch.get("ready",0))
 	return ready
 
-func needs_cart(book):
-	var demand={}
-	for o in book.signed:
-		if o.sent>=o.n:continue
-		demand[o.fruit]=demand.get(o.fruit,0)+o.n-o.sent
-	for fruit in demand:
-		if demand[fruit]>staged(book,fruit):return true
+# Only ships physically in port can be loaded. No dockside stockpile.
+func dock_capacity(book,now,order=null):
+	if not road.docks:return 0
+	var capacity=0
+	for boat in book.fleet:
+		if boat.load==0 and boat.at<=now and (order==null or suitable(boat,order)):capacity+=HULLS[boat.kind][2]
+	return capacity
+
+# Orders already at sea release their planning slot immediately. Winning
+# bids beyond that limit remain binding, in order, with the original deadline.
+func outstanding(book):
+	return book.signed.filter(func(o):return o.sent<o.n)
+
+func planned(book):
+	return outstanding(book).slice(0,slots(book))
+
+# Reserve the smallest eligible holds first. A steamer's spaces can serve
+# several varieties, but the same spaces cannot be promised twice.
+func claim_spaces(holds,tier,amount):
+	var left=amount
+	for i in range(int(tier),holds.size()):
+		var used=mini(holds[i],left)
+		holds[i]-=used
+		left-=used
+		if not left:break
+	return amount-left
+
+func port_loads(book,now):
+	var holds=[0,0,0,0]
+	if road.docks:
+		for boat in book.fleet:
+			if boat.load==0 and boat.at<=now:
+				holds[HULLS.keys().find(boat.kind)]+=HULLS[boat.kind][2]
+	var kept={}
+	var open=[]
+	for order in planned(book):
+		var fruit=order.fruit
+		var want=order.n-order.sent
+		var assigned=kept.get(fruit,0)
+		var ready=mini(want,staged(book,fruit)-assigned)
+		var held=claim_spaces(holds,order.tier,ready) if ready else 0
+		kept[fruit]=assigned+held
+		if held<want:open.append([order,want-held])
+	return {"holds":holds,"kept":kept,"open":open}
+
+# A departing ship can take away the only eligible hold for another
+# buyer. Return surplus to loose inventory, preserving the oldest loads.
+func release_loads(book,now):
+	var kept=port_loads(book,now).kept
+	for lot in book.lots:
+		if not lot.get("ready",0):continue
+		var count=kept.get(lot.fruit,0)
+		lot.ready=mini(lot.ready,count)
+		kept[lot.fruit]=count-lot.ready
+
+func needs_cart(book,now=-1.,fruit=""):
+	if not book.signed:return false
+	if now<0:now=g.now()
+	if staged(book)>=dock_capacity(book,now):return false
+	var port=port_loads(book,now)
+	for load in port.open:
+		var order=load[0]
+		if fruit and order.fruit!=fruit:continue
+		if claim_spaces(port.holds,order.tier,1):return true
 	return false
 
-func load_cart(book,capacity,now=0.,haul=0.):
+func load_cart(book,capacity,now=-1.,fruit=""):
 	if not book.signed:return 0
-	var left=mini(capacity,maxi(0,book.today.close-book.reserve-staged(book)))
+	if now<0:now=g.now()
+	var left=mini(capacity,maxi(0,mini(book.today.close-book.reserve,dock_capacity(book,now))-staged(book)))
 	var moved=0
-	var demand={}
-	for order in book.signed:
+	var port=port_loads(book,now)
+	for load in port.open:
 		if not left:break
-		demand[order.fruit]=demand.get(order.fruit,0)+order.n-order.sent
-		var remaining=demand[order.fruit]-staged(book,order.fruit)
-		var need=mini(left,remaining)
+		var order=load[0]
+		if fruit and order.fruit!=fruit:continue
+		var available=mini(left,stored(book,order.fruit))
+		var need=claim_spaces(port.holds,order.tier,mini(available,load[1]))
 		if need<=0:continue
-		# As in town/trade, use the oldest stock that can survive to sailing.
-		# Otherwise a full warehouse can keep sending near-expiry fruit
-		# that spoils on the dock before the next cart arrives.
-		var sailing=now
-		if haul>0.:
-			sailing+=24.*(remaining-need)/haul
-			for cargo in convoy(book.fleet,order):
-				sailing=maxf(sailing,book.fleet[cargo[0]].at)
-		var fresh_after=sailing-shelf_life()
-		for cutoff in [fresh_after,-INF]:
-			for batch in book.lots:
-				if batch.fruit!=order.fruit or batch.born<=cutoff:continue
-				var count=mini(need,batch.n-batch.get("ready",0))
-				batch.ready=batch.get("ready",0)+count
-				need-=count
-				left-=count
-				moved+=count
-				if need<=0:break
-			if need<=0:break
+		# FIFO within a variety, retaining the original packing date in port.
+		for batch in book.lots:
+			if batch.fruit!=order.fruit:continue
+			var count=mini(need,batch.n-batch.get("ready",0))
+			batch.ready=batch.get("ready",0)+count
+			need-=count
+			left-=count
+			moved+=count
+			if not need:break
 	book.today.hauled=book.today.get("hauled",0)+moved
+	book.today.docked=staged(book)
 	return moved
 
 func remove(book,n,kind="",at_pier=false,fresh_after=-INF):
@@ -163,7 +219,7 @@ func consume_crates(n,fresh_after=-INF):
 
 func add_crates(n,fruit="Gros Michel"):
 	road.sync(g)
-	var take=clampi(n,0,maxi(0,road.storage-stored(e)))
+	var take=clampi(n,0,maxi(0,road.storage-stock(e)))
 	put(e,take,fruit,g.now(),"added")
 	return take
 
@@ -173,40 +229,55 @@ func offers():
 	e.offers_day=day
 	var volume=0
 	for b in g.sites("farm"):volume+=40
-	var next=mini(6,1+int(day/6.)+int(g.s.level/3.))
+	var era=Office.level(g)
+	var next=mini(6,1+2*era)
 	var variants=g.s.varieties
 	var sales=g.town.sales_bonus() if g.get("town") else 0.
-	# Alternate the featured large order with a long-haul buyer as the
-	# fleet grows. Both Miami and Havana remain on every offer board.
-	var feature_port=next>=3 and e.fleet.size()>=3 and day%2==0
-	for i in (6 if Founder.owned(g.s,3) else 5):
-		var port=PORTS[i] if i<=1 else PORTS[1+(day+i-1)%next]
-		if feature_port and i==1:port=PORTS[1+(day+2)%next]
-		elif feature_port and i==3:port=PORTS[1]
+	# Two local buyers at the start, then a flagship and a convoy buyer.
+	var contacts=Founder.owned(g.s,3)
+	var count=mini(4,Market.COUNTS[era]+int(contacts))
+	for i in count:
+		var port=PORTS[0 if i==0 else 1]
+		var sizes=Market.SIZES[era]
+		var n=50 if day==0 else 140
+		if i==1:
+			n=150 if volume>=200 else 100
+			if day>0 and day%3!=0:
+				n=[160,240,280,320][era]
+				if era<2 and day%4==2:n=sizes[2+int(day%8==6)]
+			if era and day%2:port=PORTS[2]
+		elif i==2:
+			port=PORTS[next]
+			n=HULLS.values()[era][2] if era else sizes[2]
+		elif i==3:
+			port=PORTS[1+day%next]
+			n=sizes[1+day%3]
 		var fruit="Gros Michel"
-		if i==3 and variants.size()>1:fruit=variants[1+day%(variants.size()-1)]
+		# This buyer rotates every other week. Advance once per offer so
+		# an even number of researched varieties does not skip half of them.
+		if i==3 and variants.size()>1 and day%2:fruit=variants[1+floori(day*.5)%(variants.size()-1)]
 		var premium=maxi(0,variants.find(fruit))
-		# Keep the introductory voyage. Subsequent boards have a near-full
-		# schooner, a two-hull order and an expansion order at estate scale.
-		var n=[50 if day==0 else 140,150 if volume>=200 else 100,
-			maxi(140,volume),maxi(120,volume/2),maxi(300,volume),maxi(120,volume/2)][i]
-		# Always keep one starter shipment within a single schooner's hold.
-		if i==0:n=mini(n,maxi(1,floori(HULLS.schooner[2]/(1.+sales*.01))))
+		if i==0 or (i==2 and era) or (not era and i==1 and n==160):
+			var hold=HULLS.values()[0 if i==0 else era][2]
+			n=mini(n,maxi(1,floori(hold/(1.+sales*.01))))
 		var listed=n
 		n=roundi(n*(1.+sales*.01))
 		if i==0:n=mini(n,HULLS.schooner[2])
-		if premium>0:n=mini(500,n)
 		var base=5+(day+i)%3+int(port[2])*3+premium*3
 		if i==1:base+=1
-		if fruit=="Cavendish":base=mini(base,6)
+		if listed>=sizes[2]:base+=2
+		if contacts and era>=2 and i==3:base+=1
+		base+=Office.PREMIUM[era]
 		e.id+=1
-		e.offers.append({"id":e.id,"listed":listed,"sales_bonus":sales,"city":port[0],"hours":port[1],"tier":port[2],"n":n,"fruit":fruit,"base":base,"sent":0,"delivered":0,"window":72+port[1]+i*12})
+		e.offers.append({"id":e.id,"listed":listed,"sales_bonus":sales,"city":port[0],"hours":port[1],"tier":port[2],"n":n,"fruit":fruit,"base":base*CONTRACT_RATE,"sent":0,"delivered":0,"window":72+port[1]+i*12})
 
 func price(o):
+	if o.get("competitive",false):return o.price
 	var bonus=1.05 if Founder.owned(g.s,0) else 1.
 	if Founder.owned(g.s,33) and o.fruit not in ["Gros Michel","Cavendish"]:bonus*=1.2
+	if Perks.has(g.s,"salesperson"):bonus*=1.05
 	var rate=roundi(o.base*bonus*(1.+o.get("sales_bonus",0.)*.01)*100.)/100.
-	return minf(rate,6.) if o.fruit=="Cavendish" else rate
+	return rate
 
 func suitable(hull,o):
 	return HULLS.keys().find(hull.kind)>=int(o.tier)
@@ -233,8 +304,15 @@ func duration(fleet,group,o):
 	if not group:return INF
 	return ceilf(4.*o.hours*HULLS[fleet[group.back()[0]].kind][3])*.25
 
+# If there is no suitable convoy yet, mark the week by which the
+# minimum ship class for this buyer would have to leave.
+func last_sailing(o,due,travel):
+	if not is_finite(travel):
+		travel=ceilf(4.*o.hours*HULLS.values()[int(o.tier)][3])*.25
+	return due-travel
+
 func stockroom():
-	return maxi(0,road.storage-stored(e))
+	return maxi(0,road.storage-stock(e))
 
 func bill():
 	var amount=0
@@ -251,15 +329,26 @@ func shares():
 func equipment_cost(amount):
 	return g.council.equipment_cost(amount) if g.get("council") else amount
 
-func slots():
-	return e.fleet.size()*2+g.s.villages.filter(func(v):return v.partner).size()
+func slots(book=null,extra_ships=0):
+	return mini(MAX_PLANNED,((book if book!=null else e).fleet.size()+extra_ships)*2)
+
+# Rebuild before the signing callback returns, including confirmation
+# dialogs, tutorial and Operations signatures. Never depend on a clock tick.
+func refresh_orders():
+	payment_stamp=null
+	view.signature=null
+	recompute()
+	if g.get("ui") and g.page in g.ui.FORECAST_PAGES:
+		g.ui.refresh()
+		g.ui.payment_button.text=g.ui.payment_text()
+
 
 func propose(o):
 	inspect(o)
 	if not convoy(e.fleet,o):
 		g.note("Increase eligible fleet capacity before signing this order.")
 		return
-	if preview.landed==o.n and not preview.other_short:
+	if preview.landed==o.n and not preview.other_short and not preview.delay:
 		self.sign(o.id)
 		return
 	var missing=o.n-preview.landed
@@ -267,15 +356,17 @@ func propose(o):
 	var assumption="Assuming you buy a $%d donkey cart immediately, "%equipment_cost(Routes.RIGS.small[1]) if preview.cart else "With your current routes, "
 	var risk=assumption+"%d of %d crates arrive on time."%[preview.landed,o.n]
 	if missing:risk+=" A shortfall of %d costs $%d."%[missing,fee]
+	if preview.delay:risk+=" "+preview.delay
 	if preview.other_short:risk+=" With this order, signed contracts also fall short by %d crates."%preview.other_short
 	g.pause_event("Delivery at risk • "+o.city,risk+" You can still sign and improve supply or fleet capacity.",
 		[["Review schedule",Callable()],["Sign anyway",self.sign.bind(o.id)]])
 
 func sign(id):
 	for o in e.offers:
-		if o.id==id and e.signed.size()<slots() and not convoy(e.fleet,o).is_empty():
+		if o.id==id and outstanding(e).size()<slots() and not convoy(e.fleet,o).is_empty():
 			preview={}
 			e.offers.erase(o)
+			o.specialist_price=Perks.has(g.s,"salesperson")
 			o.price=price(o)
 			o.due=g.now()+o.window
 			e.signed.append(o)
@@ -289,18 +380,19 @@ func sign(id):
 				else:g.s.trade_intro="cart_bought"
 				g.s.erase("retry_sale")
 				if g.get("ui"):g.ui.scroll.scroll_vertical=0
-			g.note("%s signed • %d crates due in %dh"%[o.city,o.n,o.window])
-			recompute()
+			g.note("%s signed • %d crates due in %.2f wk"%[o.city,o.n,o.window/24.])
+			refresh_orders()
 			return
 
 func second_ship_tip():
 	if e.fleet.size()!=1 or insights.rate<=HULLS.schooner[2]:return ""
 	var spec=HULLS.schooner
-	var tip="You can pack %d crates a day. A second schooner adds %d spaces per sailing and two contract slots ($%d, then $%d/day)." % [floori(insights.rate),spec[2],equipment_cost(spec[1]),spec[4]]
+	var tip="You can pack %d crates a week. A second schooner adds %d spaces per sailing and two planning slots ($%d, then $%d/week)." % [floori(insights.rate),spec[2],equipment_cost(spec[1]),spec[4]]
 	if insights.haul<insights.rate:tip+=" Check cart capacity too."
 	return tip
 
 func buy_ship(kind):
+	if HULLS.keys().find(kind)>Office.level(g):return
 	var spec=HULLS[kind]
 	if g.s.level<spec[5] or e.fleet.size()>=6 or (spec[5]>=5 and not road.fleet_access):return
 	if g.pay(equipment_cost(spec[1])):
@@ -327,7 +419,7 @@ func buy_rig(kind):
 			g.s.first_sale_cart=equipment_cost(spec[1])
 			g.s.trade_intro="cart_bought"
 			if g.get("ui"):g.ui.scroll.scroll_vertical=0
-		g.note("%s • home route %d → %d crates/day"%[spec[0],floori(before),floori(insights.haul)])
+		g.note("%s • home route %d → %d crates/week"%[spec[0],floori(before),floori(insights.haul)])
 
 func route(i,dest):
 	var rig=g.s.vehicles[i]
@@ -383,6 +475,9 @@ func new_route(kind,benchmark=false):
 	var h=drive_hours({"kind":kind,"partner":-1},w)
 	return {"hours":h,"capacity":24.*Routes.RIGS[kind][2]/h,"driver":used}
 
+func grove_output():
+	return 44 if Perks.has(g.s,"farmer") else 40
+
 func recompute():
 	road.sync(g)
 	# Established management estates start with mature groves. A newly
@@ -414,6 +509,7 @@ func recompute():
 	var factor=g.s.bonus*(1.+.1*g.sites("irrigation").size()+.05*g.sites("fertilizer").size())
 	if Founder.owned(g.s,13):factor*=1.+minf(.2,.002*trees)
 	if Founder.owned(g.s,27):factor*=1.15
+	factor*=grove_output()/40.
 	var possible=(trees+road.disconnected)*4.*factor
 	var base=workers.size()*65+farmers*15
 	var pick_factor=factor/(1.+road.farm_distance/250.)
@@ -433,7 +529,7 @@ func recompute():
 		var duration=INF
 		for o in e.signed:
 			if suitable(boat,o) and o.sent<o.n:duration=minf(duration,o.hours*spec[3])
-		# Dock cargo frees space for the next batch. Voyage durations
+		# Shipping frees space for the next batch. Voyage durations
 		# use the same quarter-hour ticks as the dispatch loop.
 		if not is_inf(duration):
 			var hold=spec[2]
@@ -442,9 +538,9 @@ func recompute():
 	var limit=minf(minf(trees*4.*factor,farm),packing)
 
 	var throughput=minf(minf(limit,capacity),minf(matched,vessels))
-	var blocked=e.reserve>=road.storage or (stored(e)>=road.storage and not unmet.keys().any(func(f):return unmet[f]>0 and stock(e,f)>0))
+	var blocked=e.reserve>=road.storage or (stock(e)>=road.storage and not unmet.keys().any(func(f):return unmet[f]>0 and stock(e,f)>0))
 	if blocked or e.get("arrears",0)>0:throughput=0.
-	var hint="All stages cover the daily crop."
+	var hint="All stages cover the weekly crop."
 	if e.get("arrears",0)>0:hint="Dispatch suspended. Settle fleet costs to resume deliveries."
 	elif possible<=0:hint="Plant a ten-tree block in Build."
 	elif not road.docks:hint="Build or repair a dock to dispatch ships."
@@ -457,13 +553,22 @@ func recompute():
 	elif packing<=throughput and packing<possible:hint="Add packing capacity near the grove."
 	elif capacity<=0.:hint="Buy a cart in Operations → Vehicles and assign a farmer to drive it. Picking continues until storage fills."
 	elif capacity<=throughput and capacity<possible:hint="Check cart drivers, road quality and distance to the dock."
-	elif stored(e)>=road.storage:hint="No free storage. Dispatch fruit or expand the warehouse."
+	elif stock(e)>=road.storage:hint="No free storage. Dispatch fruit or expand the warehouse."
 	elif demand<possible and demand<=vessels:hint="Open orders cover only %d crates. Review contracts or sell to Hale."%demand
 	elif matched<possible and matched<=vessels:hint="Some varieties lack buyers. Match the crop mix to signed orders."
 	elif vessels<possible:hint="Fleet capacity is below harvest. Check routes and available ships."
 	insights={"trees":trees+road.disconnected,"reachable":trees,"possible":possible,"farm":farm,"pack":packing,"haul":capacity,
 		"base":base,"pick_factor":pick_factor,"crop":trees*4.*factor,
 		"rate":limit,"demand":demand,"vessels":vessels,"efficiency":floori(100.*throughput/maxf(1.,possible)+.000001),"hint":hint}
+	# A petition can be met in planning, exactly one week before a harvest.
+	# Include that boundary even when stats have already rolled forward.
+	var expires=g.town.desk.get("petition_boost",-1.) if g.get("town") else -1.
+	if expires>=g.now():
+		var normal=g.s.bonus-(.1 if expires>g.now() else 0.)
+		var raw=minf(trees*4.*factor,farm)/g.s.bonus
+		insights.petition_until=expires
+		insights.normal_rate=minf(packing,raw*normal)
+		insights.petition_rate=minf(packing,raw*(normal+.1))
 	refresh_in=1.
 
 func summary():
@@ -476,8 +581,7 @@ func tick(hours):
 
 func frame(dt):
 	visuals.animate(self,dt)
-	# A wall-clock delay would skip eleven displayed minutes per update
-	# at 4x. Refresh once per in-game minute, including partial ticks.
+	# Only simulation work changes stock. Travel animations have a separate clock.
 	var minute=floori((g.now()+g.carry)*60.)
 	if next_display!=minute+1:
 		next_display=minute+1
@@ -487,7 +591,7 @@ func frame(dt):
 func update_stores():
 	if not g.land.get("structures"):return
 	var left=stored(e)
-	var full=left>=road.storage
+	var full=stock(e)>=road.storage
 	for b in g.s.buildings:
 		if b.hp<=0 or b.progress<1 or b.kind not in ["farm","warehouse","small_warehouse","cold","depot"]:continue
 		if not g.land.structures.has(b.id):continue
@@ -509,8 +613,7 @@ func update_stores():
 		if not e.blooms.has(id) or not road.groves.has(id):
 			timer.text="No packing route"
 			continue
-		var minutes=ceili(60.*maxf(0.,e.blooms[id]-g.now()-g.carry))
-		var label="Next bloom   %dh %02dm"%[int(minutes/60),minutes%60]
+		var label="Harvest   •   Week %d"%(1+floori(e.blooms[id]/24.))
 		if not road.groves[id].connected:label+="   •   No packing route"
 		elif road.storage==0:label+="   •   Needs warehouse"
 		elif full:label+="   •   Storage full"
@@ -519,13 +622,17 @@ func update_stores():
 		if timer.text!=label:timer.text=label
 
 func harvest(book,now):
+	var rate=insights.rate
+	if insights.has("petition_until"):
+		var expires=insights.petition_until
+		rate=insights.petition_rate if now>expires-24. and now<=expires else insights.normal_rate
 	for id in book.blooms:
 		if book.blooms[id]>now:continue
 		book.blooms[id]+=BLOOM_HOURS*(1+floori((now-book.blooms[id])/BLOOM_HOURS))
 		if book.get("arrears",0)>0 or not road.groves.has(id) or not road.groves[id].connected:continue
 		var kind=road.groves[id].fruit
-		var expected=float(book.phase.get(kind,0.))+insights.rate*10./insights.reachable
-		var n=mini(maxi(0,road.storage-stored(book)),floori(expected))
+		var expected=float(book.phase.get(kind,0.))+rate*10./insights.reachable
+		var n=mini(maxi(0,road.storage-stock(book)),floori(expected))
 		book.phase[kind]=expected-floorf(expected)
 		book.today.blocked=book.today.get("blocked",0)+floori(expected)-n
 		book.picked+=n
@@ -542,7 +649,7 @@ func charge(n):
 
 func shelf_life(add_cold=false):
 	var hours=72 if road.chill==0 and not add_cold else (144 if Founder.owned(g.s,11) else 96)
-	return hours+(12 if Founder.owned(g.s,29) else 0)
+	return hours+(24 if Founder.owned(g.s,29) else 0)
 
 # Midnight local sales and partner deliveries precede dispatch. The new
 # journal must open before either so yesterday's close stays unchanged.
@@ -554,6 +661,7 @@ func open_day(book,day,live):
 		if book.daily_flow.size()>7:book.daily_flow.pop_front()
 	book.opened=day
 	book.today=opening(stock(book))
+	book.today.docked=staged(book)
 
 func combine_receipt(total,r):
 	if total.order!=r.order or total.at!=r.at:return
@@ -561,6 +669,11 @@ func combine_receipt(total,r):
 	total.remaining=r.remaining
 
 func step(book,vehicles,villages,now,dt,live,planned_cart=null,receipts=null):
+	# In a forecast an auction win cannot use cargo before next week's opening.
+	if book.has("awards_at") and now>=book.awards_at:
+		book.signed.append_array(book.awards)
+		book.erase("awards_at")
+		book.erase("awards")
 	var day=floori(now/24.)
 	if day>book.day:
 		open_day(book,day,live)
@@ -574,7 +687,7 @@ func step(book,vehicles,villages,now,dt,live,planned_cart=null,receipts=null):
 	# Council ticks before the economy in the campaign. Forecast only into
 	# the cloned villages and lots, never the live council's stock.
 	if not live and g.get("council")!=null and g.council.has_method("forecast_step"):
-		var available=maxi(0,road.storage-book.today.close+staged(book))
+		var available=maxi(0,road.storage-book.today.close)
 		var bonus=g.council.forecast_step(villages,dt,now,available)
 		put(book,bonus,"Gros Michel",now,"added")
 	if day>book.day:
@@ -585,7 +698,7 @@ func step(book,vehicles,villages,now,dt,live,planned_cart=null,receipts=null):
 		if live:
 			charge(bill())
 			if e.get("arrears",0)>0:g.note("Fleet suspended • see unpaid upkeep in Shipping.")
-	if live and now>=day*24.+6. and e.get("offers_day",-1)<day:offers()
+	if live and e.get("offers_day",-1)<day:offers()
 	if live and e.get("arrears",0)>0 and g.pay(e.arrears):e.arrears=0
 	var today=book.today
 	var spoil=shelf_life()
@@ -628,19 +741,7 @@ func step(book,vehicles,villages,now,dt,live,planned_cart=null,receipts=null):
 			var fee=ceili((o.n-o.delivered)*o.price*.1)
 			today.fees=today.get("fees",0)+fee
 			book.signed.erase(o)
-			# Unclaimed stock becomes available for other routes when an order
-			# expires. Keep any quantity promised to other buyers of this fruit.
-			var needed=0
-			for keep in book.signed:
-				if keep.fruit==o.fruit:needed+=keep.n-keep.sent
-			# Surplus can remain at the pier for another buyer. Returning all
-			# of it to an already full warehouse would create extra space.
-			var free=maxi(0,road.storage-stored(book))
-			needed=maxi(needed,staged(book,o.fruit)-free)
-			for lot in book.lots:
-				if lot.fruit==o.fruit and lot.has("ready"):
-					lot.ready=mini(needed,lot.ready)
-					needed-=lot.ready
+			if staged(book):release_loads(book,now)
 			if live:
 				book.missed_order=true
 				charge(fee)
@@ -649,6 +750,7 @@ func step(book,vehicles,villages,now,dt,live,planned_cart=null,receipts=null):
 		g.s.trade_intro="contracts"
 		g.s.retry_sale=true
 		g.note("Order expired   •   Choose a new buyer in Shipping.")
+	book.today.docked=staged(book)
 	if book.get("arrears",0)>0:
 		harvest(book,now)
 		return
@@ -659,7 +761,7 @@ func step(book,vehicles,villages,now,dt,live,planned_cart=null,receipts=null):
 			continue
 		var cycle=route_data[i].hours if i<route_data.size() else planned_cart.hours
 		if is_inf(cycle):continue
-		if v.partner<0 and not needs_cart(book):
+		if v.partner<0 and not needs_cart(book,now):
 			# Finish the return leg, then wait at the warehouse for a buyer.
 			v.travel=minf(.5,v.travel+dt/cycle)
 			continue
@@ -668,19 +770,28 @@ func step(book,vehicles,villages,now,dt,live,planned_cart=null,receipts=null):
 			v.travel-=1.
 			if v.partner>=0:
 				var farm=villages[int(v.partner)]
-				var n=mini(maxi(0,road.storage-today.close+staged(book)),mini(Routes.RIGS[v.kind][2],farm.stock))
+				var n=mini(maxi(0,road.storage-today.close),mini(Routes.RIGS[v.kind][2],farm.stock))
 				farm.stock-=n
 				put(book,n,"Gros Michel",now,"received")
 				v.last_load=n
 			else:
-				var haul=planned_cart.capacity if planned_cart!=null else insights.haul
-				v.last_load=load_cart(book,Routes.RIGS[v.kind][2],now,haul)
+				v.last_load=load_cart(book,Routes.RIGS[v.kind][2],now)
 			v.moved_today=v.get("moved_today",0)+v.last_load
 			v.spaces_today=v.get("spaces_today",0)+Routes.RIGS[v.kind][2]
 	harvest(book,now)
 	if not road.docks:return
 	if book.has("loading_history"):track_loads(book,now)
-	for o in book.signed:
+	if book.has("probe") and now<=book.cutoff:
+		for order in planned(book):
+			if order.id!=book.target:continue
+			var room=dock_capacity(book,now,order)
+			if room:
+				var probe=book.probe
+				probe.space=maxi(probe.get("space",0),room)
+				probe.loaded=maxi(probe.get("loaded",0),staged(book,order.fruit))
+				probe.supply=maxi(probe.get("supply",0),stock(book,order.fruit))
+			break
+	for o in planned(book):
 		var left=int(o.n-o.sent)
 		if left<=0 or staged(book,o.fruit)<left:continue
 		var group=convoy(book.fleet,o,now)
@@ -695,13 +806,29 @@ func step(book,vehicles,villages,now,dt,live,planned_cart=null,receipts=null):
 			boat.at=now+time
 			boat.load=cargo[1]
 		o.sent+=left
+		if staged(book):release_loads(book,now)
 		book.shipped+=left
 		today.sent+=left
+		if o.get("hypothetical",false):today.bid_sent=today.get("bid_sent",0)+left
+		today.docked=staged(book)
 
 # Include a first cart only in an explicitly marked pre-purchase quote.
 func inspect(offer):
 	recompute()
-	preview=quote(offer,g.s.vehicles.is_empty())
+	preview=quote(offer,tutorial_cart())
+
+func tutorial_cart():
+	return g.s.vehicles.is_empty() and g.s.get("trade_intro","") in ["contracts","shipping"]
+
+func award_time():
+	return (floori(g.now()/24.)+1)*24.
+
+func forecast_awards(book,orders):
+	book.awards_at=award_time()
+	book.awards=[]
+	for o in orders:
+		book.awards.append(Market.contract(o,o.bid_cents if o.bid_cents else Market.ceiling(o),book.awards_at))
+		book.awards.back().hypothetical=true
 
 func forecast_copy(extra_ship):
 	var book=e.duplicate(true)
@@ -720,30 +847,64 @@ func quote(offer,with_cart=false,extra_ship="",purchase=0):
 			proposed=route_info
 			vehicles.append({"kind":"small","partner":-1,"travel":.5})
 	var existing=book.signed.filter(func(o):return o.id==offer.id)
+	var reserved={}
+	if not existing and book.signed:
+		# Compare to exactly the same fleet and cart plan without this buyer.
+		var trips=[]
+		if proposed==null and not purchase and not extra_ship:
+			next_payment()
+			trips=cached_trips
+		else:
+			var base=book.duplicate(true)
+			var base_routes=vehicles.duplicate(true)
+			var towns=villages.duplicate(true)
+			var at=g.now()
+			while base.signed:
+				at+=.25
+				step(base,base_routes,towns,at,.25,false,proposed,trips)
+		for trip in trips:reserved[trip.order]=floori(trip.departure/24.)+1
+	var auction=offer.has("bid_cents")
 	var job=existing.front() if existing else offer.duplicate()
 	# Retain all other commitments, even after dispatch retires them.
 	var commitments=book.signed.filter(func(o):return o.id!=offer.id)
-	if not existing:
+	if auction:
+		forecast_awards(book,[offer])
+		job=book.awards.front()
+	elif not existing:
 		job.price=price(job)
 		job.due=g.now()+job.window
 		book.signed.append(job)
 	var clock=g.now()
 	var receipts=[]
+	# Only a failed sailing needs the loading trace. Keep it on this copy.
+	var measure={}
+	book.probe=measure
+	book.target=job.id
+	book.cutoff=job.due-duration(book.fleet,convoy(book.fleet,job),job)
 	var finished=job.due
-	while book.signed:
+	while book.signed or book.has("awards"):
 		clock+=.25
 		step(book,vehicles,villages,clock,.25,false,proposed,receipts)
 		if job.delivered==job.n:finished=minf(finished,clock)
 	var other_short=0
-	for order in commitments:other_short+=order.n-order.delivered
+	# Only charge the candidate for missed voyages it actually displaced.
+	# A shortage for another variety may already have no route to payment.
+	for order in commitments:
+		if existing or reserved.has(order.id):other_short+=order.n-order.delivered
+	var delay=""
 	var first={}
 	var net=0
 	for receipt in receipts:
+		if reserved.has(receipt.order):
+			var week=floori(receipt.departure/24.)+1
+			var planned=reserved[receipt.order]
+			if week>planned:
+				delay="Would delay signed order #%d from Week %d to Week %d."%[receipt.order,planned,week]
 		if receipt.order!=job.id:continue
 		if not first:first=receipt
 		net+=receipt.net
-	return {"cart":proposed!=null,"id":job.id,"tested":g.now(),"sent":job.sent,"landed":job.delivered,
-		"voyages":receipts.filter(func(r):return r.order==job.id),"first":first,"net":net,"hours":finished-g.now(),"other_short":other_short}
+	return {"probe":measure,"cart":proposed!=null,"id":job.id,"tested":g.now(),"sent":job.sent,"landed":job.delivered,
+		"voyages":receipts.filter(func(r):return r.order==job.id),"first":first,"net":net,"hours":finished-g.now(),"other_short":other_short,"delay":delay}
 
 # Staff and shop toggles can divert fruit from a signed buyer while paused.
 func local_market_stamp():
@@ -837,12 +998,15 @@ func itinerary(first_only=false,extra_ship="",history=null):
 		step(book,vehicles,villages,clock,.25,false,null,receipts)
 	return receipts
 
-func project(days=2,extra_ship=""):
+func project(days=2,extra_ship="",include_bids=false,calendar=false):
 	var copy=forecast_copy(extra_ship)
+	if include_bids:forecast_awards(copy,Market.entries(e))
+	var orders=copy.signed+copy.get("awards",[]) if calendar else []
 	var vehicles=g.s.vehicles.duplicate(true)
 	var villages=g.s.villages.duplicate(true)
 	var clock=g.now()
 	var day=floori(clock/24.)
+	copy.today.docked=staged(copy)
 	var totals=[copy.today]
 	var end=(day+days)*24.
 	while clock<end-.0001:
@@ -851,4 +1015,35 @@ func project(days=2,extra_ship=""):
 		if clock>=end:break
 		step(copy,vehicles,villages,clock,dt,false)
 		if copy.day==day+totals.size():totals.append(copy.today)
+	# The accounts charge a fee at the payment deadline. The shipment
+	# calendar needs to show the missing load on the last safe sailing.
+	for o in orders:
+		if o.sent>=o.n:continue
+		var travel=duration(copy.fleet,convoy(copy.fleet,o),o)
+		var week=maxi(0,floori(last_sailing(o,o.due,travel)/24.)-day)
+		if week<totals.size():
+			var key="bid_short" if o.get("hypothetical",false) else "sailing_short"
+			totals[week][key]=totals[week].get(key,0)+o.n-o.sent
 	return totals
+
+# Simulate every awarded order together through the final payment deadline.
+# Include harm to signed orders. Orders finishing this week free slots first.
+func bid_outlook(orders):
+	var book=forecast_copy("")
+	forecast_awards(book,orders)
+	var vehicles=g.s.vehicles.duplicate(true)
+	var villages=g.s.villages.duplicate(true)
+	var clock=g.now()
+	var all=book.signed+book.awards
+	var over=0
+	while book.signed or book.has("awards"):
+		clock+=.25
+		step(book,vehicles,villages,clock,.25,false)
+		if clock==award_time():over=maxi(0,outstanding(book).size()-slots(book))
+	var short=0
+	var late=[]
+	for order in all:
+		if order.n>order.delivered:
+			short+=order.n-order.delivered
+			late.append("#%d"%order.id)
+	return {"short":short,"late":", ".join(late),"over":over}

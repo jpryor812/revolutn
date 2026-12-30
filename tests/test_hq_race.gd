@@ -18,7 +18,7 @@ func run():
 	r.open_contest(false)
 	var c=paper.cards.front()
 	check(c.role=="builder" and r.score(c)==[10.,0.,0.,0.],"Finder starts with ten points, all others zero")
-	check(c.close==696 and c.likes.size()==12,"Four weeks and twelve topics, midnight close")
+	check(c.close==96 and c.likes.size()==12,"Four weeks and twelve topics, weekly close")
 	check(r.Rules.grade(10,30)<10 and r.Rules.grade(10,220)==10,"Population grade scaled to campaign")
 	for k in 12:
 		var thresholds=r.Rules.targets(k)
@@ -42,22 +42,41 @@ func run():
 	r.pitch(c,4)
 	check(c.pitches.size()==3 and r.pitches_left(c)==0,"Three unique weekly pitches")
 	r.promise(c,"share")
+	check(r.promise_total(c)==90 and r.owed(c)==0 and g.s.cash==money,"A contract share has the highest score and no cash deposit")
+	for deal in r.Classic.PROMISES:
+		if deal.id!="share":check(r.Rules.promise(deal.id).points<r.promise_total(c),"Share beats "+deal.id)
 	r.promise(c,"band")
 	r.promise(c,"boat")
-	check(c.promises.size()==2 and r.promises_left(c)==0 and g.s.cash==money-100,"Two promises per week and half paid upfront")
+	check(c.promises.size()==2 and r.promises_left(c)==0 and g.s.cash==money-150,"Two promises per week and half paid upfront")
 	r.adjust(c,40)
 	g.s.week+=1
+	var prior=c.pitches[1].points
+	var clean=g.s.get("clean_defenses",0)
+	g.s.clean_defenses=100
+	r.score(c)
+	check(c.pitches[1].points>prior,"Earlier pitches rise with this week's grade")
+	g.s.clean_defenses=clean
+	r.score(c)
+	check(c.pitches[1].points==prior,"Weaker grades lower earlier pitches too")
 	r.advance_rivals(c)
 	check(r.pitches_left(c)==3 and r.promises_left(c)==2 and r.score(c)[1]>0,"Weekly allowances reset and rival points accrue")
 	for k in [4,5,6]:r.pitch(c,k)
 	r.promise(c,"job")
 	r.promise(c,"boat")
+	# Simulate the old 25-point promise for both sides before saving.
+	c.promises[0].points=25
+	var rival_score=c.rival_points[1]
+	c.rival_promises[1][0].points=25
+	c.rival_points[1]-=65
 	g.save_path=OS.get_temp_dir().path_join("race-%d.save"%OS.get_process_id())
 	check(g.save_game() and g.load_game(),"Reload an active contest")
 	g.paused=true
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(g.save_path))
 	paper=g.s.race
 	c=paper.cards.front()
+	check(c.promises[0].points==90 and c.rival_promises[1][0].points==90 and is_equal_approx(c.rival_points[1],rival_score),"Revalue open contract shares on load")
+	r.Rules.refresh_shares(c)
+	check(is_equal_approx(c.rival_points[1],rival_score),"Reload never adds the share score twice")
 	check(r.score(c)[0]>=80 and c.promises.size()==4 and r.promises_left(c)==0,"Salary and promises survive restore")
 	g.show_page("Recruiting")
 	g.ui.refresh()
@@ -71,11 +90,13 @@ func run():
 	for k in [10,11,0]:r.pitch(c,k)
 	check(c.pitches.size()==12 and c.promises.size()==6,"All 12 pitches and six distinct promises within four weeks")
 	check(r.promises_left(c)==0,"Fourth week has no promises once all six are made")
+	check(r.owed(c)==2625 and g.s.cash==money-2625,"Half of each cash promise is due before signing")
 	g.s.week=5
-	g.s.hour=24.
+	g.s.hour=0.
 	r.daily()
+	check(g.s.cash==money-5250,"Signing pays the remaining half once")
 	check(c.winner=="Your company" and g.wages()==wages+40 and g.workers("builder").size()==4,"Winning bid adds one builder and one salary")
-	check(r.share_rate()==.02 and g.s.people.back().pledged_role=="builder","Contract and role promises honored")
+	check(r.share_rate()==.01 and g.economy.shares()==1 and g.s.people.back().pledged_role=="builder","Contract and role promises honored")
 	r.adjust(c,-40)
 	check(c.daily==40 and c.scores[0]==r.score(c)[0],"Locked salary and recorded result")
 	g.ui.pop.hide()
@@ -122,7 +143,26 @@ func run():
 	check(g.s.cash==0 and paper.retry==g.now()+168. and not g.mission,"Failed assault spends the stake and returns home")
 	g.s.cash=500000
 	check(not r.eligible(),"Recovery period blocks immediate retries")
-	g.s.week+=1
-	check(r.eligible(),"Next week permits another attempt")
+	g.s.week+=7
+	check(r.eligible(),"Seven weeks later, the company permits another attempt")
+	# A fifth order arriving at the closing bell raises the contracts grade.
+	r.open_contest(false)
+	var last=paper.cards.front()
+	g.s.orders=4
+	g.s.sales=1000
+	r.pitch(last,8)
+	var prior_pitch=last.pitches[0].points
+	var order=g.s.econ.offers.front().duplicate()
+	order.price=10.
+	order.sent=order.n
+	order.due=last.close
+	g.s.econ.signed.append(order)
+	g.s.econ.shipped+=order.n
+	g.s.econ.fleet.front().merge({"load":order.n,"city":order.city,"start":last.close-16.,"at":last.close,"order":order.id},true)
+	g.s.week+=3
+	g.s.hour=23.75
+	g.step(.25)
+	var expected=r.Classic.FINDER+r.recruit_bonus()+prior_pitch*2.
+	check(g.s.orders==5 and last.winner and last.scores[0]==expected,"Signing includes the last delivery and grade change of the final week")
 	print("SUMMARY ",errors," errors")
 	quit(errors)

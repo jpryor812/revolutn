@@ -1,4 +1,6 @@
 extends Node3D
+const Perks=preload("res://scripts/hq/specialist_perks.gd")
+const RANSOM_COST=500
 const Posts=preload("res://scripts/hq/guard_posts.gd")
 const Course=preload("res://scripts/hq/collection_route.gd")
 const Founder=preload("res://scripts/town/founder.gd")
@@ -14,7 +16,8 @@ const Coast=preload("res://scripts/town/coastal_art.gd")
 const NAMES={"infantry":"North road patrol","naval":"Beach landing","thieves":"Warehouse thieves","saboteurs":"Demolition squad","pincer":"North and west assault","palace":"Palace guard","village":"Village defense","cart":"Convoy escort"}
 const Pass=preload("res://scripts/hq/north_pass.gd")
 const RANGE=70.
-const CAPTURE_TIME=25.
+const Party=preload("res://scripts/hq/raid_party.gd")
+const SHOT_RADIUS=.32
 const WALLS={"wall":1.,"steel_wall":.4,"stone_wall":.6,"gate":.75,"barricade":1.2}
 var g
 var player
@@ -87,7 +90,9 @@ func restore():
 	clear_units()
 	arena("")
 	if not g.s.has("defense"):
-		g.s.defense={"hp":100,"rifle":false,"raids":0,"due":g.now()+54.,"warned":false,"kind":"infantry","size":6,"rescue":0,"last":"No raid yet."}
+		g.s.defense={"hp":100,"rifle":false,"raids":0,"major":false,"due":g.now()+24.*(3+int(g.s.get("seed",0))%3),"warned":false,"kind":"infantry","size":6,"rescue":0,"last":"No raid yet."}
+	# Earlier weekly saves used even raid indices for major attacks.
+	if not raid.has("major"):raid.major=raid.get("orders",false) or (raid.raids>0 and int(raid.raids)%2==0)
 	hp=int(raid.hp)
 	restore_guns()
 	shooter.focus.energy=shooter.focus.MAX
@@ -102,12 +107,15 @@ func restore():
 # This flag belongs to the save so a player can save while planning.
 func first_warning():
 	raid.tutorial=true
+	# Before the first harvest there is one sealed gift for the defense.
+	# Never add it to export inventory or refill it by revisiting the lesson.
+	if not raid.has("emergency_case"):raid.emergency_case=true
 	raid.warned=true
 	raid.due=g.now()+1.
 	raid.kind="infantry"
 	raid["size"]=6
 	g.pause_event("Lupe   /   Hold the north road",
-		"“There they are! Six collectors coming round the ridge. They’ll follow this road to our warehouse.”\n\nPress X by a barricade to take cover. Hold right click or V to peek and aim. Left click fires. Guards bring their own ammunition. You have "+str(g.s.ammo)+" bananas.\n\nQ slows time. Aim at a soldier and press E to paint an X. Mark more targets, then click once to fire at every X.",
+		"“There they are! Six collectors coming round the ridge. They’ll follow this road to our warehouse.”\n\nPress X by a barricade to take cover. Hold right click or V to peek and aim. Left click fires. Guards bring their own ammunition. You have "+str(g.s.ammo)+" bananas. Stand by the warehouse and press O to open a crate for 30 more. Lupe left one there.\n\nQ slows time. Aim at a soldier and press E to paint an X. Mark more targets, then click once to fire at every X.",
 		[["Join the guards now",join_patrol],["Stay on watch   •   One game hour",watch_patrol]])
 
 func watch_patrol():
@@ -135,17 +143,22 @@ func warning_hours():
 func summary():
 	if running:return "%s   •   %d left   •   HP %d   •   %d bananas"%[NAMES.get(mode,mode),remaining(),hp,g.s.ammo]
 	if not raid.warned:return "No sighting   •   %d bananas"%g.s.ammo
-	return "%s   •   %d troops in %d min"%[NAMES[raid.kind],raid["size"],ceili(maxf(0.,raid.due-g.now())*60.)]
+	return "%s   •   %d troops in %d min"%[NAMES[raid.kind],raid["size"],ceili(maxf(0.,g.s.get("prep",raid.due-g.now()))*60.)]
 
 func schedule():
 	raid.raids+=1
 	raid.erase("orders")
-	var major=int(raid.raids)%2==0
+	# Two large assaults in each five encounters. The next date is stable across reloads.
+	var calendar=RandomNumberGenerator.new()
+	calendar.seed=int(g.s.get("seed",0))+int(raid.raids)*7919
+	var major=int(raid.raids)%5 in [1,4]
+	raid.major=major
 	raid.warned=false
-	raid.due=g.now()+rng.randf_range(55.,112.)
+	g.s.erase("prep")
+	raid.due=g.now()+24.*calendar.randi_range(5,10)
 	var options=["infantry","pincer","naval"] if major else ["naval","thieves","saboteurs"]
-	raid.kind=options[rng.randi_range(0,options.size()-1)]
-	raid["size"]=mini(100,9+int(g.s.week*1.6)) if major else mini(32,5+int(g.s.week*.56))
+	raid.kind=options[calendar.randi_range(0,options.size()-1)]
+	raid["size"]=mini(100,9+int(g.s.week*.60)) if major else mini(32,5+int(g.s.week*.19))
 
 func tick(hours):
 	if running or player_down:return
@@ -154,7 +167,7 @@ func tick(hours):
 		hp=mini(100,hp+floori(recovered)*(5 if g.sites("clinic") else 2))
 		recovered-=floori(recovered)
 		raid.hp=hp
-	if g.mission!="" or g.battle:return
+	if g.mission!="" or g.battle or (g.get("turns") and g.turns.resolving):return
 	if not raid.warned and g.now()+warning_hours()>=raid.due:
 		raid.warned=true
 		var lookout=Posts.lookout(g.workers("guard"),g.s.buildings)
@@ -229,13 +242,24 @@ func loaded_rounds(id:String)->int:
 func equip(which):
 	match which:
 		"ammo":
-			if g.economy.consume_crates(1)==1:
+			var reserved=running and foes.any(func(a):return a.carrying_crate) and not Party.available_crates(self)
+			if not reserved and g.economy.consume_crates(1)==1:
 				var rounds=50 if g.sites("ammo") else 30
 				g.s.ammo+=rounds
+				sync_gun()
 				g.note("One crate opened   •   +%d rounds"%rounds)
-			else:g.note("No crates in the warehouse.")
+			elif emergency_crate():
+				raid.emergency_case=false
+				g.s.ammo+=30
+				sync_gun()
+				g.note("Lupe’s crate   •   +30 rounds")
+			elif reserved:g.note("Stop a crate thief to recover ammunition for the warehouse.")
+			elif running:g.note("No free crates. Buy ammunition in Defense between fights.")
+			else:g.note("No stock available. Buy ammunition from Hale in Defense.")
 		"hale":
-			if g.pay(30):g.s.ammo+=60
+			if g.pay(30):
+				g.s.ammo+=60
+				sync_gun()
 		"rifle":
 			var cost=Catalog.GUN_COSTS.hunting_rifle
 			if has_repeater():select_gun(true)
@@ -246,7 +270,7 @@ func equip(which):
 
 func ransom(id):
 	for p in g.s.people:
-		if p.id==id and p.status=="captured" and g.pay(200):
+		if p.id==id and p.status=="captured" and g.pay(RANSOM_COST):
 			p.status="active"
 			g.note(p.name+" returned after a prisoner exchange.")
 
@@ -257,7 +281,7 @@ func panel(ui,key):
 		ui.action("Join the guards now",join_patrol)
 	ui.heading("Government watch")
 	ui.row("Defense against village needs","%d / %d"%[g.town.defense,g.population()])
-	ui.text("Each guard adds their level. A watchtower adds 3 defense, plus 3 with a lookout. A Gatling adds 4, plus 2 with a guard.")
+	ui.text("A watchtower adds 2 defense plus its lookout’s level. Guards on patrol also contribute their level. A Gatling adds 4, plus 2 with a guard.")
 	if g.paused and not raid.get("tutorial",false):ui.text("Time is paused. Press Space to resume the countdown and construction.")
 	ui.row("Incoming",summary())
 	ui.text(intel())
@@ -278,9 +302,9 @@ func panel(ui,key):
 	if raid.rifle:ui.row("Equipped","Banana rifle   •   Double damage")
 	elif has_repeater():ui.action("Equip Banana Repeater",equip.bind("rifle"))
 	else:ui.action("Craft rifle   •   Armory, 5 wood and 8 metal",equip.bind("rifle"),not g.sites("armory") or g.s.metal<8 or g.s.wood<5)
-	ui.text("Hold right click or V to aim. Click to fire. R reloads. Q slows time, E marks, click fires the volley. X crouches or takes cover, C crouches and H heals. Revive a downed resident with E before troops take them.")
+	ui.text("Hold right click or V to aim. Click to fire. R reloads. Q slows time, E marks, click fires the volley. X crouches or takes cover, C crouches and H heals. Press O by a warehouse to open a crate. Revive a fallen resident with E, or knock down their captor before they escape.")
 	for p in g.s.people:
-		if p.status=="captured":ui.action("Exchange $200 for "+p.name,ransom.bind(p.id),g.s.cash<200)
+		if p.status=="captured":ui.action("Exchange $%d for %s"%[RANSOM_COST,p.name],ransom.bind(p.id),g.s.cash<RANSOM_COST)
 
 func arena(which):
 	motion.reset()
@@ -518,6 +542,7 @@ func send_wave():
 		var callout="Front steps" if batch==1 else ("West gate" if batch%2==0 else "East gate")
 		if batch>1 and not pending:callout="Final guard   •   Both gates"
 		g.note("Palace wave %d   •   %s   •   %d troops"%[batch,callout,count])
+	var rear=Party.support_count(count,rng)
 	for i in count:
 		var lateral=(i%9-4)*2.8+rng.randf_range(-.9,.9)
 		var depth=4.*floorf(i/9.)+rng.randf_range(0.,2.)
@@ -551,8 +576,11 @@ func send_wave():
 		a.position=free_spot(pt)
 		if mode=="naval":
 			a.set_meta("deck",Vector3((i%5-2)*.82,.76,-4.1+floori(i/5.)*1.92+.38*(i%2)))
+			# Keep the destination fixed as the soldier moves off the ship.
+			a.set_meta("landing",Vector2(-9.+a.get_meta("deck").x*2.,72.))
 			a.position=active_ship.to_global(a.get_meta("deck"))
 		a.outfit("soldier",i+batch)
+		Party.assign(self,a,i,count,rear,pt)
 		a.add_to_group("aliens")
 		a.column_lane=lane
 		a.face(Vector3.ZERO)
@@ -613,6 +641,19 @@ func step_hero(dt):
 		if shooter.riding:motion.donkey.pose(dt)
 	else:player.pose(dt,g.camera,duck,motion)
 
+func emergency_crate():
+	return running and raid.get("tutorial",false) and raid.get("emergency_case",false)
+
+func resupply_point():
+	if not running or site or player_down or g.s.ammo>12 or mount:return Vector3.INF
+	if not Party.available_crates(self) and not emergency_crate():return Vector3.INF
+	var nearest=Vector3.INF
+	for b in g.s.buildings:
+		if b.kind not in Party.STORES or b.progress<1. or b.hp<=0:continue
+		var at=ground(g.pos(b))
+		if at.distance_squared_to(player.position)<nearest.distance_squared_to(player.position):nearest=at
+	return nearest
+
 func context_hint():
 	if shooter.focus.active or not running:return ""
 	if mode=="cart" and site and not site.alerted:
@@ -621,8 +662,23 @@ func context_hint():
 	if remaining()==0:return "The patrol has broken   •   The soldiers are running away" if not raid.stolen else "The thieves are getting away"
 	if mount:return ("Mortar   •   Aim at ground 12–80 m   •   %d shells"%floori(g.s.ammo/5.) if mount.kind=="mortar" else "Gatling   •   Hold fire   •   45 m")+"     E   Leave gun"
 	var downed=aid_target()
-	if downed:return "E   Revive %s   •   %d seconds left"%[downed.person.name,ceili(CAPTURE_TIME-downed.down)]
-	if g.s.ammo==0:return "No ammunition   •   Defense → Open a crate or buy from Hale"
+	if downed:return "E   Revive "+downed.person.name
+	if not site and g.get("crates"):
+		if g.s.get("manual_case",{}) and g.crates.action(g):
+			return "O   Open this crate   •   +%d bananas for ammunition and healing"%g.crates.rounds(g)
+		var near=g.crates.near(g,planar(player.position))
+		if near and near.kind in Party.STORES:
+			if Party.available_crates(self)>0:
+				return "O   Open a crate   •   +%d bananas for ammunition and healing"%g.crates.rounds(g)
+			if emergency_crate():return "O   Open a crate from Lupe   •   +30 bananas for ammunition and healing"
+	if g.s.ammo<=12:
+		if resupply_point().is_finite():return "%d bananas left   •   Go to a warehouse and press O to open a crate"%g.s.ammo
+		for a in foes:
+			if a.carrying_crate:return "Stop the crate thief   •   %d m   •   Recover a crate for the warehouse"%roundi(a.position.distance_to(player.position))
+		return "%d bananas left   •   Buy ammunition from Hale in Defense between fights"%g.s.ammo
+	for a in foes:
+		if a.captive:return "Stop the soldier carrying %s   •   %d m"%[a.captive.person.name,roundi(a.position.distance_to(player.position))]
+		if a.carrying_crate:return "Stop the crate thief   •   %d m"%roundi(a.position.distance_to(player.position))
 	if raid.get("tutorial",false) and not site:
 		if hp<=65:return "H   Eat a banana for 10 HP    •    C   Crouch to reduce incoming hits"
 		for a in friends:
@@ -636,7 +692,7 @@ func context_hint():
 
 func aid_target():
 	for a in friends:
-		if a.person.status=="down" and player.position.distance_to(a.position)<5.:return a
+		if a.person.status=="down" and not a.carrier and player.position.distance_to(a.position)<5.:return a
 	return null
 
 func near_post():
@@ -699,7 +755,7 @@ func shot_target(origin:Vector3,end:Vector3) -> Dictionary:
 		# Geometry3D's cylinder runs along Z. Soldiers stand along Y.
 		var start=origin-center
 		var finish=end-center
-		var shape=Geometry3D.segment_intersects_cylinder(Vector3(start.x,start.z,start.y),Vector3(finish.x,finish.z,finish.y),height,.39)
+		var shape=Geometry3D.segment_intersects_cylinder(Vector3(start.x,start.z,start.y),Vector3(finish.x,finish.z,finish.y),height,SHOT_RADIUS)
 		if not shape:continue
 		var point=center+Vector3(shape[0].x,shape[0].z,shape[0].y)
 		var dist=origin.distance_squared_to(point)
@@ -777,6 +833,7 @@ func damage(a,points,source=null):
 		if a.hp>0:
 			Sfx.play(self,"hit_alien",a.aim_point(),-4.,.12,60.)
 		else:
+			Party.release(self,a,false)
 			var push=a.position-source.position if source else a.global_basis.z
 			a.knock(push.slide(Vector3.UP).normalized())
 			Sfx.play(self,"alien_die",a.aim_point(),0.,.12,120.)
@@ -817,7 +874,7 @@ func damage(a,points,source=null):
 				a.tower=false
 				a.turret={}
 				a.position=free_spot(planar(a.position))
-			g.note(a.person.name+" is down! Reach them and press E within 25 seconds.")
+			g.note(a.person.name+" is down! Press E nearby to revive them before a soldier reaches them.")
 
 func break_site(b,points):
 	if not b or b.hp<=0:return
@@ -835,7 +892,7 @@ func nearest_asset(pt):
 	for o in obstacles:
 		var b=o.building
 		if not b or b.hp<=0 or b.kind in WALLS:continue
-		if mode=="thieves" and b.kind not in ["small_warehouse","warehouse","cold"]:continue
+		if mode=="thieves" and b.kind not in Party.STORES:continue
 		var gap=pt.distance_squared_to(g.pos(b))
 		if gap<distance:
 			target=b
@@ -857,12 +914,31 @@ func nav_cell(pt:Vector2):
 				best=other
 	return best
 
+# Homes change as players build, so only allocate a grid on the first
+# blocked approach of a raid. Wall contact still requires a physical breach.
+func home_grid():
+	field=AStarGrid2D.new()
+	field.region=Rect2i(-107,-96,215,195)
+	field.diagonal_mode=AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	field.update()
+	for obstacle in obstacles:
+		var rect=obstacle.shape.grow(.58)
+		var first=Vector2i(rect.position.ceil())
+		var clipped=Rect2i(first,Vector2i(rect.end.floor())-first+Vector2i.ONE).intersection(field.region)
+		if clipped.has_area():field.fill_solid_region(clipped)
+
 func seek(a,to,speed):
 	var p=planar(a.position)
 	var target=planar(to)
+	if a.last_goal.distance_squared_to(target)>16.:a.route.clear()
+	a.last_goal=target
+	if a.blocked and not field and not site:home_grid()
 	if field and a.blocked:
 		a.blocked=false
-		a.route=field.get_point_path(nav_cell(p),nav_cell(target))
+		var start=nav_cell(p)
+		var end=nav_cell(target)
+		if field.is_in_boundsv(start) and field.is_in_boundsv(end):
+			a.route=field.get_point_path(start,end,true)
 		# Follow enough of the path to round the corner, then retarget.
 		a.route.resize(mini(12,a.route.size()))
 	while a.route and p.distance_squared_to(a.route[0])<.36:a.route.remove_at(0)
@@ -877,23 +953,15 @@ func march(a,dt):
 	var step=planar(a.velocity)*dt
 	var block=solid(p+step,not a.enemy)
 	if block:
-		if a.enemy and a.hp>0 and block.building:
-			# Direct assault orders. A wall buys time proportional to its material.
+		if a.enemy and a.hp>0 and block.building and not (a.captive or a.carrying_crate) and (block.building.kind in WALLS or mode=="saboteurs"):
 			a.velocity=Vector3.ZERO
 			if a.cooldown<=0:
 				a.cooldown=1.35
 				a.recoil=.2
-				var b=block.building
-				if (mode=="thieves" or raid.get("tutorial",false)) and b.kind in ["small_warehouse","warehouse","cold"]:
-					var amount=g.economy.consume_crates(1)
-					raid.stolen+=amount
-					a.hp=0
-					a.hide()
-				else:
-					break_site(b,38 if mode=="saboteurs" else 17)
-					Sfx.play(self,"impact_wood",a.position,-11.)
+				break_site(block.building,38 if mode=="saboteurs" else 17)
+				Sfx.play(self,"impact_wood",a.position,-11.)
 			return
-		if field:a.blocked=true
+		if a.hp>0:a.blocked=true
 		var side=step.orthogonal()
 		if side.dot(p-block.shape.get_center())<0:side=-side
 		if not solid(p+side,true):step=side
@@ -966,7 +1034,13 @@ func decide_enemy(a):
 		else:a.slow=5.
 		break_site(t,100.)
 		if a.hp<=0:return
-	var victim=closest(a.position,friends)
+	if a.captive or a.carrying_crate:
+		Party.escape(self,a)
+		return
+	if mode=="thieves" and a.support and not foes.any(func(other):return other.hp>0 and not other.support):
+		Party.withdraw(self,a)
+		return
+	var victim=closest(a.position,friends.filter(func(ally):return ally.armed) if mode=="thieves" else friends)
 	var regular=mode not in ["thieves","saboteurs","palace"]
 	var reach=RIFLE_RANGE if regular else 19.+a.slot%4
 	# Split the two files' fire when the founder is visible. Otherwise a
@@ -980,19 +1054,26 @@ func decide_enemy(a):
 		var close=victim and a.position.distance_squared_to(victim.position)<reach*reach and not obstructed(a.position,victim.position,victim.tower)
 		# Keep the file on the road between volleys. Cutting straight
 		# across the ridge after firing would lose sight of the player.
-		if a.position.z<Pass.MOUTH and (not close or a.cooldown>0.):
+		if a.position.z<Pass.MOUTH:
 			var z=a.position.z+1.9
 			var gradient=Pass.slope(z)
 			var x=Pass.lane(z)+a.column_lane*sqrt(1.+gradient*gradient)
 			seek(a,ground(Vector2(x,z)),3.85)
+			if close and a.cooldown<=0.:fire_enemy(a,victim,regular)
 			return
-		if a.position.z>=Pass.MOUTH:a.column_lane=0.
-	# Supporters alternate sides of cover. The other file presses the
-	# objective, but wounded rushers also look for shelter.
-	if regular and a.column_lane==0. and (a.slot%2==0 or a.hp<2):
+		a.column_lane=0.
+	# The rear section holds a firing position. Assault troops keep
+	# moving even while their rifle is cycling or they are under fire.
+	var advance=mode in ["infantry","pincer","naval","thieves","village"]
+	var covering=a.support if advance else regular and (a.slot%2==0 or a.hp<2)
+	if covering and a.column_lane==0.:
 		if a.tactics.step(self,a,victim,reach):return
 		if a.tactics.phase=="fire":victim=a.tactics.mark
-	if not site and raid.get("tutorial",false):
+	var moving=advance and not covering
+	if moving and not raid.get("tutorial",false):
+		if Party.advance(self,a,victim):return
+		if not victim or a.position.distance_to(victim.position)>reach or obstructed(a.position,victim.position,victim.tower):return
+	if not site and not covering and raid.get("tutorial",false):
 		# Use the same range as other patrols. Press on to the warehouse between shots.
 		var point=Course.next_point(planar(a.position),Course.warehouse(g))
 		# Fan out across the barricade and leave a rank of space behind
@@ -1007,11 +1088,12 @@ func decide_enemy(a):
 					a.velocity=Vector3.ZERO
 					a.face(ground(point))
 					return
-		if not can_shoot:
-			seek(a,ground(point),3.4)
-			return
-	var building=nearest_asset(planar(a.position)) if not site and (mode in ["thieves","saboteurs"] or a.slot%5==0) else null
-	if building and not raid.get("tutorial",false) and (mode=="thieves" or not victim or a.position.distance_to(victim.position)>(reach if regular else 10.)):
+		if planar(a.position).distance_to(Course.warehouse(g))<8.:
+			if Party.advance(self,a,victim):return
+		else:seek(a,ground(point),3.4)
+		if not can_shoot:return
+	var building=nearest_asset(planar(a.position)) if not site and mode=="saboteurs" else null
+	if building and (not victim or a.position.distance_to(victim.position)>10.):
 		seek(a,ground(g.pos(building)),4.3)
 		return
 	if not victim:
@@ -1021,15 +1103,14 @@ func decide_enemy(a):
 		if planar(a.position).distance_to(rally)>2.:seek(a,ground(rally),3.25)
 		else:a.velocity=Vector3.ZERO
 		return
-	if mode=="thieves":
-		a.hp=0
-		a.hide()
-		return
 	var gap=a.position.distance_to(victim.position)
 	if gap>reach or obstructed(a.position,victim.position,victim.tower):
 		seek(a,victim.position,3.25+a.slot%5*.25)
 		return
-	a.velocity=Vector3.ZERO
+	if not moving:a.velocity=Vector3.ZERO
+	fire_enemy(a,victim,regular)
+
+func fire_enemy(a,victim,regular):
 	a.face(victim.position)
 	if a.cooldown>0.:return
 	a.cycling_rifle=regular
@@ -1077,7 +1158,8 @@ func decide_friend(a):
 	var skill=a.person.level if a.person.role=="guard" else 1
 	a.cooldown=.4 if a.turret else rng.randf_range(1.6,2.4)*(.86 if drills else 1.)
 	a.recoil=.2
-	var hit=rng.randf()<(.20+.05*skill)
+	var chance=Perks.guard_accuracy(g.s,skill) if a.person.role=="guard" else 25
+	var hit=rng.randf()<chance*.01
 	Fruit.shot(self,a.position+Vector3.UP*1.3,a.aim if hit else a.aim+Vector3(1.4,1.,0))
 	Sfx.play(self,"shot",a.position,-14.)
 	if a.tactics.phase=="fire":a.tactics.bursts-=1
@@ -1097,16 +1179,12 @@ func auto_fire():
 		if rng.randf()<.77:damage(a,1)
 
 func rescue_clock(a,dt):
-	if a.person.status!="down":return
-	var before=ceili(CAPTURE_TIME-a.down)
+	if a.person.status!="down" or a.carrier:return
 	a.down+=dt
-	if before!=ceili(CAPTURE_TIME-a.down) or a.down==dt:
-		a.label.text="E   •   %s   %ds"%[a.person.name,ceili(CAPTURE_TIME-a.down)]
-	if a.down>=CAPTURE_TIME:
-		a.person.status="captured"
-		return_spare(a.person)
-		a.hide()
-		g.note(a.person.name+" taken   •   Arrange an exchange in Defense.")
+	# There is no automatic capture. A light under the name warns that
+	# soldiers can now attempt a pickup, even if nobody is close enough yet.
+	if a.down>=Party.PICKUP_GRACE:
+		a.label.modulate=Color("ff9360")
 
 func resolve(won):
 	var count=0
@@ -1132,7 +1210,7 @@ func resolve(won):
 			var damage_target=nearest_asset(Vector2.ZERO)
 			if damage_target:break_site(damage_target,mini(100,left*20))
 	g.note(result)
-	if names:g.note(", ".join(names)+"   •   $200 each to recover in Defense.")
+	if names:g.note("%s   •   $%d each to recover in Defense."%[", ".join(names),RANSOM_COST])
 	g.finish_battle(won)
 
 # Defeated soldiers leave the fight immediately, but finish the physical gag
@@ -1207,18 +1285,22 @@ func frame(dt):
 			if a.has_meta("deck"):
 				a.position=active_ship.to_global(a.get_meta("deck"))
 				if active_ship.position.z<=82.:
-					var landing=Vector2(-9+a.get_meta("deck").x*2,72.)
+					var landing=a.get_meta("landing")
 					var dist=a.position.distance_to(ground(landing))
 					a.set_meta("deck",active_ship.to_local(a.position.move_toward(ground(landing),6.*dt)))
 					a.velocity=Vector3.FORWARD*6
-					if dist<.3:a.remove_meta("deck")
+					if dist<.3:
+						a.remove_meta("deck")
+						a.remove_meta("landing")
 			else:
 				# Only the next rifle shot bypasses the normal AI tick.
 				if think or (a.cycling_rifle and a.cooldown<=0.):
 					if a.cooldown<=0.:a.cycling_rifle=false
 					decide_enemy(a)
 				if a.hp>0:march(a,dt)
-			if a.hp>0:a.pose(dt,g.camera)
+			if a.hp>0:
+				a.pose(dt,g.camera)
+				if a.captive:Party.attach(self,a)
 		elif a.visible:retreat(a,dt)
 	if live==0 and not pending:
 		# Keep control of the camera while the last soldier gets up and runs.

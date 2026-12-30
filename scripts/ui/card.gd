@@ -277,7 +277,14 @@ func _band() -> Control:
 	disc.content_margin_bottom = 3
 	seal.add_theme_stylebox_override("panel", disc)
 	seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	seal.add_child(Paper.label(String(spec.get("seal", "B&C")), 15, Paper.LABEL_GREEN, Paper.stencil()))
+	if spec.has("portrait"):
+		var face = preload("res://scripts/town/recruit_portrait.gd").new()
+		face.person = spec.portrait
+		face.live = true
+		face.custom_minimum_size = Vector2(64, 64)
+		seal.add_child(face)
+	else:
+		seal.add_child(Paper.label(String(spec.get("seal", "B&C")), 15, Paper.LABEL_GREEN, Paper.stencil()))
 	head.add_child(seal)
 	var words := VBoxContainer.new()
 	words.add_theme_constant_override("separation", -2)

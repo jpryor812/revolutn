@@ -46,8 +46,9 @@ func voyage_minutes(port):
 # A port's minimum hull and the ship that sets its ETA may be different.
 # The legacy chart rounds times down to entire hours, masking faster ships.
 func lane_label(port):
+	if port.tier>sim.Office.level(sim.g):return sim.Office.NAMES[port.tier]
 	var kind=fastest_ship(port)
 	if not kind:return "Needs "+sim.HULLS[CLASSES[port.tier]][0].split(" ")[-1]
 	var minutes=voyage_minutes(port)
 	var name=sim.HULLS[kind][0].split(" ")[-1]
-	return "%s • %d h"%[name,minutes/60]+(" %d m"%(minutes%60) if minutes%60 else "")
+	return "%s • %.2f wk"%[name,minutes/1440.]

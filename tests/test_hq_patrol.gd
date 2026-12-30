@@ -24,7 +24,7 @@ func run():
 		person.gun="38_revolver"
 	g.land.refresh()
 	g.s.crafted=true
-	g.s.ammo=80
+	check(g.s.ammo==60,"New games start with 60 bananas")
 	var c=g.combat
 	c.first_warning()
 	g.landing.restore()
@@ -42,12 +42,14 @@ func run():
 	var first_ranges={}
 	var last_shots={}
 	var intervals=[]
+	var advancing={}
 	var prompts=0
 	for frame in 400:
 		if not c.running:break
 		c.frame(1./30.)
 		for a in c.foes:
 			if a.hp<=0 or not a.cycling_rifle or a.recoil<.16:continue
+			if not a.support and a.velocity.z>0.:advancing[a.slot]=true
 			var dist=a.position.distance_to(a.aim-Vector3.UP*1.25)
 			if not first_ranges.has(a.slot):first_ranges[a.slot]=snappedf(dist,.1)
 			if last_shots.has(a.slot):intervals.append(frame-last_shots[a.slot])
@@ -65,15 +67,24 @@ func run():
 			check(c.hp==before+10 and g.s.ammo==ammo-1 and not g.frozen(),"H trades one banana for 10 HP and play resumes")
 	print("First-wave firing distances in metres ",first_ranges," intervals in frames ",intervals)
 	check(first_ranges.size()==6 and first_ranges.values().min()>30 and intervals.count(30)>=30,"Collectors engage repeatedly while marching around the bend")
+	check(advancing.size()==4,"All four front soldiers keep moving as they fire in the first attack")
 	check(prompts==1,"The healing lesson appears exactly once")
 	# Keep one member of the same patrol, preserving the tutorial branch.
-	var rifle=c.foes[0]
+	var rifle=c.foes.filter(func(a):return a.hp>0 and not a.support).front()
 	for other in c.foes:
 		if other!=rifle:other.hp=0
 	for ally in c.friends:ally.hp=0
 	c.hp=100
 	c.player_down=0.
 	c.player.position=c.ground(Vector2(-16,39))
+	var emergency=InputEventKey.new()
+	emergency.keycode=KEY_O
+	emergency.pressed=true
+	g.s.ammo=0
+	check(c.resupply_point().is_finite() and "Open a crate" in c.context_hint(),"Empty gun highlights the warehouse before the first harvest")
+	g._unhandled_input(emergency)
+	g._unhandled_input(emergency)
+	check(g.s.ammo==30 and not c.raid.emergency_case,"Opening lesson provides exactly one emergency crate")
 	g.economy.add_crates(1)
 	var old_stock=g.economy.stored(g.economy.e)
 	var old_ammo=g.s.ammo

@@ -120,15 +120,15 @@ func run():
 	g.time+=.25
 	sim.tick(.25)
 	check(cart.moved_today==0 and cart.spaces_today<=16 and sim.e.today.hauled==0,"Midnight restarts the vehicle and freight totals together")
-	check(sim.e.id==last_batch and cart.travel==parked,"Offers stay through midnight and the empty cart stays parked")
+	check(sim.e.id>last_batch and cart.travel==parked,"Offers refresh at the weekly boundary and the empty cart stays parked")
 	g.s=JSON.parse_string(JSON.stringify(g.s))
 	sim.restore()
 	for i in 100:
 		g.time+=.25
 		sim.tick(.25)
-		if g.time==29.75:check(sim.e.id==last_batch,"Offers remain signable before 06:00")
-		if g.time==30.:check(sim.e.id>last_batch and sim.e.offers_day==1,"New offers at 06:00")
-	check(g.s.sales==250 and g.s.orders==1,"Paid once on arrival across a reload")
+		if g.time==29.75:check(sim.e.id>last_batch,"New offers remain available")
+		if g.time==30.:check(sim.e.id>last_batch and sim.e.offers_day==1,"New weekly offers")
+	check(g.s.sales==313 and g.s.orders==1,"Paid once on arrival across a reload")
 	check(sim.consume_crates(10000)<=500 and sim.stock(sim.e)==0,"Theft cannot exceed storage")
 	g.s.villages.append({"partner":true,"name":"Test","distance":200,"stock":100})
 	sim.buy_rig("small")
@@ -151,8 +151,8 @@ func run():
 	sim.setup(g)
 	var miami=sim.e.offers[1]
 	var quote=sim.quote(miami,true)
-	check(quote.cart and quote.landed==100 and quote.first.crates==100 and quote.first.hours==quote.hours,"Miami forecast includes one full sailing with a planned cart")
-	check(quote.first.gross==700 and quote.first.shares==21 and quote.first.net==679 and quote.net==679,"One full payment less partner share")
+	check(quote.cart and quote.landed==100 and quote.first.crates==100 and quote.first.hours==quote.hours,"New Orleans forecast includes one full sailing with a planned cart")
+	check(quote.first.gross==875 and quote.first.shares==26 and quote.first.net==849 and quote.net==849,"One full payment less partner share")
 	sim.sign(miami.id)
 	var warning=sim.loading_plan().front()
 	check(not warning.good and is_inf(warning.leaves) and is_finite(warning.cutoff),"No cart gives a red warning and a finite last safe sailing")
@@ -170,11 +170,11 @@ func run():
 	g.time+=.25
 	sim.tick(.25)
 	var receipt=sim.e.first_receipt
-	check(receipt.port=="Miami" and receipt.remaining==0 and receipt.net==679 and receipt.at==payment.at and sim.e.today.paid==679,"First live payment records port, money, time and remaining order")
+	check(receipt.port=="New Orleans" and receipt.remaining==0 and receipt.net==849 and receipt.at==payment.at and sim.e.today.paid==849,"First live payment records port, money, time and remaining order")
 	g.s=JSON.parse_string(JSON.stringify(g.s))
 	sim.restore()
 	check(sim.e.first_receipt==JSON.parse_string(JSON.stringify(receipt)),"Completed contract preserves the first receipt across JSON reload")
-	check(not sim.next_payment() and g.s.sales==700,"Single delivery closes the order at the original price")
+	check(not sim.next_payment() and g.s.sales==875,"Single delivery closes the order at the original price")
 	sim.free()
 	g.free()
 	g=Fixture.new()
@@ -183,10 +183,12 @@ func run():
 	sim.setup(g)
 	sim.buy_rig("small")
 	var big=sim.e.offers.back()
+	big.n=320
 	sim.propose(big)
 	check(sim.e.signed.is_empty() and not g.decision and sim.preview.landed==0,"Single schooner cannot sign beyond fleet capacity")
 	big.n=200
 	g.s.level=3
+	g.s.era=1
 	sim.buy_ship("coaster")
 	sim.buy_rig("small")
 	sim.propose(big)
@@ -196,7 +198,7 @@ func run():
 	var convoy_plan=sim.loading_plan()
 	check(convoy_plan.size()==2 and convoy_plan[0].full<convoy_plan[1].full and convoy_plan[0].leaves==convoy_plan[1].leaves,"Two ships fill at different times and sail together")
 	sim.load_cart(sim.e,399)
-	check(sim.stored(sim.e)==1 and sim.stockroom()==499 and sim.consume_crates(5)==1,"Loading frees storage and protects loaded crates from consumption")
+	check(sim.stored(sim.e)==1 and sim.stockroom()==100 and sim.consume_crates(5)==1,"Loading reserves storage and protects loaded crates from consumption")
 	g.time+=.25
 	sim.tick(.25)
 	check(not big.sent and sim.staged(sim.e)==399,"No partial departure")
@@ -266,6 +268,19 @@ func run():
 	g.town.desk.sales_staff=[[168.,300.]]
 	sim.offers()
 	check(sim.e.offers.front().n==160 and sim.e.offers[1].n==400,"A starter offer still fits one schooner without capping the team's other contracts")
+	g.s.era=3
+	g.s.varieties=preload("res://scripts/town/lab_tree.gd").VARIETIES.keys()
+	g.town.desk.sales_staff=[]
+	var varieties=[]
+	for offer_week in range(1,2*g.s.varieties.size()):
+		sim.e.day=offer_week
+		sim.offers()
+		var order=sim.e.offers.back()
+		if order.fruit not in varieties:varieties.append(order.fruit)
+		var original=5+(offer_week+3)%3+order.tier*3+g.s.varieties.find(order.fruit)*3+sim.Office.PREMIUM[3]
+		if order.listed>=sim.Market.SIZES[3][2]:original+=2
+		check(order.base==1.25*original and sim.Market.ceiling(order)==125*original,"Listed price and auction maximum rise by 25% for "+order.fruit)
+	check(varieties.size()==g.s.varieties.size(),"Rotating orders reach all researched varieties")
 	sim.free()
 	g.free()
 	for strength in [9,15]:
@@ -274,8 +289,9 @@ func run():
 		sim=Economy.new()
 		sim.setup(g)
 		sim.buy_rig("small")
-		for day in 52*7:
+		for day in 150:
 			if day==10:
+				g.s.era=1
 				g.s.level=3
 				sim.buy_ship("coaster")
 				sim.buy_rig("large")
@@ -284,6 +300,7 @@ func run():
 				sim.buy_ship("coaster")
 			if day==50:
 				g.s.level=5
+				g.s.era=2
 				g.add("shipyard",40,70)
 				sim.recompute()
 				sim.buy_ship("freighter")
@@ -297,8 +314,8 @@ func run():
 				g.time+=.25
 				sim.tick(.25)
 			g.pay(48+g.office*2)
-			if day in [6,20,51,181,363]:print("SIM day ",day+1," cash ",g.s.cash," orders ",g.s.orders," shipped ",sim.e.shipped," sales ",g.s.sales)
-		check(g.s.cash>(500000 if strength==15 else 400000) and g.s.orders>150,"52 week simulation • %d sales levels"%strength)
+			if day in [6,20,51,100,149]:print("SIM turn ",day+1," cash ",g.s.cash," orders ",g.s.orders," shipped ",sim.e.shipped," sales ",g.s.sales)
+		check(g.s.cash>(500000 if strength==15 else 400000) and g.s.orders>150,"150 week simulation • %d sales levels"%strength)
 		g.free()
 		sim.free()
 	print("SUMMARY ",fails," errors")
