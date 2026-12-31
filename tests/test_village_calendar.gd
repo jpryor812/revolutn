@@ -8,6 +8,9 @@ func check(ok,label):
 	if not ok: errors+=1
 
 func _initialize():
+	# Accelerated waves can end before the audio thread plays their effects.
+	if DisplayServer.get_name()=="headless":
+		load("res://scripts/fx/sfx.gd").muted = true
 	play.call_deferred()
 
 func play():
