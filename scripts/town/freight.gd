@@ -70,10 +70,81 @@ static func price(t,kind):
 static func domestic(r):
 	return r.stops==[DOCK]
 
+# A partnership gives access to an estate. A freight connection is a
+# separate investment, shared by every vehicle serving this village.
+static func road_open(t,key):
+	if not t.civic.has("estate") or key in ["",DOCK]: return true
+	# Keep paid improvements made before roads were required.
+	return t.civic.get("estates",{}).get(key,{}).get("road_cost",0)>0
+
+static func road_quote(t,key):
+	var meters=ceili(map().meters(t,"",key))
+	return {"meters":meters,"cost":50+25*ceili(meters/100.)}
+
+static func build_road(t,key):
+	if road_open(t,key): return false
+	var v=active(t).get(key,{})
+	if not v: return false
+	var cost=road_quote(t,key).cost
+	if not t.can_pay(cost): return false
+	v.road_cost=cost
+	t.book(-cost,"civic","Build road • "+v.name)
+	return true
+
+static func draw_road(t,key,host,terrain):
+	if not key or not road_open(t,key) or t.civic.estates[key].get("owner",-1)!=0: return
+	var line=map().line_for(t,key,"")
+	preload("res://scripts/town/freight_road.gd").draw(host,terrain,line,road_quote(t,key).meters)
+
+static func service(t,key):
+	return t.civic.get("routes",{}).keys().filter(func(id):return key in t.civic.routes[id].stops)
+
+static func needs_road(t):
+	for key in t.civic.get("estates",{}):
+		if t.civic.estates[key].get("inactive",false): continue
+		if not road_open(t,key) or not service(t,key): return true
+	return false
+
+# Export receipts already debit a single rounded share, including any
+# specialists. Split just the village portion without rounding it twice.
+static func reserve_shares(t,gross,debited):
+	var sites=active(t).values()
+	var rate=0
+	for v in sites: rate+=int(v.get("share_pct",0))
+	if rate<=0: return
+	var fund=mini(debited,roundi(gross*rate*.01))
+	var cumulative=0
+	var allocated=0
+	for v in sites:
+		if not v.get("share_pct",0): continue
+		cumulative+=int(v.share_pct)
+		var target=roundi(float(fund)*cumulative/rate)
+		v.funded=int(v.get("funded",0))+target-allocated
+		allocated=target
+
+# A vehicle carries authorizations up to the balance funded when it
+# left headquarters. Overlapping trips can never pay the same dollar
+# twice. A redirected or intercepted trip cannot destroy unpaid money.
+static func prepare_payments(t,r):
+	if not t.civic.has("estate") or domestic(r): return
+	r.authorized={}
+	for key in r.stops:
+		var site=t.civic.estates.get(key,{})
+		if site.get("inactive",true) or not road_open(t,key): continue
+		r.authorized[key]=int(site.get("funded",0))
+
+static func deliver_payment(r,key,site,at):
+	var target=int(r.get("authorized",{}).get(key,0))
+	var paid=int(site.get("paid_out",0))
+	if target<=paid: return
+	site.paid_out=target
+	site.payment_day=1+floori(at/1440.)
+	r.payments=int(r.get("payments",0))+target-paid
+
 static func operational(t,r):
 	if domestic(r): return dock_open(t) and (r.kind!="train" or has(t,"station"))
 	for k in r.stops:
-		if not t.civic.estates.get(k,{"inactive":true}).get("inactive",false): return true
+		if road_open(t,k) and not t.civic.estates.get(k,{"inactive":true}).get("inactive",false): return true
 	return false
 
 static func home_cart(t):
@@ -150,7 +221,7 @@ static func upkeep(r):
 	if r.get("charter",false): return RIGS[r.kind][2]
 	return int(LEGACY[r.kind][2])+6*(int(r.get("cars",1))-1)
 static func connect_site(t,key):
-	return Track.build(t,key)
+	return road_open(t,key) and Track.build(t,key)
 static func repair_crossing(t):
 	# Opening a shorter wagon route does not relocate existing steel.
 	if not t.civic.get("north_bridge",false):
@@ -158,7 +229,7 @@ static func repair_crossing(t):
 	t.civic.north_bridge=true
 static func road(t,key):
 	var e=active(t).get(key,{})
-	if not e: return false
+	if not e or not road_open(t,key): return false
 	var idx=ROADS.find(road_speed(t,key))+1
 	if idx==0:return false
 	if idx>=ROADS.size() or t.money<(idx+1)*200: return false
@@ -180,7 +251,7 @@ static func set_stops(t,id,stops):
 	for key in stops:
 		if key==DOCK:
 			if stops.size()!=1 or not r.get("charter",false) or (r.kind=="train" and not has(t,"station")): return false
-		elif key in clean or not active(t).has(key) or (r.kind=="train" and not Track.path(t,key)): return false
+		elif key in clean or not road_open(t,key) or not active(t).has(key) or (r.kind=="train" and not Track.path(t,key)): return false
 		clean.append(key)
 	r.stops=clean
 	r.erase("duration")
@@ -250,6 +321,7 @@ static func schedule(t,r):
 	if r.driver=="": return
 	if not operational(t,r) and r.step==0 and not r.cargo: return
 	if domestic(r) and not r.cargo and r.step==0: return
+	if r.step==0: prepare_payments(t,r)
 	var delay=leg(t,r,r.step)
 	r.north_bridge=t.civic.get("north_bridge",true)
 	r.duration=delay if is_finite(delay) else 1.
@@ -271,14 +343,17 @@ static func active(t):
 	for key in all:
 		if not all[key].get("inactive",false): out[key]=all[key]
 	return out
-static func buy(t,kind:String)->String:
+static func buy(t,kind:String,partner:="")->String:
 	if not RIGS.has(kind): return ""
 	var modern=t.civic.get("charter",false) and kind!="pack"
 	if modern and kind=="truck" and not has(t,"garage"): return ""
-	var choices=active(t).keys()
+	var choices=active(t).keys().filter(func(k):return road_open(t,k))
 	if kind=="train": choices=choices.filter(func(k):return not Track.path(t,k).is_empty())
-	if not choices and modern and (kind!="train" or has(t,"station")): choices=[DOCK]
-	if t.civic.has("estate") and kind=="small": choices=[DOCK]
+	if partner!="":
+		if partner not in choices: return ""
+		choices=[partner]
+	elif not choices and modern and (kind!="train" or has(t,"station")): choices=[DOCK]
+	if partner=="" and t.civic.has("estate") and kind=="small": choices=[DOCK]
 	if not choices: return ""
 	var spec=RIGS[kind] if modern else LEGACY[kind]
 	var cost=price(t,kind)
@@ -317,8 +392,13 @@ static func take_wheel(t,id,p):
 	p.moving=false
 	t._assign_dirty=true
 
+# A suspended partnership stops new departures. If a farmer is injured
+# on the return leg, a replacement must still be able to bring the load home.
+static func can_staff(t,r):
+	return operational(t,r) or (not domestic(r) and (r.step>0 or not r.cargo.is_empty()))
+
 static func crew_cart(t,key,r):
-	if r.driver!="" or t.money<0 or not operational(t,r) or r.has("threat"): return
+	if r.driver!="" or t.money<0 or not can_staff(t,r) or r.has("threat"): return
 	var now=t.trade.now()
 	if r.step==0 and not r.cargo:
 		if now<r.get("retry",0.): return
@@ -483,8 +563,10 @@ static func _advance(t,farms,fleet,limit,preview,pipeline=false)->Array:
 			_dock_trip(t,truck,r,at)
 			continue
 		if r.step<r.stops.size():
-			var v=farms.get(r.stops[int(r.step)],{})
+			var stop=r.stops[int(r.step)]
+			var v=farms.get(stop,{}) if road_open(t,stop) else {}
 			if v and not v.get("inactive",false):
+				if not preview: deliver_payment(r,stop,v,at)
 				var space=capacity(r)-count(r.cargo)
 				for b in v.stock:
 					if space<=0: break
@@ -549,6 +631,7 @@ static func _advance(t,farms,fleet,limit,preview,pipeline=false)->Array:
 			if not operational(t,r):
 				r.next=-1.
 				continue
+			if not preview: prepare_payments(t,r)
 		var delay=leg(t,r,r.step)
 		r.north_bridge=t.civic.get("north_bridge",true)
 		r.next=at+(delay if is_finite(delay) else 1.)
@@ -582,7 +665,16 @@ static func tick(t):
 		if automatic(t,r) and r.driver!="" and r.next<0 and not r.step and not r.cargo:
 			assign(t,key,"")
 static func forecast(t,until_absolute,pipeline=false)->Array:
-	return _advance(t,t.civic.get("estates",{}).duplicate(true),t.civic.get("routes",{}).duplicate(true),until_absolute,true,pipeline)
+	var fleet=t.civic.get("routes",{}).duplicate(true)
+	if t.civic.has("estate"):
+		# Include unstarted automatic routes in the yard's first forecast.
+		# Scheduling the copied rigs must never reserve an actual farmer.
+		var free=t.field_farmers().filter(func(p):return p.state!="driving" and not t.traveling(p))
+		for r in fleet.values():
+			if not free: break
+			if r.driver or domestic(r) or not automatic(t,r) or not can_staff(t,r) or r.has("threat"): continue
+			r.driver=free.pop_front().id
+	return _advance(t,t.civic.get("estates",{}).duplicate(true),fleet,until_absolute,true,pipeline)
 
 static func improve(t,key,choice):
 	var v=active(t).get(key,{})

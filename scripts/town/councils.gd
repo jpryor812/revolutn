@@ -22,6 +22,7 @@ static func initialize(g,v):
 	e.inactive=v.owner!=0 or v.has("picks") or v.get("trouble","")!=""
 	if was_inactive and not e.inactive: e.next=g.t.trade.now()+g.t.Industrial.interval(g.t)
 	e.owner=v.owner
+	if g.t.civic.has("estate") and v.owner==0: e.share_pct=v.rate if v.rate else g.t.trade.partner_percent()
 	e.public=v.seen[0]
 	v.support[int(v.owner)]=e.loyalty
 static func sync(g):
@@ -102,10 +103,10 @@ static func settle(g,v):
 			e.inactive=true
 			for key in ["defenders","public_at","claim","checked_in","contested","column_offset","fight_started"]: v.erase(key)
 			g.draw_tasks(v)
-			tally+=(" Open M to fulfill the council request." if g.t.civic.has("estate") else " Return to the flag to finish the task and defend the village.")
+			tally+=(" Open Republic → Villages to visit the council." if g.t.civic.has("estate") else " Return to the flag to finish the task and defend the village.")
 
 	if v.seen[0]:
-		if v.has("picks"): tally+=" Choose volunteers on M to activate the pact."
+		if v.has("picks"): tally+=" Invite residents under Republic → Villages."
 		g.print_news(v.name+" • "+tally,true)
 		if best!=old and g.co is Node: g.co.main.story.wire.notice("PARTNERSHIP CHANGED",v.name+" • "+tally)
 	g.refresh()
@@ -118,7 +119,8 @@ static func day(g,d):
 		v.council_day=d
 		var e=g.t.civic.estates[v.site]
 		if v.owner==0:
-			if g.t.civic.get("last_dividend_day",-1)==d-1: Safety.support(e,1)
+			var paid_day=e.get("payment_day",-1) if g.t.civic.has("estate") else g.t.civic.get("last_dividend_day",-1)
+			if paid_day==d-1: Safety.support(e,1)
 			if v.get("trouble","")!="": Safety.support(e,-2)
 		else:
 			var f=g.s.firms[int(v.owner)]

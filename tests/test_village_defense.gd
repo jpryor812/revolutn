@@ -21,6 +21,10 @@ func play():
 	var game = main.estate
 	var panel = main.management.panel
 	var league = game.league
+	# Choose a reproducible example of each approach in the opening assaults.
+	for seed in 1024:
+		main.day.river_seed=seed
+		if main.day.approach(1)=="road" and main.day.approach(2)=="dock" and main.day.approach(3)=="forest": break
 	check(main.management.active and paused and panel.visible and panel.page=="Ledger","Opens on the ledger")
 	game.open_desk()
 	check(t.money==900 and t.hired().size()==12 and t.wages_due()==96,"Starting cash and payroll")
@@ -38,8 +42,10 @@ func play():
 	game.report("Village","Test scout")
 	check(t.money==900,"Council available on payroll")
 	check(league.s.villages[0].seen[0],"Scout finds a council")
-	game.pledge(league.s.villages[0])
-	check(game.state.pact==0,"Pledge reserved")
+	# Honor an outstanding pledge made in a pre-visit save.
+	game.state.pact=0
+	game.state.pact_day=t.day
+	league.s.villages[0].mandate=true
 	game.end_day()
 	check(not main.day.simulating() and Engine.time_scale==1.,"Combat begins at normal speed")
 	var raid=main.town_world.raid
@@ -93,7 +99,7 @@ func play():
 	check(main.day.clock.day==3 and main.day.garrison_day()==3 and game.strength(3)==12,"Third night scheduled after defeat")
 	check(not raid.active and game.state.streak==0 and game.state.history.size()==2,"Defeat recorded and regrouped")
 	game.end_day()
-	check(raid.active and not raid.river and raid.soldiers.any(func(row):return row.kind=="fast"),"Fast infantry arrives in third assault")
+	check(raid.active and raid.forest and not raid.river and raid.soldiers.any(func(row):return row.kind=="fast"),"Fast infantry arrives in third assault")
 	# A thief escapes without taking the plaza. Both the local watch and
 	# company milestones must count this as a defense, with the loss recorded.
 	var victories=league.s.get("defended",0)

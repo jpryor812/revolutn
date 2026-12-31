@@ -448,6 +448,37 @@ static func export_steps(g,t,in_build:=false):
 		rows.append({"buttons":buttons})
 	return rows
 
+# Shared by the council card and the freight yard. A pact can earn
+# money before a route exists, but neither cash nor crops teleport.
+static func partner_road(t,key):
+	var site=t.civic.estates.get(key,{})
+	if not site or site.get("inactive",false): return []
+	var link=Freight.road_quote(t,key)
+	var paid=int(site.get("paid_out",0))
+	var held=int(site.get("funded",0))-paid
+	var rows=[{"line":"Village share   •   %d%% of exports"%site.get("share_pct",0),
+		"value":"$%d held   •   $%d delivered"%[held,paid],
+		"tip":"The ledger reserves this share at sale. A vehicle carries it on the next departure. The village receives it on arrival, even if no fruit is ready."}]
+	if not Freight.road_open(t,key):
+		rows.append(section("Home → "+site.name,"%d m   •   Payments and fruit await a road"%link.meters,
+			action("Build road   $%d"%link.cost,Freight.build_road.bind(t,key),false,t.money<link.cost,"$50 plus $25 per 100 metres, rounded up")))
+		return rows
+	var service=Freight.service(t,key)
+	if not service:
+		var cost=Freight.price(t,"small")
+		rows.append(section("Road open   •   %d m"%link.meters,"Use a vehicle in Logistics or buy a dedicated cart",
+			action("Buy & route cart   $%d"%cost,Freight.buy.bind(t,"small",key),false,t.money<cost,"A new donkey cart carries payments out and up to 16 crates home. Any available farmer drives.")))
+	else:
+		var status="%d crates received"%site.get("received",0)
+		if not service.any(func(id):return Freight.driver_for(t,t.civic.routes[id])):
+			if service.any(func(id):return Freight.automatic(t,t.civic.routes[id])):
+				status="Waiting for a free farmer • Settlement → Hiring"
+			else: status="Needs a driver in Logistics"
+		elif not t.storage_limit(): status="Build home storage for fruit"
+		elif not t.storage_free(): status="Home storage full"
+		rows.append({"line":"Road open   •   %d m   •   "%link.meters+", ".join(service),"value":status})
+	return rows
+
 static func logistics(g,t):
 	var sites=Freight.active(t)
 	var modern=t.civic.get("charter",false)
@@ -472,6 +503,9 @@ static func logistics(g,t):
 		rows.append(section(v.name,"Loyalty %d  •  Defense %d / %d"%[v.get("loyalty",75),v.defense,mini(12,2+int(t.day/4)+int(v.trees/8))],action("+3 defense $100",Freight.Safety.reinforce.bind(t,v),false,t.money<100 or v.defense>=12,"",["defense",key])))
 		if v.has("district"):
 			rows.append({"say":Freight.District.benefit(v)+"   •   %d collected"%v.get("collected",0)})
+		if t.civic.has("estate"):
+			rows.append_array(partner_road(t,key))
+			if not Freight.road_open(t,key): continue
 		var speed=Freight.road_speed(t,key)
 		var next=Freight.ROADS.find(speed)+1
 		var link=t.civic.get("track",{}).get(key,{})
@@ -501,6 +535,7 @@ static func logistics(g,t):
 		if kind=="train" and not (modern and Freight.has(t,"station")) and not sites.keys().any(func(k):return not Freight.Track.path(t,k).is_empty()): reason="Connect a station first"
 		elif modern and kind=="truck" and not Freight.has(t,"garage"): reason="Build a garage first"
 		elif not sites and (not modern or kind=="pack"): reason="Partner required"
+		elif kind=="pack" and not sites.keys().any(func(k):return Freight.road_open(t,k)): reason="Build a partner road first"
 		var detail="%d crates  •  $%d/day + farmer wage"%[s[3],s[2]]
 		if reason: detail+="  •  "+reason
 		rows.append(section(s[0],detail,compare(action("Buy $%d"%cost,Freight.buy.bind(t,kind),false,t.money<cost or reason!="",reason),["vehicle",kind])))
@@ -531,6 +566,7 @@ static func logistics(g,t):
 			if r.has("paused") or driver.state=="bonked" or driver.has("away"): note="Paused • %s left on leg"%duration(r.next-r.get("paused",t.trade.now()))
 			if not is_finite(Freight.cycle(t,r)): note="Paused • dock closed" if Freight.domestic(r) else "Paused • rail line interrupted"
 			elif Freight.domestic(r) and r.next<0: note="At warehouse • awaiting a load for a signed order"
+			elif r.next<0: note="Ready for next departure"
 			if r.get("charter",false) and t.money<0: note="Paused • cover unpaid expenses"
 			if r.has("threat"): note="Ambush • respond by "+exact(r.threat.until)
 			if not r.cargo and not Freight.domestic(r) and not Freight.operational(t,r): note="No active stops • choose another partner"
@@ -554,6 +590,8 @@ static func logistics(g,t):
 		var per_day=floori(1440./time*Freight.capacity(r)) if active and time>0 else 0
 		rows.append({"line":" → ".join(order),"value":"Round trip "+duration(time) if is_finite(time) else "Line blocked","tip":"The full cycle includes every leg and the return to headquarters."})
 		rows.append({"line":"Up to %d slots/day   •   %d crates delivered"%[per_day,r.get("delivered",0)],"value":"%d lost loads"%r.get("lost",0),"tip":"Capacity × 24 hours divided by the full cycle. Paused rigs have no current throughput."})
+		if t.civic.has("estate") and not Freight.domestic(r):
+			rows.append({"line":"Village payments delivered","value":"$%d"%r.get("payments",0)})
 		if r.cargo:
 			var cargo={}
 			for lot in r.cargo:
@@ -570,6 +608,7 @@ static func logistics(g,t):
 				var locked=r.kind=="train" and not Freight.has(t,"station")
 				stops.append(action("Harbor station required" if locked else "Warehouse → Dock",Freight.set_stops.bind(t,id,[Freight.DOCK]),Freight.domestic(r),locked or Freight.domestic(r),"Replaces partner collection. Uses packed stock above your reserve."))
 			for k in sites:
+				if not Freight.road_open(t,k): continue
 				var idx=r.stops.find(k)
 				stops.append(compare(action(("%d. "%(idx+1) if idx>=0 else "+ ")+sites[k].name,Freight.toggle_stop.bind(t,id,k),idx>=0,(idx>=0 and r.stops.size()==1) or (idx<0 and r.kind=="train" and not Freight.Track.path(t,k)),"Click stops in visiting order. Editing restarts the trip."),["stop",id,k]))
 				if stops.size()==3:

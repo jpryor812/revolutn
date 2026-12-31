@@ -38,6 +38,13 @@ func village_price(owner:=0) -> int:
 func buy_village(v:Dictionary) -> bool:
 	if not open(v) or not v.seen[0] or v.get("paid",false): return false
 	if not requests_done(v): return false
+	if co.main.standalone:
+		if not co.main.estate.visits.can_defend(v): return false
+		v.defenders=defense_size(v)
+		v.paid=true
+		v.defense_at=now()
+		_village_fights()
+		return true
 	v.defenders=defense_size(v)
 	v.paid=true
 	v.defense_at=now()+MUSTER_MINUTES
@@ -70,6 +77,7 @@ func defending(k:int) -> Array:
 func _village_fights() -> void:
 	for k in s.villages.size():
 		var v:Dictionary=s.villages[k]
+		if co.main.standalone and k!=co.main.estate.visits.index: continue
 		if v.owner!=-1 or not v.get("paid",false): continue
 		if not _fights.has(k):
 			if now()<float(v.defense_at): continue
@@ -101,6 +109,9 @@ func _village_fights() -> void:
 			v.erase("contested")
 			v.erase("public_at")
 			_fights.erase(k)
+			if co.main.standalone:
+				co.main.estate.visits.victory(v)
+				return
 			v.owner=0
 			v.hired=co.clock.day
 			v.erase("defenders")
@@ -150,8 +161,16 @@ func _chase_strays(k:int) -> void:
 			a.set_meta("last",true)
 			co.scene.words(a,"▼",2.5,120.).modulate=Color("ff5a3c")
 		var hurt:float=a.health.health
-		if not a.has_meta("lost") or at.distance_to(a.get_meta("lost")[0])>2.5 or hurt<a.get_meta("lost")[2]: a.set_meta("lost",[at,now(),hurt])
-		var idle:int=now()-int(a.get_meta("lost")[1])
+		# Local combat has no business clock. A marksman who is still
+		# firing from cover is not stranded, even if he hasn't moved.
+		var stamp:=now()
+		if co.main.standalone:
+			stamp=int(co.main.estate.visits.elapsed/co.clock.REAL_SECONDS_PER_GAME_MINUTE)
+		var last:Array=a.get_meta("lost",[])
+		if last.is_empty() or at.distance_to(last[0])>2.5 or hurt<last[2] or (co.main.standalone and a.shots_fired!=last[3]):
+			last=[at,stamp,hurt,a.shots_fired]
+			a.set_meta("lost",last)
+		var idle:int=stamp-int(last[1])
 		var gap:float=a.global_position.distance_to(co.main.survivor.global_position)
 		var fallen_off:bool=a.global_position.y<co.main.world.terrain.ground_height(at.x,at.y)-4.
 		if fallen_off or at.distance_to(home)>130. or (idle>=LOST and gap>25.) or idle>=LOST_NEAR:
@@ -802,8 +821,8 @@ func find_village(v:Dictionary,i:int) -> void:
 	if first: s.firsts=int(s.get("firsts",0))+1
 	co.main.campaign.community.gain(xp)
 	if co.main.standalone:
-		v.tasks=[]
-		print_news("Scouts located "+v.name+(". Partnered with "+firm(v.owner)+"." if v.owner>0 else ". Review their request under Republic → Villages."),true)
+		if v.owner==-1: draw_tasks(v)
+		print_news("Scouts located "+v.name+(". Partnered with "+firm(v.owner)+"." if v.owner>0 else ". Review their request under Republic → Villages."))
 		return
 	preload("res://scripts/ui/postcard.gd").new().reveal(co.main,v,xp,first)
 	if v.owner==-1: draw_tasks(v)
@@ -1239,9 +1258,10 @@ const Square=preload("res://scripts/town/council_square.gd")
 var _square_lots := {}
 var _squares_visible := false
 
-func build_world() -> void:
+func build_world(only:=-1) -> void:
 	_square_lots.clear()
 	for k in POSTS.size()+VILLAGES.size():
+		if only>=0 and k!=only: continue
 		var at:=place(k)
 		var n:Node3D=co.scene.node(co.scene.point(at))
 		markers.append(n)
@@ -1249,7 +1269,13 @@ func build_world() -> void:
 		if k!=5: # Doña Luz already stands at the San Plátano flag.
 			var host:=preload("res://scripts/town/bystander.gd").new()
 			n.add_child(host)
-			host.setup("",["villager_a","villager_b","villager_c"][k%3],"ffd049",Vector3.ZERO,-side*1.2,co.main.survivor)
+			if only>=0:
+				host.setup("","elder","ffd049",Vector3.ZERO,0.,co.main.survivor,1.)
+				var portrait=preload("res://scripts/estate/elder_portrait.gd").elder(k-3)
+				host.rig.fabric.set_instance_shader_parameter("livery",portrait.livery)
+				preload("res://scripts/anim/cast_details.gd").dress(host.rig.sk,portrait,host.rig)
+			else:
+				host.setup("",["villager_a","villager_b","villager_c"][k%3],"ffd049",Vector3.ZERO,-side*1.2,co.main.survivor)
 		Art._tube(n,.07,.05,3.3,"764531",Vector3(side,1.65,0))
 		Art._box(n,Vector3(1.1,.7,.05),"ffbe27",Vector3(1.55*side,2.85,0))
 		labels.append(co.scene.words(n,"",3.8,46.))
@@ -1261,8 +1287,9 @@ func build_world() -> void:
 		else:
 			var lots=[]
 			var beds := {}
-			for offset in ([] if k==5 else ([-12.,-5.,5.,12.] if k>=7 else [-6.,6.])):
-				var pos:Vector2=at+Square.plot(k,side,[-12.,-5.,5.,12.].find(offset) if k>=7 else (0 if offset<0 else 1))
+			var offsets=[] if k==5 else ([-12.,-5.,5.,12.] if k>=7 or only>=0 else [-6.,6.])
+			for offset in offsets:
+				var pos:Vector2=at+Square.plot(k,side,offsets.find(offset))
 				# Piedra Alta opens south. Leave the train apron and ramp to the
 				# headframe accessible and keep the cottages off the rock face.
 				if k==7:
@@ -1282,8 +1309,8 @@ func build_world() -> void:
 				_square_lots[at]=lots
 				Square.Detail.new().standard(n,side,Color(Square.DYES[k%Square.DYES.size()]),k)
 			Square.dress(n,at,lots,co.scene,k)
-			if k>7:
-				var details=[["cart","lamp","bench"],["bench","pot","stall_b"],["stall_a","pot","pot"]][(k-7)%3]
+			if k>7 or (only>=0 and k!=5):
+				var details=[["cart","lamp","bench"],["bench","pot","stall_b"],["stall_a","pot","pot"]][posmod(k-7,3)]
 				for j in details.size():
 					var offset=Vector2(-side*4.5,(j-1)*6.)
 					var site=at+offset
@@ -1326,6 +1353,9 @@ func refresh() -> void:
 	t._assign_dirty=true
 	if co.main.standalone:
 		if active and posts.places.is_empty(): posts.reset(self)
+		if active and co.main.estate.visits.index>=0:
+			draw_works()
+			field_tasks()
 		return
 	if active and not markers.is_empty() and _works_drawn==-1:
 		for k in markers.size():
@@ -1473,6 +1503,8 @@ func ensure_villages():
 	for v in s.villages:
 		if v.owner==-2: v.owner=-1
 		if v.owner==0 and not v.has("residents"): partner(v)
+		if co.main.standalone and v.owner==-1 and v.seen[0] and not v.get("tasks",[]):
+			draw_tasks(v)
 		if v.owner==-1 and v.seen[0] and not v.has("tasks"):
 			if v.get("paid",false): v.tasks=[]
 			else: draw_tasks(v)
@@ -1480,12 +1512,16 @@ func ensure_villages():
 			if v.get("returned",false) and not t.person(id).is_empty() and not co.front.state.held.has(id): co.front.status("port",t.person(id),"returned")
 
 func request_type(v) -> String:
+	if co.main.standalone:
+		var jobs=["blight","turret","plant","pump","wedding","bell","beds"]
+		return jobs[s.villages.find(v)%jobs.size()]
 	var options=["beds","plant","camp","turret","plant","camp","pump","bell"]
 	return options[posmod(s.villages.find(v)+int(s.get("rotation",0)),options.size())]
 
 func draw_tasks(v):
 	if co.main.standalone:
-		v.tasks=[]
+		# No off-site hunts or open-world errands. Finish the request here.
+		v.tasks=[{"key":request_type(v),"done":false}]
 		return
 	if v.has("mine"):
 		v.tasks=[]
@@ -1565,6 +1601,7 @@ func check_requests():
 func finish_task(v,q,skip):
 	if q.done or not open(v) or not v.seen[0]: return
 	if skip: return
+	elif co.main.standalone and (co.main.estate.visits.index!=s.villages.find(v) or v.owner!=-1): return
 	elif q.key=="plant":
 		if not co.near(place(3+s.villages.find(v)),14.): return
 		var seeds:=donation_stock()
@@ -1633,6 +1670,13 @@ func job_site(k:int,q:Dictionary) -> Vector2:
 ## The build-mode job at the marker you're standing beside, or {}.
 func nearby_job() -> Dictionary:
 	if not active: return {}
+	if co.main.standalone:
+		var k=co.main.estate.visits.index
+		if k<0: return {}
+		for q in s.villages[k].get("tasks",[]):
+			if s.villages[k].owner==-1 and BUILDS.has(q.key) and not q.done and co.near(job_site(k,q),8.):
+				return build_job(k,q)
+		return defense_job(k)
 	for k in s.villages.size():
 		var v:Dictionary=s.villages[k]
 		if v.owner!=-1 or not v.seen[0]: continue
@@ -1678,7 +1722,7 @@ func remove_work(row:Dictionary) -> void:
 		co.main.hud.toast("That one belongs to the village")
 		return
 	for v in s.villages:
-		if v.owner==-1 and v.get("works",[]).has(row):
+		if (v.owner==-1 or (co.main.standalone and co.main.estate.visits.index==s.villages.find(v))) and v.get("works",[]).has(row):
 			v.works.erase(row)
 			var cost:Dictionary=Catalog.get_def(String(row.piece)).cost
 			t.stock.refund(cost)
@@ -1742,6 +1786,7 @@ func draw_works() -> void:
 	var rows:=[]
 	var homes:=[]
 	for k in s.villages.size():
+		if co.main.standalone and k!=co.main.estate.visits.index: continue
 		for row in s.villages[k].get("works",[]):
 			rows.append(row)
 			homes.append(k)
@@ -2020,6 +2065,7 @@ func quest_rings() -> Array:
 
 func field_tasks():
 	for k in s.villages.size():
+		if co.main.standalone and k!=co.main.estate.visits.index: continue
 		var v=s.villages[k]
 		for q in v.get("tasks",[]):
 			if q.key not in ["mule","medicine","fiesta","jaguar"] and not BUILDS.has(q.key): continue

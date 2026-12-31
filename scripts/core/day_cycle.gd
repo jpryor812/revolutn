@@ -141,6 +141,7 @@ func prologue() -> bool:
 func troops_due() -> Dictionary:
 	if prologue():return {}
 	if company() and company().competition.won or world==null or world.raid.active: return {}
+	if home_defense(): return {} # No turn countdown. The watch shows the approach.
 	if second_pending():
 		return {"title":"Troops return in","left":ceili((second_day()-clock.day)*1440+1380-clock.minute)}
 	if first_due!=-2: return {}
@@ -152,6 +153,7 @@ func countdown() -> String:
 	if prologue():return ""
 	if company() and company().competition.won: return "Free republic"
 	if world and world.raid.active and world.raid.get("garrison"): return "Garrison attacking"
+	if home_defense(): return world.main.estate.forecast()
 	if second_pending():
 		var soon:=maxi(0,ceili((second_day()-clock.day)*1440+1380-clock.minute))
 		return "Troops return in %dh %dm"%[soon/60,soon%60]
@@ -159,9 +161,16 @@ func countdown() -> String:
 	var left:=maxi(0,ceili((garrison_day()-clock.day)*1440+1380-clock.minute))
 	return ("Dock raid in %dd %dh %dm" if dock_wave(garrison_day()) else "Road raid in %dd %dh %dm")%[left/1440,(left/60)%24,left%60]
 
+# A private draw for each night keeps forecasts independent of combat RNG,
+# menu refreshes and saves. The exploration calendar still alternates.
+func approach(day:int) -> String:
+	if not home_defense(): return "dock" if posmod(river_seed+int((day-FIRST_GARRISON)/3.),2)==1 else "road"
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=hash("village/%d/night/%d"%[river_seed,day])
+	return ["road","road","dock","forest"][rng.randi_range(0,3)]
+
 func dock_wave(day:int) -> bool:
-	if home_defense(): return day%2==0
-	return posmod(river_seed+int((day-FIRST_GARRISON)/3.),2)==1
+	return approach(day)=="dock"
 
 func river_times(week:int) -> Array:
 	var rng:=RandomNumberGenerator.new()
@@ -235,8 +244,13 @@ func _dispatch() -> void:
 			if garrison_day()==clock.day: last_garrison=clock.day
 		elif river: last_rush=river_time(river_week())
 		else: last_garrison=clock.day
-	if co: world.raid.begin({"port":n},false,false,{},"river" if river else ("second" if second else (("dock_garrison" if dock_wave(clock.day) else "garrison") if first_due==-2 else "tutorial")))
-	else: world.raid.start(n)
+	if not co:
+		world.raid.start(n)
+		return
+	var kind:="river" if river else ("second" if second else "tutorial")
+	if first_due==-2 and not river and not second:
+		kind={"road":"garrison","dock":"dock_garrison","forest":"forest_garrison"}[approach(clock.day)]
+	world.raid.begin({"port":n},false,false,{},kind)
 
 ## Sets the clock without running through what happens in between.
 func start_at(hour: float) -> void:

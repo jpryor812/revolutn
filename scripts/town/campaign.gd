@@ -581,7 +581,7 @@ func guide() -> void:
 		main.story.card.open(func():return sheet("Village Defense",[
 			{"say":"Red dots mark open decisions. Press T to jump to the next one and L for the ledger. Choose End Day when ready."},
 			{"say":"Build a warehouse with B, then buy a donkey cart and sign an order in Commerce. Each farmer level shortens the six-hour tree cycle by ten minutes, even while driving."},
-			{"say":"Assign scouts in Settlement → Hiring. Press M to choose what each scout searches for. The first specialist takes one day and the first village takes two. Later searches take 10 days minus half a day per level."},
+			{"say":"Assign scouts in Settlement → Hiring. Press M to choose what each scout searches for. Select Visit from the report or Republic → Villages to help a council. The first specialist takes one day and the first village takes two. Later searches take 10 days minus half a day per level."},
 			{"say":"Check Settlement → Defense before ending the day. The economy runs, then you defend the flag in third person. After the raid the books close and a new turn begins."},
 			{"say":"Tab switches views. F5 saves, F9 loads and F8 restores the morning checkpoint."},
 			{"text":"Business journal","do":open_book}]))

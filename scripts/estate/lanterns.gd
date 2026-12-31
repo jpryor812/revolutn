@@ -10,6 +10,7 @@ func setup(main):
 	for side in [-1,1]:
 		add(main,VL.BOULDER+Vector2(side*5-3,3), "road")
 		add(main,VL.GATE+Vector2(side*4,0), "dock")
+		add(main,VL.PLAZA+Vector2(side*12,0), "forest")
 	add(main,VL.PLAZA+Vector2(2,1),"flag")
 
 func add(main,at,route):
@@ -49,9 +50,9 @@ func update(main,daylight):
 	env.ambient_light_energy *= lerpf(.53,1.,daylight)
 	var hot = ""
 	if main.town_world.raid.active:
-		hot = "dock" if main.town_world.raid.river else "road"
+		hot = main.town_world.town.threat
 	elif main.day.warned:
-		hot = "dock" if main.day.dock_wave(main.day.clock.day) else "road"
+		hot = main.day.approach(main.day.clock.day)
 	for lamp in lamps:
 		var alert = lamp.route==hot or (lamp.route=="flag" and main.company.front.state.sites.port.hold>0.)
 		var hue = RED if alert else AMBER

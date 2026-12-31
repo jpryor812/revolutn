@@ -55,6 +55,7 @@ var bugle_at = null                   # the officer's bugle while it is off his 
 var fist := 1.                        # glove size, for closing hands on things
 var pocket := .10                     # how far in front of the shoulder joint a rifle butt rests
 var person := {}                      # gestures.gd PEOPLE: how this body stands and what it does when idle
+var portrait_expression:Dictionary={}
 var idles := true                     # false stops the little idle performances
 var acting: RefCounted                # the running gesture
 var gesture: String:
@@ -279,13 +280,14 @@ var _sun_check := 0.
 
 ## Tells the cloth how bright the day is, twice a second.
 func _daylight(dt: float) -> void:
+	if not portrait_expression.is_empty(): return
 	_sun_check -= dt
 	if _sun_check > 0. or not is_inside_tree(): return
 	_sun_check = .5
 	if not is_instance_valid(_sun) or not _sun.is_inside_tree():
 		_sun = null
 		for l in get_tree().root.find_children("*","DirectionalLight3D",true,false):
-			if l.visible: _sun = l; break
+			if l.visible and l.get_world_3d()==get_world_3d(): _sun = l; break
 		if not _sun: _sun_check = 3.; return
 	fabric.set_instance_shader_parameter("day",clampf(_sun.light_energy,.12,1.1))
 
@@ -608,7 +610,7 @@ func _dress(dt: float, look := Vector3.ZERO) -> void:
 		_lag = _lag.limit_length(.075)
 		_mood_left -= dt
 		if _mood_left <= 0.: mood = ""
-		var feeling: Dictionary = MOODS.get(_feeling(),{})
+		var feeling: Dictionary = portrait_expression if portrait_expression else MOODS.get(_feeling(),{})
 		var ease_in := 1.-exp(-11.*dt)
 		for key in _face: _face[key] = lerpf(_face[key],feeling.get(key,0.),ease_in)
 		if cloth: cloth.step(self,dt)

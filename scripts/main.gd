@@ -387,25 +387,33 @@ func _pause_card() -> Dictionary:
 	for i in GRAPHICS_NAMES.size():
 		choices.append({"text":"%s  %d FPS"%[GRAPHICS_NAMES[i],GRAPHICS_FPS[i]],"on":graphics_profile==i,"width":148.,"do":apply_graphics.bind(i)})
 	var period="Day %d   •   %s"%[day.clock.day,"Defense" if town_world.raid.active else "Planning"] if standalone else day.clock.label()
+	var visiting=standalone and estate.visits.active()
+	if visiting: period="Day %d   •   %s"%[day.clock.day,estate.league.s.villages[estate.visits.index].name]
 	return {"title":"Banana Company", "who":period+"    /    PAUSED",
 		"text":objectives.text(),
 		"items":[
 			{"row":"Graphics","buttons":choices},
-			{"text":"Open management", "do":func():
+			{"text":"Village council" if visiting else "Open management", "do":func():
 				story.card.close()
-				management.enter()},
-			{"text":"Save game", "note":"F5   ·   Replaces the company’s last manual save.", "do":func():
+				if visiting: estate.visits.show_council()
+				else: management.enter()},
+			{"text":"Save game", "note":"F5   ·   Saves council work. Resume in Platanera." if visiting else "F5   ·   Replaces the company’s last manual save.", "off":"Finish the ambush or retreat first." if visiting and estate.visits.fighting() else "", "do":func():
 				story.card.close()
 				save_settlement()},
 			{"text":"Load last save", "note":"F9   ·   Discards progress since the last save.", "off":"" if SaveGame.exists(save_path) else "No saved game yet", "do":func():
 				story.card.close()
 				load_settlement()},
 			{"rule":true},
-			{"say":"M opens Scouts. L opens the ledger. T opens the next decision. End Day starts a live defense every night." if standalone else "Tab opens your office. Select workers, land and buildings on the map. Explore on foot to lift the clouds."},
-			{"say":"WASD pans the map. Q and E turn it. Scroll to zoom. Take as long as you like to plan. Tab returns to third person." if standalone else "WASD pans the map. Q and E turn it. Scroll to zoom. Space pauses. 0 runs at half speed. Keys 1, 2 and 3 run at 1×, 2× and 4×. T simulates to the next event at 16×. Tap again to stop."}],
+			{"say":"Tab opens the village council. Choose Return to Platanera to resume planning at home." if visiting else "M opens Scouts. L opens the ledger. T opens the next decision. End Day starts a live defense every night." if standalone else "Tab opens your office. Select workers, land and buildings on the map. Explore on foot to lift the clouds."},
+			{"say":"E talks to the council at the flag. B builds at a yellow work site or places defenses around the square." if visiting else "WASD pans the map. Q and E turn it. Scroll to zoom. Take as long as you like to plan. Tab returns to third person." if standalone else "WASD pans the map. Q and E turn it. Scroll to zoom. Space pauses. 0 runs at half speed. Keys 1, 2 and 3 run at 1×, 2× and 4×. T simulates to the next event at 16×. Tap again to stop."}],
 		"close":"Back to the village"}
 
 func _unhandled_input(event: InputEvent) -> void:
+	if standalone and estate.visits.active() and not story.card.is_open:
+		if (event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_TAB,KEY_M,KEY_L,KEY_T,KEY_K]) or (event is InputEventJoypadButton and event.pressed and event.button_index==JOY_BUTTON_BACK):
+			estate.visits.show_council()
+			get_viewport().set_input_as_handled()
+			return
 	# Controller: Options starts exploring, Triangle toggles build mode, Share goes to the overview.
 	if event is InputEventJoypadButton and event.pressed:
 		match event.button_index:
@@ -862,9 +870,13 @@ func save_settlement(message: String = "Saved") -> void:
 	if survivor.dead or company.front.lost:
 		hud.toast("Get back on your feet before saving.")
 		return
+	if standalone and estate.visits.fighting():
+		hud.toast("Finish the village defense or retreat before saving.")
+		return
 	var data := _snapshot()
 	var err := SaveGame.write(data, save_path)
 	if err == OK:
+		if standalone and estate.visits.active(): message+="   •   Resume at home"
 		if management.active: management.message(message)
 		hud.toast("%s  ·  %d pieces" % [message, data.pieces.size()])
 	else:
@@ -872,7 +884,7 @@ func save_settlement(message: String = "Saved") -> void:
 		push_error("Save failed: %s" % error_string(err))
 
 func _snapshot() -> Dictionary:
-	var data := SaveGame.capture(build_grid, Inventory.counts, survivor.global_position)
+	var data := SaveGame.capture(build_grid, Inventory.counts, estate.visits.home if standalone and estate.visits.active() else survivor.global_position)
 	if scavenging:
 		data["scavenging"] = scavenging.save_state()
 	data["kit"] = survivor.kit_state()
@@ -891,6 +903,7 @@ func load_settlement(quiet := false) -> void:
 	if data.is_empty():
 		hud.toast("No save found")
 		return
+	if standalone: estate.visits.cleanup()
 	_loaded_save = true
 	management.chart.restore(data.get("chart", []))
 	build_mode.clear_hover()

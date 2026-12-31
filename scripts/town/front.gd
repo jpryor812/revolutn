@@ -233,7 +233,7 @@ func alert() -> String:
 	if raid.retake: return "Reclaim San Plátano   •   Clear the garrison and raise the flag"
 	if co.home.civic.has("estate"):
 		if raid.retreating: return "Plaza lost   •   Soldiers withdrawing"
-		return "%s   •   %d left   •   Hold the flag"%["Dock" if raid.river else "North road",raid.remaining("port")]
+		return "%s   •   %d left   •   Hold the flag"%[main.estate.route(int(co.home.civic.estate.night)),raid.remaining("port")]
 	var info:=PackedStringArray()
 	for id in raid.targets:
 		info.append("%s %d"%[sites[id].title,raid.remaining(id)])

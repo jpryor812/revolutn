@@ -6,15 +6,11 @@ const VL = preload("res://scripts/world/village_layout.gd")
 const Desk = preload("res://scripts/estate/desk.gd")
 const Councils = preload("res://scripts/town/councils.gd")
 const Turn=preload("res://scripts/estate/turn.gd")
+var visits=preload("res://scripts/estate/visits.gd").new()
 var resolving=false
 const RAID = 1380
 const DAWN = 360
 const LEGACY_PATROL_COST = 25
-const REQUESTS = [
-	["Rebuild the bridge", "wood", 5],
-	["Restore the pump", "stone", 5],
-	["Equip the watch", "scrap_metal", 4],
-]
 var m
 var t
 var league
@@ -26,6 +22,7 @@ var bounds: Rect2
 var lanterns = preload("res://scripts/estate/lanterns.gd").new()
 
 func setup(game):
+	visits.game=self
 	m = game
 	t = m.town_world.town
 	clock = m.day.clock
@@ -81,7 +78,7 @@ func begin():
 	open_ledger()
 
 func planning():
-	return t.civic.has("estate") and not resolving and not m.town_world.raid.active and not state.night and not m.company.front.lost and m.survivor.is_alive()
+	return t.civic.has("estate") and not visits.active() and not resolving and not m.town_world.raid.active and not state.night and not m.company.front.lost and m.survivor.is_alive()
 
 func open_ledger():
 	if not planning(): return
@@ -127,6 +124,9 @@ func open_desk(page := "Scouts"):
 
 func _physics_process(_dt):
 	if not m or not m.exploring: return
+	if visits.active():
+		visits.tick(_dt)
+		return
 	var p = m.survivor
 	var pos = Vector2(p.global_position.x,p.global_position.z)
 	if bounds.has_point(pos): return
@@ -147,9 +147,10 @@ func hint():
 	return "M   Scouts    •    B   Build    •    T   Next task"
 
 func objective():
+	if visits.active(): return visits.objective()
 	if m.day.warned:
-		var dock = m.day.dock_wave(clock.day)
-		return ["muster",false,route(clock.day)+"   •   Fortify the approach with B. Protect the plaza flag.",VL.at(VL.GATE if dock else VL.BOULDER)]
+		var post={"dock":VL.GATE,"road":VL.BOULDER,"forest":VL.PLAZA}[m.day.approach(clock.day)]
+		return ["muster",false,route(clock.day)+"   •   Fortify the approach with B. Protect the plaza flag.",VL.at(post)]
 	return ["village",false,hint(),Vector3.INF]
 
 func fast_target():
@@ -205,7 +206,9 @@ func intel(day):
 	return "%d riflemen   •   "%(strength(day)-roles.size())+"   •   ".join(labels)
 
 func route(day):
-	return "Dock" if m.day.dock_wave(day) else "North road"
+	# Saves from the alternating calendar may already have a live assault.
+	var side=t.threat if state.night==day else m.day.approach(day)
+	return {"road":"North road","dock":"Dock","forest":"Forest flanks"}[side]
 
 func forecast():
 	if league.won: return "Free republic   •   No more collections"
@@ -238,10 +241,11 @@ func breached():
 func after_raid(report):
 	if not t.civic.has("estate") or state.night<=0: return
 	var day = int(state.night)
+	var approach = route(day)
 	state.night = 0
 	var held = report.plaza_held
 	state.streak = int(state.streak)+1 if held else 0
-	var line = "Night %d   •   %s   •   %s"%[day,route(day),"Held" if held else "Overrun"]
+	var line = "Night %d   •   %s   •   %s"%[day,approach,"Held" if held else "Overrun"]
 	state.history.push_front([line,"Knockouts  %d   •   Escaped  %d   •   Crates lost  %d"%[report.knocked_out,report.ran,report.stolen]])
 	if state.history.size()>7: state.history.pop_back()
 	if final_watch(day): league.race.state.attempt.gate = held
@@ -357,6 +361,7 @@ func report(kind,scout_name):
 	elif kind=="Village":
 		var v = choices[0]
 		league.find_village(v,0)
+		v.report_day=clock.day
 		state.news = scout_name+" found "+v.name+"   •   "+league.benefit_text(v)+"   •   Republic → Villages"
 	else:
 		var h = choices[0]
@@ -378,28 +383,20 @@ func tick():
 		state.scout={}
 		report(kind,"Your guide")
 
-func request(v):
-	return REQUESTS[league.s.villages.find(v)%REQUESTS.size()]
-
 func possible(v):
-	return v.seen[0] and v.owner==-1 and state.pact<0 and not league.won and planning() and not m.day.warned
+	return v.seen[0] and v.owner==-1 and state.pact!=league.s.villages.find(v) and planning() and not m.day.warned
 
-func pledge(v):
-	if not possible(v): return
-	var job = request(v)
-	if not t.stock.spend({job[1]:job[2]}): return
-	state.pact = league.s.villages.find(v)
-	state.pact_day = clock.day
-	v.mandate = true
-	league.print_news(v.name+" accepted your shipment. Hold the plaza tonight to secure the pact.",true)
-
+# Honor an outstanding supply pledge from a pre-visit save.
 func settle_pact(held):
 	var v = league.s.villages[int(state.pact)]
 	state.pact = -1
 	v.erase("mandate")
 	if not held:
-		league.print_news(v.name+" withdrew. Supply their request again to retry.",true)
+		league.print_news(v.name+" withdrew. Visit the village to help the council.",true)
 		return
+	secure(v)
+
+func secure(v):
 	# Reclaiming a pact doesn't create a second pool of volunteers.
 	if not v.has("recruits"):
 		v.residents = []
@@ -410,7 +407,7 @@ func settle_pact(held):
 	v.problems = 2
 	v.next = clock.day+6
 	league.settle_village(v,0)
-	league.print_news(v.name+" joined the network. Route a vehicle in Logistics and invite volunteers from Partners.",true)
+	league.print_news(v.name+" joined the network. Build a road and send a cart from Logistics.",true)
 
 func recruit(v,index):
 	if v.owner!=0 or v.get("trouble","")!="" or not v.has("recruits") or index<0 or index>=v.recruits.size(): return

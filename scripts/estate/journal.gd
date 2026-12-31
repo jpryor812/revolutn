@@ -85,7 +85,6 @@ func rows(panel,g,t):
 				var id=league.s.heroes.find(h)
 				items.append(P.section(h.name+"   •   "+league.profession(h),"%d pitches left today   •   "%league.pitches_left(h)+league.ui.left_text(h),P.action("Open offer",league.ui.show.bind("Offer",id))))
 		"Villages":
-			items.append({"buttons":[P.action("Send a scout",game.open_desk.bind("Scouts")),P.go(g,"Trade")]})
 			desk.partners(items,g.main,t,game.league,game.state)
 		"Defense":
 			desk.watch(items,g.main,t,game.state)
@@ -96,6 +95,7 @@ func rows(panel,g,t):
 				"levels":g.community.levels(),"stock":Board.STOCK.keys().map(func(k):return t.stock.count(k)),
 				"buildings":g.main.build_grid.all_pieces().size(),"rank":g.community.rank("Builder")})
 		"Ledger":
+			desk.arrivals(items,t,game.league)
 			items.append({"buttons":[P.action("Accounts",game.open_desk.bind("Accounts")),P.go(g,"Office")]})
 			# Opening the morning ledger also warms the shared inventory forecast.
 			if game.state.history:

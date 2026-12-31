@@ -79,6 +79,7 @@ func alert(text: String) -> void:
 		message(text)
 
 func enter() -> void:
+	if main.standalone and main.estate.visits.active(): return
 	if main.company.competition.mine.inside:
 		main.hud.toast("Backspace • Return to daylight to manage the settlement")
 		return

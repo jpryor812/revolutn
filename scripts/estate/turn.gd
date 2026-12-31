@@ -26,7 +26,8 @@ static func actions(game):
 			pending.Production="Connect the warehouse to the dock"
 	elif t.storage_limit() and t.storage_free()==0 and "Production" not in seen:
 		pending.Production="Review full storage"
-	if c.get("routes",{}).values().any(func(r):return r.has("threat") or (r.driver=="" and not t.Freight.automatic(t,r))):
+	if t.Freight.needs_road(t): pending.Logistics="Connect your partner village"
+	elif c.get("routes",{}).values().any(func(r):return r.has("threat") or (r.driver=="" and not t.Freight.automatic(t,r))):
 		pending.Logistics="Review freight routes"
 	if t.trade.offers: pending.Shipping="Review export offers"
 	if c.get("auctions",[]).any(func(o):return o.passed_by!=0 and not o.bid_cents):

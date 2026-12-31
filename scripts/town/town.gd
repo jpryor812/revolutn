@@ -634,6 +634,10 @@ func post_at(p: Dictionary) -> Vector2:
 		return towers[int(p.post)].pos
 	if alarm and p.has("shelter"): return p.shelter   # the cover they found, or behind a turret
 	if stations.has(p.get("station","")): return stations[p.station]
+	# On a two-sided attack, keep mobile guards near the flag on both flanks.
+	if alarm and threat=="forest":
+		var n:=home_guards().find(p)
+		return VL.PLAZA+Vector2(-7 if n%2==0 else 7,((n/2)%3-1)*3)
 	# Once the fight starts every guard goes to the side under attack.
 	if (threat if alarm else String(p.get("watch","road")))=="dock":
 		var n := with_job("guard").find(p)

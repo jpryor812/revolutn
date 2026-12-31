@@ -51,18 +51,33 @@ func play():
 		if day==3:
 			var v=league.s.villages[0]
 			v.gift="intel"
-			game.pledge(v)
+			for j in 3: t._new_crate("ship",Vector2.ZERO)
+			main.management.panel.open("Ledger")
+			var visits=main.management.panel.body.find_children("*","Button",true,false).filter(func(b):return b.text=="Visit "+v.name)
+			check(visits.size()==1,"Day 3 ledger links straight to the scout discovery")
+			if visits.is_empty():
+				quit(1)
+				return
+			visits[0].pressed.emit()
+			check(main.story.card.choose("Blight relief") and main.story.card.choose("Defend "),"Help the council before the night's home raid")
+			for actor in league.defending(0): actor.take_damage(10000.)
+			for j in 5: await process_frame
+			check(v.owner==0 and main.story.card.choose("Return to Platanera"),"Day 3 visit earns a pact")
+			if game.visits.active():
+				quit(1)
+				return
 		if day==4:
-			check(game.warning_minutes()>=180 and league.force_size()==10 and t.civic.dividend_pct>0,"Pact adds early warning and a harder next pledge")
+			check(game.warning_minutes()>=180 and league.force_size()==10 and t.civic.dividend_pct>0,"Pact adds early warning and a harder next defense")
+		var expected=main.day.approach(day)
 		var before=Time.get_ticks_msec()
 		game.end_day()
 		print("Day ",day," resolved to raid in ",Time.get_ticks_msec()-before," ms")
 		check(raid.active and not game.can_send(),"Watch closes scouting on day %d"%day)
 		game.lanterns.update(main,0.)
 		var red = game.lanterns.lamps.filter(func(lamp):return lamp.light.light_color==game.lanterns.RED)
-		check(red.size()==2 and red.all(func(lamp):return lamp.route==("road" if day%2 else "dock")),"Only the threatened approach lights red")
-		check(raid.active and raid.river==(day%2==0),"Correct route on night %d"%day)
-		if day==4: check(raid.soldiers.any(func(row):return row.kind=="thief"),"A thief joins the dock attack")
+		check(red.size()==2 and red.all(func(lamp):return lamp.route==expected),"Only the threatened approach lights red")
+		check(raid.active and t.threat==expected and raid.river==(expected=="dock") and raid.forest==(expected=="forest"),"Correct route on night %d"%day)
+		if day==4: check(raid.soldiers.any(func(row):return row.kind=="thief"),"A thief joins the fourth assault")
 		for i in 360:
 			if not raid.active: break
 			for row in raid.soldiers.duplicate():

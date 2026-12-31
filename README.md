@@ -1,6 +1,6 @@
 # Banana Company · Village Defense
 
-Run the company from Puerto Platanera. Manage the farm, build the village and defend the plaza every night. Scouts find specialists and partner villages. The entire campaign, including independence, can be completed at home.
+Run the company from Puerto Platanera. Manage the farm, build the village and defend the plaza every night. Scouts find specialists and partner villages. Click a scout report to visit a village directly. [Future systems and playtest notes](docs/VILLAGE_DEFENSE_ROADMAP.md) are tracked separately.
 
 ## Play on Mac
 
@@ -19,15 +19,25 @@ Planning is untimed, even on foot. **T / Next Task** opens the next decision dir
 1. In **Settlement → Build**, buy seven wood, select **Build Small warehouse** and place it on open ground. The former rack site starts clear. Storage starts at zero. Small, medium and large warehouses add 80, 160 and 320 spaces each.
 2. Buy the $300 donkey cart under **Operations → Production**. It parks near the old rack site. Any available farmer can drive it without losing the growth bonus. In **Commerce → Shipping**, sign an order. Each seven-day schedule separates the crates leaving port from the payment coming back. Review unsuccessful bids in **Competitive bids**.
 3. Check **Operations → Production**. Farmers replant two empty plots from a starting grove of 14. Sixteen trees yield 64 crates per day before bonuses. Each farmer level cuts ten minutes from the six-hour cycle, down to two hours. Eight levels give a 280-minute cycle, about 82 crates per day before picking, storage and shipping limits. Warehouse space and ship holds are separate.
-4. Assign residents to **Scout** under **Settlement → Hiring**. Press **M** and choose a continuing search for each scout. Start both on Day 1 with two scouts to meet the first specialist on Day 2 and the first village on Day 3. Starting later takes the same one or two turns. Regular searches take 10 days minus half a day per scout level. Reports arrive in the morning and unused half-days carry over. Changing targets or jobs resets that search. Pitch candidates with **K** or help councils under **Republic → Villages**. Supply one council and defend your plaza to secure a pact. Use **Logistics** for partner freight.
-5. Check **Settlement → Defense** and prepare defenses. Lumberjacks and miners work in the woods and take cover during raids. **End Day** runs the economy and starts a live raid. Night one brings ten riflemen from the road, night two brings twelve from the dock and night three introduces fast infantry among twelve attackers. Red lanterns mark the approach. Losing the flag costs up to two trees and cancels the pending pledge.
+4. Assign residents to **Scout** under **Settlement → Hiring**. Press **M** and choose a continuing search for each scout. Start both on Day 1 with two scouts to meet the first specialist on Day 2 and the first village on Day 3. Starting later takes the same one or two turns. Regular searches take 10 days minus half a day per scout level. Reports arrive in the morning and unused half-days carry over. Changing targets or jobs resets that search. Pitch candidates with **K** or help councils under **Republic → Villages**. Select **Visit** on the morning ledger, in Scouts or under **Republic → Villages**.
+5. Check **Settlement → Defense** and prepare defenses. Lumberjacks and miners work in the woods and take cover during raids. **End Day** runs the economy and starts a live raid. Night one brings ten riflemen, night two brings twelve and night three introduces fast infantry among twelve attackers. Each night has a 50% chance of an attack from the front road, 25% from the dock and 25% from several directions through the forest. Reloading keeps the same approach. Red lanterns mark the danger. Losing the flag costs up to two trees.
 6. Left click fires, **R** reloads, **X** takes cover and **H** eats a banana to heal. Press **E** to man a turret. With no crate in hand, press **R** beside it to transfer six rounds. After defense the game settles the accounts and opens the next morning’s ledger.
 
-Build a research bench and assign a botanist to develop new varieties. The lab can buy an extra day of research for $100 once per day. Track independence under **Accounts → Revolution**. Earn 20 of 25 marks, at least three in each category, reach $1,000,000 in business value and reserve $100,000 in free cash. After declaring, cover payroll, complete an export and hold the plaza on the final night.
+## Village visits and trade roads
+
+A visit takes you straight to the council flag during planning. Check the illustrated briefing for the task, attack strength, export share and benefit. Use **E** at the flag or **Tab** to reopen the council. Donate fresh crates from storage or the dock, plant fruit, or use the yellow work site for construction. Donated crates leave your export inventory. **B** opens local defenses. Choose **Defend** when ready. The first partnership needs a win against eight soldiers. Each additional partnership adds two. Rival villages require a successful challenge before they offer their mission.
+
+**Return to Platanera** resumes the same day. Retreat preserves completed work and the remaining opposition. You still need to defend your home that night. A save made during a peaceful visit resumes at home with village work preserved. Finish or retreat from a village fight before saving.
+
+Use **Republic → Villages** or **Operations → Logistics** to build a road, then send a cart. Road construction costs $50 plus $25 per started 100 m of the freight route. Export shares are reserved at settlement. The cart delivers the money to the partner and brings crates home. Keep the dock cart working so your exports can still sail.
+
+## Company progress
+
+Build a research bench and assign a botanist to develop new varieties. The lab can buy an extra day of research for $100 once per day. Track independence under **Republic → Revolution**. Earn 20 of 25 marks, at least three in each category, reach $1,000,000 in business value and reserve $100,000 in free cash. After declaring, cover payroll, complete an export and hold the plaza on the final night.
 
 **F5** saves, **F9** loads and **F8** restores the daily checkpoint. Village Defense uses `user://saves/village_defense.json` and `user://saves/village_defense_morning.json`. Exploration uses separate files in the same Godot data directory. Graphics settings are shared.
 
-Run the standalone checks in a disposable copy with `zsh tools/check_charter.zsh village_orders village_defense village_supply village_progress village_calendar village_yard village_journal village_scouts charter_calendars`. The progression check stages a late-game company and resolves combat programmatically.
+Run the standalone checks in a disposable copy with `zsh tools/check_charter.zsh village_orders village_defense village_supply village_progress village_calendar village_yard village_journal village_scouts village_visits village_visit_sites village_roads village_flanks charter_calendars`. The progression check stages a late-game company and resolves combat programmatically.
 
 ## Play the exploration campaign
 

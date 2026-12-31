@@ -69,6 +69,16 @@ func notice(title:String,details:String,queued:=false) -> void:
 	set_process(true)
 	_process(0.)
 
+# The player may click Visit while the matching telegram is still printing.
+# Keep the archived report and any unrelated alerts in the queue.
+func acknowledge_visit(village:String) -> void:
+	for i in range(waiting.size()-1,-1,-1):
+		if waiting[i][0]=="SCOUT REPORT" and (" found "+village+"   •") in waiting[i][1]:
+			waiting.remove_at(i)
+	if visible and news and headline.text=="SCOUT REPORT" and (" found "+village+"   •") in body.text:
+		elapsed=duration
+		_process(0.)
+
 func warn(cycle:Node,details:String):
 	record("TROOP WARNING",details)
 	news=false

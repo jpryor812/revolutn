@@ -62,7 +62,7 @@ static func eligible(g,k,i,stamp):
 static func price(v,g):
 	if v.owner>=0: return 300
 	var job=g.request_type(v)
-	if job=="plant": return 3*g.t.CRATE_PRICE
+	if job in ["plant","blight","wedding"]: return g.donation_size({"key":job})*g.t.CRATE_PRICE
 	if not g.BUILDS.has(job): return 0
 	var spec=g.BUILDS[job]
 	var total=0

@@ -895,7 +895,9 @@ func _pay(c: Dictionary, amount: int, label: String) -> void:
 		var share:=roundi(amount*rate*.01)
 		if share>0: town.civic.last_dividend_day=town.day
 		c.dividend=int(c.get("dividend",0))+share
-		if share>0: town.book(-share,"dividends","Revenue shares • "+c.buyer,key+":partners")
+		if share>0:
+			var booked=town.book(-share,"dividends","Revenue shares • "+c.buyer,key+":partners")
+			if booked and town.civic.has("estate"): Freight.reserve_shares(town,amount,share)
 		var red:=int(c.get("red_unpaid",0))
 		if red>0:
 			var red_rate:=1. if c.state=="done" else float(data().salvage)

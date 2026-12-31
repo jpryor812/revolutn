@@ -65,8 +65,10 @@ func start(count: int,near:=false,force_north:=false) -> Array:
 	var id:="ridge" if force_north or world.main.company.s.raid_north else "port"
 	return begin({id:count},false,near)
 
+const GARRISONS:=["garrison","dock_garrison","forest_garrison"]
 var garrison:=false
 var river:=false
+var forest:=false
 var _marched:=0               # how many have set out this raid, to share out the road and the hill
 const Pass=preload("res://scripts/world/ranch_pass.gd")
 const ROAD_END:=-16.          # hilltop-local: where the road comes out of the cut
@@ -76,10 +78,11 @@ func _on_road(who: Node3D,at: Vector2) -> bool:
 	return who.has_meta("road") and who.follow_pass and at.y<ROAD_END and who.errand.is_empty()
 var wave_limit:=40
 
-func begin(order: Dictionary,counter:=false,near:=false,resume: Dictionary={},kind:="") -> Array:
+func begin(order: Dictionary,counter:=false,near:=false,resume: Dictionary={},kind:="",initial_size:=0) -> Array:
 	if active or order.is_empty(): return []
 	active=true
-	garrison=kind in ["garrison","dock_garrison"]
+	garrison=kind in GARRISONS
+	forest=kind=="forest_garrison"
 	river=kind in ["river","dock_garrison"]
 	retake=counter
 	opening=not counter and town.civic.accepted and not town.civic.get("first_defense",true)
@@ -87,7 +90,7 @@ func begin(order: Dictionary,counter:=false,near:=false,resume: Dictionary={},ki
 	_arrived=false
 	targets=order.duplicate()
 	northern=targets.has("ridge")
-	sent=front.total(order)
+	sent=initial_size if initial_size>0 else front.total(order)
 	wave_limit=ceili(sent/(2. if sent<36 else 3.)) if garrison else int(front.rules.simultaneous)
 	combat_minutes=0.
 	started_at=world.clock.minute
@@ -117,7 +120,7 @@ func begin(order: Dictionary,counter:=false,near:=false,resume: Dictionary={},ki
 		reserves[id]=roles
 		if resume.has(id): reserves[id]=resume[id].duplicate()
 		if id=="port":
-			town.threat="dock" if river else "road"
+			town.threat="forest" if forest else ("dock" if river else "road")
 			town.set_alarm(true)
 		else: front.sites[id].town.alarm=true
 		made.append_array(reinforce(id,near))
@@ -125,11 +128,50 @@ func begin(order: Dictionary,counter:=false,near:=false,resume: Dictionary={},ki
 	sighted.emit(sent)
 	return made
 
+# Scatter each wave between the wooded slopes above and below the plaza
+# on both sides. Test the real navigation grid, including player buildings.
+func _forest_entries(count:int) -> Array[Vector2]:
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=hash("flanks/%d/%d/%d"%[world.main.day.river_seed,town.civic.estate.night,reserves.port.size()])
+	var points:Array[Vector2]=[]
+	var player:=_local(world.player)
+	var first:=rng.randi_range(0,3)
+	# The director assigns support and rushers to alternate slots. Cycle
+	# round the compass so each pair of opposites shares a role, instead
+	# of sending every rusher down one flank and every rifle team down the other.
+	const SECTORS:=[0,1,3,2]
+	for i in count:
+		var sector:int=SECTORS[(i+first)%4]
+		var side:=-1 if sector%2==0 else 1
+		var end:=-1 if sector<2 else 1
+		var best:=Vector2.INF
+		var gap:=INF
+		for attempt in 36:
+			var at:=VL.PLAZA+Vector2(side*rng.randi_range(35,40),end*rng.randi_range(16,48))
+			if not world.nav.is_open(at) or points.any(func(p): return p.distance_to(at)<2.5): continue
+			if attempt<24 and at.distance_to(player)<16.: continue
+			var path:PackedVector2Array=world.nav.path(at,VL.PLAZA)
+			# A completely walled plaza returns a partial route. Let soldiers
+			# approach the barrier and use their normal breach behavior.
+			var distance:=path[-1].distance_to(VL.PLAZA)
+			if distance<gap:
+				best=at
+				gap=distance
+			if gap<2. or attempt>=8: break
+		if not best.is_finite():
+			best=Vector2(world.nav._open_near(VL.PLAZA+Vector2(side*34,end*30)))
+		points.append(best)
+	return points
+
 func reinforce(id: String,near:=false) -> Array:
 	var group: Array=reserves[id]
 	var limit:=mini(wave_limit,maxi(1,int(front.rules.simultaneous)/targets.size()))
 	var engaged:=remaining(id)-group.size()
 	var count:=clampi(limit-engaged,0,group.size())
+	# Reload the exact survivors of the current wave before deploying reserves.
+	if group.is_empty(): return []
+	var restoring:=group[0] is Dictionary
+	if restoring: count=group.filter(func(row):return row is Dictionary).size()
 	if count==0: return []
 	var from:=VL.at(Vector2(0,-47 if opening else -76))
 	var route:Array=[VL.at(Vector2(0,-21))]
@@ -143,11 +185,28 @@ func reinforce(id: String,near:=false) -> Array:
 		from=world._on_ground(VL.DOCK)
 		route=[]
 		world.main.expedition.boat(from)
-	world.main.nights.flare(from,goal)
-	var made: Array=director.start_party(count,from,route,goal)
+	var entries:Array[Vector2]=[]
+	if forest:
+		route=[]
+		goal=VL.at(VL.PLAZA)
+		if restoring:
+			var pos:Array=group[0].pos
+			from=Vector3(pos[0],pos[1],pos[2])
+		else:
+			entries=_forest_entries(count)
+			from=world._on_ground(entries[0])
+			for j in mini(2,count): world.main.nights.flare(world._on_ground(entries[j]),goal)
+	else:
+		world.main.nights.flare(from,goal)
+	var made: Array=director.start_party(count,from,route,goal,forest)
 	for i in made.size():
 		var a: Node3D=made[i]
-		if id=="port":
+		if forest:
+			# These groups approach independently. A shared road column would
+			# prevent three quarters of them from engaging until the plaza.
+			a.column=false
+			if not restoring: a.global_position=world._on_ground(entries[i])+Vector3.UP*.15
+		elif id=="port":
 			# Most of them march down the road; one in four cuts over the hill beside it.
 			var back: float=(-47. if opening else -76.)-2.*(i/3)
 			var side:=0.
@@ -200,6 +259,8 @@ func reinforce(id: String,near:=false) -> Array:
 						town._move(c,"soldier")
 						c.soldier=a
 						s.crates.append(int(crate))
+		if forest and s.phase=="in" and not a.arrived:
+			a.errand=path_for("port",_local(a),VL.PLAZA)
 	return made
 
 func remaining(id: String) -> int:
@@ -888,7 +949,10 @@ func _on_knocked_out(who: Node, s: Dictionary) -> void:
 			var minute=int(day.raid_minute()) if is_finite(day.raid_minute()) else 1380
 			bag.next_attack=day.clock.day+minute/1440
 			bag.attack_time=minute%1440
-			bag.attack_route="River landing" if day.is_river() or (not day.second_pending() and day.dock_wave(bag.next_attack)) else "Plantation road"
+			if town.civic.has("estate"):
+				bag.attack_route=world.main.estate.route(bag.next_attack)
+			else:
+				bag.attack_route="River landing" if day.is_river() or (not day.second_pending() and day.dock_wave(bag.next_attack)) else "Plantation road"
 		report.orders_left=true
 
 ## A soldier who was going to get up and fight, but has had enough (alien.gd): he leaves his bag too.
@@ -919,7 +983,9 @@ func save_state() -> Dictionary:
 			var pos: Vector3=s.who.global_position
 			live[id].append({"slot":s.get("guard_slot",-1),"pos":[pos.x,pos.y,pos.z],"hp":s.who.health.health if s.who.is_alive() else s.who.health.max_health*.5,"arrived":s.who.arrived,"kind":s.kind,"revived":s.revived,"bottles":s.bottles,"taken":s.get("taken",false),"returning":s.phase=="home","captive":s.get("captive",""),"crates":s.crates.duplicate()})
 		live[id].append_array(reserves[id])
-	return {"raid_kind":("dock_garrison" if river else "garrison") if garrison else ("river" if river else ""),"active":active,"north":northern,"standing":standing(),"live":live,"retake":retake,"report":report.duplicate(true),"combat_minutes":combat_minutes,"started_at":started_at,"retreat":retreating,"turned":_turned}
+	var kind:="river" if river else ""
+	if garrison: kind="forest_garrison" if forest else ("dock_garrison" if river else "garrison")
+	return {"raid_kind":kind,"active":active,"north":northern,"standing":standing(),"live":live,"retake":retake,"report":report.duplicate(true),"combat_minutes":combat_minutes,"started_at":started_at,"retreat":retreating,"turned":_turned}
 
 func load_state(s: Dictionary) -> void:
 	for x in soldiers:
@@ -934,12 +1000,12 @@ func load_state(s: Dictionary) -> void:
 	if not s.get("active",false): return
 	# A save between the last knockout and the next AI tick still owes the
 	# defense result. Restore its empty garrison so _finish emits it once.
-	if int(s.get("standing",0))<=0 and not (town.civic.has("estate") and s.get("raid_kind","") in ["garrison","dock_garrison"]): return
+	if int(s.get("standing",0))<=0 and not (town.civic.has("estate") and s.get("raid_kind","") in GARRISONS): return
 	var order: Dictionary={}
 	for id in s.get("live",{}):
 		if s.live[id].size()>0: order[id]=s.live[id].size()
 	if order.is_empty(): order["ridge" if s.get("north",false) else "port"]=int(s.standing)
-	begin(order,s.get("retake",false),false,s.get("live",{}),s.get("raid_kind",""))
+	begin(order,s.get("retake",false),false,s.get("live",{}),s.get("raid_kind",""),int(s.get("report",{}).get("sent",0)))
 	combat_minutes=float(s.get("combat_minutes",0.))
 	started_at=float(s.get("started_at",world.clock.minute))
 	report.merge(s.get("report",{}),true)

@@ -52,7 +52,8 @@ func _input(event: InputEvent) -> void:
 			var notice=league.notices.pop_front()
 			mission_notice.hide()
 			get_viewport().set_input_as_handled()
-			league.ui.show("Council",notice.village)
+			if main.standalone: main.estate.visits.show_council()
+			else: league.ui.show("Council",notice.village)
 			return
 	if event is InputEventJoypadButton and event.button_index == Pad.TRIANGLE and event.pressed and not target.is_empty() and not _busy():
 		_tapped = true
@@ -182,6 +183,10 @@ func options(at: Vector2) -> Array:
 	var turrets: Node = main.campaign.turrets
 	if turrets.gun:
 		return [{"key": "turret_leave", "text": turrets.prompt(), "at": at, "reach": 1.0, "hold": 0.0, "do": turrets.leave}]
+	if main.standalone and main.estate.visits.active():
+		main.estate.visits.interactions(add)
+		main.campaign.interactions(add)
+		return out
 	if world.carried > 0:
 		turrets.interactions(add)
 		if town.plot_owned and VL.FIELD.grow(2).has_point(at) and town.plants().size()+town.suckers < town.capacity():

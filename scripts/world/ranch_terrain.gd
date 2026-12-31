@@ -441,7 +441,19 @@ func _build_ground() -> void:
 			_build_ground_chunk(origin,res)
 	ground_lod.finish(ground_material)
 
-func _build_ground_chunk(origin: Vector2, resolution: int) -> void:
+# The standalone map normally stops at the home perimeter. Only load
+# missing heightfields around the scouted square for the duration of a visit.
+func visit_ground(at:Vector2,host:Node3D) -> void:
+	var center=((at-REGION.position)/CHUNK).floor()*CHUNK+REGION.position
+	for z in range(-5,6):
+		for x in range(-5,6):
+			var origin=center+Vector2(x,z)*CHUNK
+			var mid=origin+Vector2.ONE*CHUNK*.5
+			if not REGION.has_point(mid) or mid.length_squared()<=480.*480.: continue
+			var distance=mid.distance_to(at)
+			_build_ground_chunk(origin,32 if distance<150. else 8,host)
+
+func _build_ground_chunk(origin: Vector2, resolution: int,host:Node3D=null) -> void:
 	var spacing := CHUNK / resolution
 	# The region's outermost chunks hang a deep skirt behind the backdrop.
 	var outer := origin.x <= REGION.position.x or origin.y <= REGION.position.y or origin.x + CHUNK >= REGION.end.x or origin.y + CHUNK >= REGION.end.y
@@ -509,8 +521,9 @@ func _build_ground_chunk(origin: Vector2, resolution: int) -> void:
 	visual.position = Vector3(origin.x, 0, origin.y)
 	if resolution < 64:
 		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(visual)
-	ground_lod.record(visual,origin,resolution,arrays,REGION.position)
+	var parent=host if host else self
+	parent.add_child(visual)
+	if not host: ground_lod.record(visual,origin,resolution,arrays,REGION.position)
 	var data := PackedFloat32Array()
 	for iz in range(1, side - 1):
 		data.append_array(h.slice(iz * side + 1, iz * side + side - 1))
@@ -525,7 +538,7 @@ func _build_ground_chunk(origin: Vector2, resolution: int) -> void:
 	collision.scale = Vector3(spacing, 1, spacing)
 	body.position = Vector3(origin.x + CHUNK * .5, 0, origin.y + CHUNK * .5)
 	body.add_child(collision)
-	add_child(body)
+	parent.add_child(body)
 
 ## What the ground is made of, for the shader. r: wet, g: sand, b: jungle floor, a: bare earth.
 func _ground_kind(p: Vector2, h: float) -> Color:
