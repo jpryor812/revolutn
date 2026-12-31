@@ -1,12 +1,12 @@
 extends Node
-## A continuous 24-hour clock. One game hour lasts 60 seconds at normal speed.
+## A continuous 24-hour clock. One game hour lasts 40 seconds at normal speed.
 
 signal minute_passed(day: int, minute_of_day: int)
 signal hour_reached(day: int, hour: int)
 signal day_started(day: int)
 signal advanced
 
-const REAL_SECONDS_PER_GAME_MINUTE := 1.0
+const REAL_SECONDS_PER_GAME_MINUTE := 2.0 / 3.0
 const DUSK := 20.0
 const DAY_START_HOUR := 6
 

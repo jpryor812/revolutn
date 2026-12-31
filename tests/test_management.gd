@@ -64,6 +64,7 @@ func run() -> void:
 	var tree: Dictionary = m.town.plants()[0]
 	tree.growth = 1.0
 	m.town._restage(tree)
+	m.town.set_facilities({"warehouse":1})
 	m.town.put_crate(m.town.harvest(tree.i),VL.STOREHOUSE)
 	m.town.earmark()
 	await key(KEY_TAB)
@@ -80,9 +81,9 @@ func run() -> void:
 	check(Engine.time_scale==.5 and not paused,"Resume half speed")
 	await key(KEY_SPACE)
 	await process_frame
-	main.story._set_job("lupe","guard")
+	main.story._set_job("lupe","miner")
 	main.story.card.close()
-	check(paused and m.town.hired().size()==1,"Crew assignment respects pause")
+	check(paused and m.town.hired().size()==12 and m.town.person("lupe").job=="miner","Crew assignment respects pause")
 	await process_frame
 	var plot:int=m.town.next_free_plot()
 	m.inspect("Field",plot)
@@ -117,6 +118,7 @@ func run() -> void:
 	for i in m.build.pieces.size():
 		if m.build.pieces[i].id == "barricade": m.desk.choose(i-m.build.selected)
 	m.town.stock.add("wood",60)
+	m.town.stock.add("scrap_metal",1) # Charter founders bring no metal. One barricade needs one piece.
 	var count: int = main.build_grid.all_pieces().size()
 	var xp_before=main.campaign.community.progress().xp
 	for i in 12:
@@ -150,6 +152,7 @@ func run() -> void:
 	await create_timer(.85).timeout
 	m.set_speed(4)
 	await create_timer(2.4).timeout
+	main.day.clock.advance(1439.-main.day.clock.minute)
 	check(not main.story.card.is_open and main.day.paid and m.town.wages_due()==0,"Payday runs without interruption")
 	main.day.clock.advance(1441-main.day.clock.minute)
 	await process_frame

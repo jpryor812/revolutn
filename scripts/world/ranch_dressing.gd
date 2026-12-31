@@ -12,7 +12,7 @@ func _init() -> void:
 func attach(game: Node, _terrain: Node3D) -> void:
 	var mounts := {
 		"supper":"Homestead_Floor_2_3", "crockery":"Homestead_Side_0_1_0",
-		"kitchen_ribs":"House_Roof_1_3_0", "stable_ribs":"Barn_Roof_-1_0_3_0",
+		"kitchen_ribs":"House_Roof_1_3_0",
 
 	}
 	for item in mounts:
@@ -35,10 +35,6 @@ const FITTINGS := {
 	"calendar": ["Homestead_Side_0_1_2", -17.87, 1.95, 60.35, PI * .5, 50],
 	"wall_map": ["Homestead_Side_0_-1_2", -6.13, 2.0, 61.2, -PI * .5, 60],
 	"portrait": ["House_Gable_1", -11.0, 2.1, 63.87, PI, 70],
-	"store_loft": ["Hayloft_Floor_3_0", 14.0, 0.0, 60.0, 0.0, 90],
-	"tally_board": ["Barn_Gambrel_1", 14.0, 1.75, 67.88, PI, 70],
-	"store_awning": ["Barn_DoorRail", 14.0, 3.72, 51.72, PI, 0],
-	"ridge_vent": ["Barn_Roof_-1_0_1_0", 14.0, 10.95, 55.6, 0.0, 0],
 	"sign_oficina": ["Porch_Post_Timber_002", -11.0, 3.32, 53.62, PI, 0],
 }
 var fan: MeshInstance3D

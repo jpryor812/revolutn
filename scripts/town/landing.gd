@@ -2,7 +2,7 @@ extends Node3D
 ## Launches finish their approach even when the last passenger has fled.
 const Coast=preload("res://scripts/town/coastal_art.gd")
 const Art=preload("res://scripts/town/town_art.gd")
-const PASSENGERS=25
+const PASSENGERS=15
 var boats:=[]
 var crew:=[]
 var g

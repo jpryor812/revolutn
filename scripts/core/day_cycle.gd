@@ -1,15 +1,15 @@
 extends Node
-## Wages settle at midnight. The clock rolls over at midnight without moving the player.
+## Wages settle at 23:59. The clock rolls over at midnight without moving the player.
 
 signal announce(message: String, seconds: float)
 signal bugle(count: int)          ## dust on the north road: about 15 minutes to go
-signal payday                     ## midnight: the books
+signal payday                     ## close the books at 23:59
 signal morning(day: int)
 
 const GameClock = preload("res://scripts/core/game_clock.gd")
 const CombatData = preload("res://scripts/combat/combat_data.gd")
 const START_HOUR := 6.0           # you step off the ship
-const PAYDAY := 0
+const PAYDAY := 1439
 const HOME_RADIUS := 190.0        # the village, its road and the dock
 const WAIT_SPEED := 6.0
 const MARCH_MINUTES := 9.0        # from forming up to the bridge
@@ -30,9 +30,9 @@ func simulating() -> bool:
 func event_target(rows:Array) -> Dictionary:
 	var start:float=clock.day*1440.+clock.minute
 	var next:float=clock.day*1440.+PAYDAY+(1440 if clock.minute>=PAYDAY else 0)
-	var title:="midnight accounts"
+	var title:="11:59 pm accounts"
 	if world and world.town.civic.get("bay","")=="home" and not world.town.trade.open_contracts().is_empty():
-		return {"at":next,"name":"midnight • first export"}
+		return {"at":next,"name":"11:59 pm • first export"}
 	for row in rows:
 		if row.get("pending",false): continue
 		var due:=floorf(start)+float(row.left)
@@ -73,7 +73,7 @@ var warned := false
 var night_warned:=false
 var night_done:=false
 var raided := false               # today's raid has set out
-var paid := true
+var paid := false
 ## Off for --no-day, tests and free play: no raids, no payday.
 var events := true
 var _wait_until := 0.0
@@ -95,7 +95,7 @@ func bind(town_world: Node3D) -> void:
 var river_seed:=randi()
 var last_rush:=-1
 var last_garrison:=0
-## The opening: the scouts on day 1, 8 troops at 11 pm on day 2, then the first garrison on day 4
+## Scouts in the prologue, then the first garrison on day 4
 ## and one every third day after. River rushes only start after the first garrison.
 const SECOND_DAY:=2
 const SECOND_SIZE:=8
@@ -110,7 +110,8 @@ func second_day() -> int:
 
 func release_prologue() -> void:
 	# Preserve a full warning if the first receipt lands after the evening bugle.
-	world.town.civic.second_day=maxi(SECOND_DAY,clock.day+int(clock.minute>=1350.))
+	second_done=true
+	if garrison_day()==clock.day and clock.minute>=1350.: last_garrison=clock.day
 
 ## What you know about the next attack, from the orders taken off soldiers (0 nothing, 1 the
 ## follow-up attack, 2 the garrison).
@@ -135,7 +136,7 @@ func troops_due() -> Dictionary:
 		return {"title":"Troops return in","left":ceili((second_day()-clock.day)*1440+1380-clock.minute)}
 	if first_due!=-2: return {}
 	if is_river(): return {"title":"River attack in","left":ceili(raid_minute()-clock.minute)}
-	return {"title":"Garrison attacks in","left":ceili((garrison_day()-clock.day)*1440+1380-clock.minute)}
+	return {"title":"Dock raid in" if dock_wave(garrison_day()) else "Road raid in","left":ceili((garrison_day()-clock.day)*1440+1380-clock.minute)}
 
 ## "" until you've read their orders. Then the follow-up attack, then the garrison.
 func countdown() -> String:
@@ -147,19 +148,37 @@ func countdown() -> String:
 		return "Troops return in %dh %dm"%[soon/60,soon%60]
 	if first_due!=-2: return ""
 	var left:=maxi(0,ceili((garrison_day()-clock.day)*1440+1380-clock.minute))
-	return "Garrison in %dd %dh %dm"%[left/1440,(left/60)%24,left%60]
+	return ("Dock raid in %dd %dh %dm" if dock_wave(garrison_day()) else "Road raid in %dd %dh %dm")%[left/1440,(left/60)%24,left%60]
 
-func river_time(week:int) -> int:
+func dock_wave(day:int) -> bool:
+	return posmod(river_seed+int((day-FIRST_GARRISON)/3.),2)==1
+
+func river_times(week:int) -> Array:
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=river_seed+week
-	var d:=week*7+rng.randi_range(2 if week==0 else 1,7)
-	while d>=FIRST_GARRISON and (d-FIRST_GARRISON)%3==0: d+=-1 if d==week*7+7 else 1
-	return (d-1)*1440+rng.randi_range(1260,1680)
+	var nights:=[]
+	var events_at:=[]
+	for day in range(week*7+1,week*7+8):
+		if day>=FIRST_GARRISON and (day-FIRST_GARRISON)%3!=0: nights.append(day)
+	for j in mini(nights.size(),rng.randi_range(1,2)):
+		var day:int=nights.pop_at(rng.randi_range(0,nights.size()-1))
+		events_at.append((day-1)*1440+rng.randi_range(1200,1400))
+	events_at.sort()
+	return events_at
+
+func river_time(week:int) -> int:
+	var start:int=(clock.day-1)*1440
+	for stamp in river_times(week):
+		if stamp>=start and stamp>last_rush: return stamp
+	return 2147483647
 
 func river_week() -> int:
-	var w:=maxi(last_rush+1,(clock.day-1)/7-1)
-	while river_time(w)<(clock.day-1)*1440: w+=1
-	return w
+	var week:int=(clock.day-1)/7
+	if river_time(week)==2147483647: week+=1
+	return week
+
+func skirmish_size() -> int:
+	return 4+posmod(river_seed+river_time(river_week()),5)
 
 func is_river() -> bool:
 	return first_due==-2 and last_garrison>0 and river_time(river_week())<(garrison_day()-1)*1440+1380
@@ -189,7 +208,7 @@ func _dispatch() -> void:
 	if co and (co.front.lost or co.competition.won): return
 	var river:=is_river()
 	var second:=second_pending()
-	var n:int=6 if first_due>=0 else (SECOND_SIZE if second else (6+river_week()*2 if river else int(co.front.strength(clock.day)) if co else world.town.raid_size()))
+	var n:int=6 if first_due>=0 else (SECOND_SIZE if second else (skirmish_size() if river else int(co.front.strength(clock.day)) if co else world.town.raid_size()))
 	if not warned:
 		warned=true
 		if co: co.s.raid_north=false
@@ -201,9 +220,9 @@ func _dispatch() -> void:
 		if second:
 			second_done=true
 			if garrison_day()==clock.day: last_garrison=clock.day
-		elif river: last_rush=river_week()
+		elif river: last_rush=river_time(river_week())
 		else: last_garrison=clock.day
-	if co: world.raid.begin({"port":n},false,false,{},"river" if river else ("second" if second else ("garrison" if first_due==-2 else "tutorial")))
+	if co: world.raid.begin({"port":n},false,false,{},"river" if river else ("second" if second else (("dock_garrison" if dock_wave(clock.day) else "garrison") if first_due==-2 else "tutorial")))
 	else: world.raid.start(n)
 
 ## Sets the clock without running through what happens in between.
@@ -230,9 +249,11 @@ func _process(_delta: float) -> void:
 func _on_minute(_day: int, m: int) -> void:
 	if not events or world == null:
 		return
-	if m==1439 and world.has_method("advance_books"):
+	if m==PAYDAY and not paid:
 		# Finish receipts on the old date even if this frame crosses midnight.
-		world.advance_books()
+		if world.has_method("advance_books"): world.advance_books()
+		paid=true
+		payday.emit()
 
 func _rollover(number: int) -> void:
 	if raided and first_due>=0: first_due = -2.0
@@ -241,11 +262,9 @@ func _rollover(number: int) -> void:
 	night_done=false
 	night_warned=false
 	raided = false
+	if events and world and not paid: payday.emit()
 	paid = false
 	if world and world.has_method("rollover"): world.rollover()
-	if events and world:
-		paid=true
-		payday.emit()
 	if not simulating(): stop_waiting()
 	morning.emit(number)
 
@@ -259,7 +278,7 @@ func next_event() -> Array:
 	var now: float = clock.minute
 	if not events or raid_minute() == INF:
 		return []
-	if not paid and PAYDAY<bugle_minute(): return [PAYDAY,"wages at midnight"]
+	if not paid and PAYDAY<bugle_minute(): return [PAYDAY,"wages at 11:59 pm"]
 	if next_march()<=1440 and (warned or not is_river()): return [next_march() if warned else bugle_minute(),"the raid"]
 	return [1440.0,"midnight"]
 
@@ -306,4 +325,4 @@ func load_state(s: Dictionary) -> void:
 	clock.minute = float(s.get("minute", START_HOUR * 60.0))
 	warned = bool(s.get("warned", false))
 	raided = bool(s.get("raided", false))
-	paid = true
+	paid = clock.minute >= PAYDAY

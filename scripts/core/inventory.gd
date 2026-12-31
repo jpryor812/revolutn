@@ -9,9 +9,8 @@ const Content = preload("res://scripts/core/content.gd")
 var MATERIALS: Dictionary = {}
 
 
-## Day 1 starts nearly empty: the wood, stone and metal for defenses come from scrapping
-## the fallen windmill, the caved-in well and the torn barn roof.
-const STARTING := {"wood": 6, "scrap_metal": 4, "cloth": 4, "leather": 2}
+## The charter funds construction. Find metal in ruins, buy it from Hale or trade.
+const STARTING := {"wood": 5, "stone": 5, "scrap_metal": 5, "cloth": 4, "leather": 2}
 
 func _init() -> void:
 	for m in Content.materials():

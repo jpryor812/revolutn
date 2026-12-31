@@ -190,10 +190,13 @@ func run():
 	check(not mine.inside and mine.q.saved and mine.v.owner==-1,"Offer can be deferred")
 	p.global_position=m.company.scene.point(g.place(7))+Vector3.UP*.2
 	g.interact(7)
-	check(m.story.card.choose("Sign partnership"),"Sign by flag")
+	check(m.story.card.choose("Start defense"),"Request defense by flag")
 	m.story.card.close()
 	var village=mine.v
 	mine.sign_contract()
+	check(village.owner==-1 and village.get("paid",false) and village.defense_at==g.now()+60,"Rescue followed by an hour to prepare")
+	g._fights[4]=[]
+	g._village_fights()
 	check(village.owner==0 and village.picks[0].talent=="miner" and village.picks[0].name==mine.CREW[0],"Rescued miner on real roster")
 	g.pick(village,0)
 	g.welcome(village)

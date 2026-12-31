@@ -21,10 +21,14 @@ static func test(t,o,active,fit):
 	if last<tr.next_sailing(): return ["The final departure has passed. Changes now cannot recover this order."]
 	if o.id==-1 and "guards" in fit.reason: return ["The first export requires one farmer and two guards. Review their jobs in Hiring."]
 	var level=int(tr.port(o.port).get("level",1))
-	if tr.sales_level()<level: return ["This port requires a level %d salesperson. Current level %d."%[level,tr.sales_level()]]
+	if not tr.charter() and tr.sales_level()<level: return ["This port requires a level %d salesperson. Current level %d."%[level,tr.sales_level()]]
 	if not active and o.id!=-1 and not o.get("competitive",false):
 		var lock=tr.sign_problem(o.id)
 		if lock!="" and lock!=tr.berth_problem(o): return [lock]
+	if tr.charter():
+		var spaces=int(o.get("daily",o.crates))-t.storage_limit()
+		if spaces>0: return ["Add %d storage spaces in Production. Loaded crates use the same space until the entire convoy departs."%spaces]
+		if not t.Freight.dock_open(t): return ["Restore the dock before assigning another vessel."]
 	var sim=Preview.snapshot(t)
 	if o.get("competitive",false) and not active and sim.trade.contract(o.id).is_empty():
 		sim.trade.offers.push_front(o.duplicate(true))
@@ -37,7 +41,7 @@ static func test(t,o,active,fit):
 	# Try one additional ship per class. Report a solution only if all deadlines fit.
 	for kind in tr.CLASSES:
 		var price=tr.boat_price(kind)
-		if space<=0 or not price: continue
+		if space<=0 or not price or (tr.charter() and tr.boat_problem(kind)!=""): continue
 		fleet.append(kind)
 		if fits(sim,o,active):
 			var daily=sim.trade.daily_cost(tr.next_sailing())-tr.daily_cost(tr.next_sailing())
@@ -63,7 +67,7 @@ static func test(t,o,active,fit):
 	if strain=="Gros Michel": strain=""
 	if strain!="" and strain not in t.civic.get("varieties",[]): return lines+["Hale sells this variety after research."]
 	var name="Gros Michel" if strain=="" else strain
-	var gap=int(fit.left)
+	var gap=int(fit.get("short",fit.left))
 	var deadline=last
 	# Shared shortages only combine if the same fruit satisfies both buyers.
 	var combined=sim.trade.capacity_plan({} if active else o)
@@ -71,7 +75,7 @@ static func test(t,o,active,fit):
 		if signed.id==o.id or combined[signed.id].left<=0: continue
 		if not tr.matches({"strain":strain},signed):
 			return lines+["The signed %s order also needs a different variety. Check its Details before combining loads."%signed.city]
-		gap+=combined[signed.id].left
+		gap+=combined[signed.id].get("short",combined[signed.id].left)
 		deadline=minf(deadline,tr.last_sailing(signed))
 	if gap<=0: return lines+["Review the other signed orders and vessel assignments in Manifest."]
 	if o.has("daily"):

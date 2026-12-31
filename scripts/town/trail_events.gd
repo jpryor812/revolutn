@@ -80,6 +80,13 @@ func setup(owner_ex):
 			if q.has(key): q[key]=int(q[key])
 	if data.has("convoy"):
 		for key in ["kind","route","dir","left"]: data.convoy[key]=int(data.convoy[key])
+	if data.get("charter",false):
+		# Preserve jobs the player already accepted without generating more.
+		if not data.has("trails"): data.trails=[]
+		for q in data.trails:
+			if q.stage==0: q.stage=3
+		build_signs()
+		return
 	if not data.has("trails"):
 		data.trails=[]
 		var spots=roadside_spots()
@@ -110,6 +117,7 @@ func roadside_spots():
 
 # Reopen at most one small job per morning, at another bend and out of view.
 func new_day(day):
+	if data.get("charter",false): return
 	if not m.company.competition.active: return
 	var spots=roadside_spots()
 	spots.shuffle()
@@ -641,9 +649,10 @@ func _process(dt):
 	if refresh_in>0: return
 	refresh_in=.28
 	if data.has("freight") and time()>=data.freight.due:
+		var overflow=t.storage_free()<int(data.freight.n)
 		ex.recover(int(data.freight.n),"store")
 		data.erase("freight")
-		m.hud.toast("Recovered fruit reached the warehouse")
+		m.hud.toast("No space • extra crates on the ground at the yard" if overflow else "Recovered fruit reached the warehouse")
 	if not m.company.competition.active: return
 	if data.has("sign_hint"):
 		var hint=data.sign_hint

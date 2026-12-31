@@ -66,7 +66,7 @@ func steps() -> Array:
 			var spot: int = t.next_free_plot()
 			out.append(["store",false,"Plant now, sell later • Hold E at an empty mound to plant this crate. Once the grove is restored you can sell harvests.", VL.at(t.plots[spot].pos if spot >= 0 else VL.STOREHOUSE)])
 		else:
-			out.append(["store",false,"Hold E at an empty mound to plant, E at the warehouse to store or at the pier to sell", VL.at(VL.STOREHOUSE)])
+			out.append(["store",false,"Hold E at an empty mound to plant, E at the warehouse to store for the dock cart", VL.at(VL.STOREHOUSE)])
 	elif request=="chencho" and not q.heard(request) and not t.civic.get("looted", false) and not t.civic.drops.is_empty():
 		var near: Dictionary = t.civic.drops[0]
 		for bag in t.civic.drops:
@@ -88,12 +88,12 @@ func steps() -> Array:
 		var i: int = t.next_free_plot()
 		if i >= 0:
 			out.append(["plant",false,"Hold E at a mound or let a farmer plant • %d crates reserved" % t.suckers,VL.at(t.plots[i].pos)])
-	elif t.plants().size() < 4 and t.count("store") > 0:
-		out.append(["grove",false,"L • Reserve a crate to replant" + (", or carry it to the dock to sell." if t.civic.get("shipping", true) else ". Plant now: once the grove is restored you can sell harvests."),VL.at(VL.STOREHOUSE)])
-	elif t.plants().size() < 4 and t.count("store") == 0 and t.count("cart") == 0:
+	elif t.plants().size() < int(t.civic.get("grove_target",4)) and t.count("store") > 0:
+		out.append(["grove",false,"L • Reserve a crate to replant" + (", or send it to the dock by cart." if t.civic.get("shipping", true) else ". Plant now: once the grove is restored you can sell harvests."),VL.at(VL.STOREHOUSE)])
+	elif t.plants().size() < int(t.civic.get("grove_target",4)) and t.count("store") == 0 and t.count("cart") == 0:
 		out.append(["harvest",false,"L • Restore the grove. Assign farmers in Hiring.", VL.at(VL.FIELD.get_center())])
 	elif not t.cart.built:
-		out.append(["cart",false,"Build the horse cart in the yard • 12 wood, 4 metal, $15",VL.at(VL.CART_YARD)])
+		out.append(["cart",false,"Build the horse cart in the yard • 12 wood, 4 metal, $30",VL.at(VL.CART_YARD)])
 	else:
 		out.append(["payday",false,"Cross two crates in L with a level 3 farmer • Ship Sun Gold for a premium",VL.at(VL.CART_YARD)])
 	return out

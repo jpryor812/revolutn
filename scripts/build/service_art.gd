@@ -15,6 +15,10 @@ static func make(host:Node3D,id:String,ghost:Material) -> Array:
 	match id:
 		"rack","industrial","warehouse","extension","depot","icehouse","ice_hold","vents","compost","research_bench":
 			Workshop.store(root,id)
+			var sizes=preload("res://scripts/build/piece_catalog.gd").STORE_SIZES
+			if sizes.has(id):
+				var scale_by:Vector3=sizes[id]/Vector3(1.94,2.24,1.9)
+				for part in root.get_children(): part.transform=part.transform.scaled(scale_by)
 		"stand","rum","canoe","arms","bakery","chips":
 			Workshop.market(root,id)
 		"road":

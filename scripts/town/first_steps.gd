@@ -5,6 +5,7 @@ const Body=preload("res://scripts/build/buildable.gd")
 const Catalog=preload("res://scripts/build/piece_catalog.gd")
 const Guest=preload("res://scripts/town/bystander.gd")
 var game:Node
+var frontage=preload("res://scripts/town/office_front.gd").new()
 var family:=Node3D.new()
 var lot:=Node3D.new()
 var rings:Dictionary={}
@@ -30,23 +31,27 @@ func label(parent:Node3D,at:Vector3,words:String) -> Label3D:
 
 func setup(owner_game:Node) -> void:
 	game=owner_game
+	add_child(frontage)
 	add_child(family)
 	add_child(lot)
 	glow.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 	glow.albedo_color=Color("48ff76")
 	var rock:Node3D=game.works.site(VL.BOULDER,self)
 	game.works.solid(rock,Vector3(2.7,1.22,1.65))
-	for i in 3:
-		var stone:=MeshInstance3D.new()
-		var mesh:=SphereMesh.new()
-		mesh.radial_segments=7
-		mesh.rings=4
-		stone.mesh=mesh
+	# Keep the three stones inside the original cover silhouette. The flat face
+	# and the two broken shoulders use the same geology as the pass.
+	var land = game.world._terrain
+	for spec in [
+			[1,Vector3(-.83,.30,0),Vector3(.78,.59,.83),-.38],
+			[0,Vector3(0,.41,0),Vector3(.96,.72,.86),.18],
+			[2,Vector3(.87,.31,0),Vector3(.72,.54,.86),.65],
+			[2,Vector3(-.85,.08,.74),Vector3(.35,.22,.28),1.28],
+			[0,Vector3(.55,.05,-.81),Vector3(.43,.23,.24),.35]]:
+		var stone := MeshInstance3D.new()
+		stone.mesh = land.WORN[spec[0]]
+		stone.material_override = land.stone_material
+		stone.transform = Transform3D(Basis(Vector3.UP,spec[3]).scaled(spec[2]),spec[1])
 		rock.add_child(stone)
-		stone.scale=Vector3(1.84,1.05,2.15)
-		stone.position=Vector3((i-1)*.83,.29 if i!=1 else .45,0)
-		stone.rotation.z=.16*(i-1)
-		stone.material_override=Art.mat(["74736a","8e887b","827e70"][i])
 	sign=label(rock,rock.global_position+Vector3.UP*2.2,"X   •   COVER")
 	work=label(self,game.world._on_ground(VL.CHAPEL+Vector2(6,0))+Vector3.UP*3.8,"")
 	# Nico and Nena sit on the plaza bench with what they saved from the fire.
@@ -77,6 +82,7 @@ func _process(dt:float) -> void:
 	timer-=dt
 	if timer>0: return
 	timer=.2
+	frontage.update_front(game)
 	var t:RefCounted=game.town
 	var c:Dictionary=t.civic
 	var request:String=game.current()
@@ -87,11 +93,13 @@ func _process(dt:float) -> void:
 		for i in 2:family.get_child(i*2).label.text=game.town.person(["nico","nena"][i]).name
 	lot.visible=request=="alcazar" and game.quests.heard("alcazar") and not game.quests._house_ready()
 	var left:=ceili(c.get("repair_until",0.)-t.day*1440.-t.minute)
-	work.text="Chapel repairs   %dh %02dm"%[left/60,left%60] if left>0 else ""
+	work.text="Building church   %dh %02dm"%[left/60,left%60] if left>0 else ""
+	if game.main.story.has("raid_1") and not c.projects.has("church"): work.text="E • Build church  $180"
 	if left<=0 and c.has("repair_until"):
 		c.erase("repair_until")
 		game.works.refresh()
-		game.main.hud.toast("Chapel repairs complete")
+		game.quests.finish("remedios")
+		game.world.nav.rescan()
 	for q in t.plots:
 		var show_ring:bool=game.world.carried>0 and t.plot_owned and t.plants().size()+t.suckers<t.capacity() and t.available(q.i)
 		if show_ring and not rings.has(q.i):

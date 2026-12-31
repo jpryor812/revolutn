@@ -24,7 +24,14 @@ func open_vote(v,challenger):
 	wait_days(3)
 
 func settle(v,challenger):
-	check(Councils.settle(g,v) and v.owner==challenger and not Councils.settle(g,v),"Council changes hands only once")
+	check(Councils.settle(g,v) and not Councils.settle(g,v),"Council vote resolves once")
+	if challenger==0:
+		check(v.owner==-1 and v.tasks.size()==1 and not g.buy_village(v) and not Freight.active(t).has(v.site),"Vote reserves a task without freight rights")
+		v.tasks[0].done=true
+		check(g.buy_village(v) and v.defense_at==g.now()+60 and v.defenders==8,"Winning a vote still requires the first defense")
+		g._fights[g.s.villages.find(v)]=[]
+		g._village_fights()
+	check(v.owner==challenger,"Council changes hands after defense")
 
 func access():
 	var v=g.s.villages[0]
@@ -75,7 +82,12 @@ func access():
 	var rival_turn=preload("res://scripts/town/rivals.gd")
 	rival_turn.morning(g.race,t.day,1)
 	rival=g.s.firms[1]
-	check(not t.civic.toll_credits.has("1") and rival.history[str(t.day)]==rival.income+price-rival.expenses,"Rival collects exactly one transit credit")
+	check(t.civic.toll_credits.get("1",0)==price,"Credit waits for close")
+	var books=preload("res://scripts/town/rival_ledger.gd")
+	var supplies=rival.materials
+	books.advance(t,rival,t.day*1440.-1.)
+	books.advance(t,rival,t.day*1440.-1.)
+	check(not t.civic.toll_credits.has("1") and rival.history[str(t.day)]==rival.income+price-rival.expenses-supplies,"Rival collects exactly one transit credit")
 	var cash=rival.cash
 	rival_turn.morning(g.race,t.day,1)
 	check(rival.cash==cash,"Second morning call cannot replay transit payment")
@@ -91,6 +103,7 @@ func access():
 	if not t.civic.track.has(home):return
 	var cost=t.civic.track[home].cost
 	check(g.race.finances(0).assets==before+cost,"Owned extension counts once")
+	t.set_facilities({"warehouse":1})
 	var rig=Freight.routes(t)[id]
 	t.hire("chencho","farmer")
 	check(Freight.set_stops(t,id,[home]) and Freight.assign(t,id,"chencho"),"Train driver starts service on the owned branch")

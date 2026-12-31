@@ -14,6 +14,8 @@ uniform sampler2D height_a : filter_linear_mipmap, repeat_enable; // grass, eart
 uniform sampler2D height_b : filter_linear_mipmap, repeat_enable; // sett, rock, broad noise
 uniform sampler2D masks : filter_linear, repeat_disable; // path, plaza, field, shade
 uniform sampler2D masks2 : filter_linear, repeat_disable; // dry crown, damp shade, flower drifts, wheel ruts
+uniform sampler2D council_mask : hint_default_black, filter_linear, repeat_disable;
+uniform vec4 council_rect = vec4(0.);
 uniform vec3 port = vec3(0.0);
 uniform vec4 mask_area = vec4(0.0, 0.0, 1.0, 1.0);
 // The part of the painted field that is tilled now (world x0, z0, x1, z1): the starting patch,
@@ -86,11 +88,28 @@ void fragment(){
 		vec3 fine = texture(rock_tex, q.zy * 2.3 + .4).rgb * w.x + texture(rock_tex, q.xz * 2.3 + .4).rgb * w.y + texture(rock_tex, q.xy * 2.3 + .4).rgb * w.z;
 		base = mix(base, fine, .45) * vec3(1.12, 1.06, .96);
 		base *= mix(.62, 1.12, smoothstep(-.4, .75, n.y));
-		float moss = smoothstep(.28, .72, n.y + (broad(p * .31) - .5) * 1.1 + (fine.g - .2) * .5);
-		vec3 green = texture(grass_tex, p * .55).rgb * vec3(.92, 1.0, .72);
-		float bare = max(climate.x,climate.w);
-		base *= mix(vec3(1.),vec3(1.23,1.02,.81),climate.x);
-		base = mix(base, green, moss * (.82-.66*bare));
+		// Thin weathered ledges follow the bedding through a whole outcrop.
+		// Short, interrupted veins stay on exposed faces, below the moss line.
+		float relief = texture(height_b, q.zy).g * w.x + texture(height_b, q.xz).g * w.y
+			+ texture(height_b, q.xy).g * w.z;
+		float bed = wp.y + dot(wp.xz, vec2(.14,-.065)) + .48*mid + .19*relief;
+		float layer = broad(vec2(dot(p,vec2(.17,.07)),bed*1.42));
+		float vein = smoothstep(.63,.76,layer) * smoothstep(.36,.60,relief);
+		base *= mix(vec3(.71,.77,.87),vec3(1.21,1.05,.88),smoothstep(.24,.71,layer));
+		base += vec3(.14,.105,.065)*vein;
+		float moss = smoothstep(.48,.81,n.y + (broad(p*.31)-.5)*1.28 + (relief-.5)*.80);
+		moss *= 1.0 - .83*max(climate.x,climate.w);
+		vec3 green = texture(grass_tex, p*.55).rgb * mix(vec3(.58,.77,.53),vec3(1.24,1.12,.60),mid);
+		base = mix(base,green,moss*.86);
+		// Reconstruct the rock surface gradient in the world-space tangent plane.
+		vec3 dx = dFdx(wp), dy = dFdy(wp);
+		vec3 tx = cross(dy,n), ty = cross(n,dx);
+		float det = dot(dx,tx);
+		float h = .033*relief + .014*layer + .008*vein + .012*moss;
+		grad = -(dFdx(h)*tx + dFdy(h)*ty) * sign(det) / max(abs(det), .000001);
+		grad *= (1.-smoothstep(12.,44.,dist)) / max(1.,length(grad)*2.);
+		rough = mix(.78,.98,moss);
+
 	} else if (!detailed) {
 		base = canopy(wp, n, dist);
 		rough = 1.0;
@@ -111,6 +130,11 @@ void fragment(){
 			vec2 lanes=abs(UV2)+12.*(1.-route_valid);
 			float lane = min(lanes.x,lanes.y);
 			m.r = max(m.r,1.-smoothstep(1.5,3.45,lane+(mid-.5)*.55));
+		}
+		if (council_rect.z > 0. && port.z == 0.) {
+			float traffic = texture(council_mask,(p-council_rect.xy)/council_rect.zw).r;
+			m.r = max(m.r,min(1.,traffic*1.28));
+			m.g = max(m.g,smoothstep(.78,.99,traffic+.11*(mid-.5)));
 		}
 		float away = smoothstep(60.0, 120.0, dist) * smoothstep(.35, .95, kind.b) * (1.0 - smoothstep(.05, .5, m.r)) * (1.0 - step(.001, mu_in) * smoothstep(38.0, 24.0, abs(p.x)) * step(60.0, p.y));
 		// Only fetch the paints this spot can show: the ground fills the screen.
@@ -186,9 +210,9 @@ void fragment(){
 			field *= step(field_rect.x, ragged.x) * step(ragged.x, field_rect.z) * step(field_rect.y, ragged.y) * step(ragged.y, field_rect.w);
 			if (ragged.x > partial_lane.x && ragged.x < partial_lane.y && ragged.y < partial_lane.z) field = 0.0;
 			vec3 soil = earth * vec3(.46, .50, .56);
-			// Rows run every 3 m from x = 5.5: a damp dark furrow between them, hoe lines, dry crumbs.
-			float lane_ = cos((wp.x - 5.5 + (mid - .5) * .5) * 2.0944);
-			soil *= mix(.66, 1.22, smoothstep(-.95, .55, lane_)) * (1.0 + .10 * sin((wp.x + mid * .25) * 19.0) * smoothstep(45.0, 15.0, dist));
+			// Use village_layout.FIELD_ROWS in local field space, including mirrored ports.
+			float lane_ = cos((p.x - 6.0 + (mid - .5) * .42) * 1.570796);
+			soil *= mix(.66, 1.22, smoothstep(-.95, .55, lane_)) * (1.0 + .10 * sin((p.x + mid * .25) * 19.0) * (1.0 - smoothstep(15.0, 45.0, dist)));
 			// Straw-coloured mulch of old leaves in a band along each row.
 			float mulch = smoothstep(.50, .62, texture(height_b, p * vec2(1.3, .55)).g * .6 + hs.g * .4) * smoothstep(-.1, .7, lane_);
 			soil = mix(soil, vec3(.36, .25, .12) * mix(.7, 1.2, hs.r), mulch * .75);
@@ -245,7 +269,15 @@ void fragment(){
 		base *= mix(vec3(1.),vec3(.70,.95,.94),climate.y*grassland);
 		base *= mix(vec3(1.),vec3(.84,.95,1.20),climate.z*grassland);
 		// Side projections keep the rock's bedding readable at steep mine portals.
+		// Grass breaks up over dry, sun-facing shoulders below the high range.
+		float shoulder = smoothstep(.04,.25,1.-n.y)*smoothstep(3.,9.,wp.y)*grassland;
+		float bank = (1.-smoothstep(.53,.88,n.y+(mid-.5)*.22))*grassland;
+		float worn = bank*smoothstep(.30,.72,mid*.74+macro*.26);
+		base = mix(base,texture(earth_tex,uv2*1.35).rgb*vec3(.65,.61,.43),worn*.78);
+		float light = clamp(.45+.48*n.x-.35*n.z+.70*(mid-.5),0.,1.);
+		base *= mix(vec3(1.),mix(vec3(.64,.84,.82),vec3(1.52,1.25,.76),light),shoulder);
 		float exposure = max(max(climate.z,climate.w),smoothstep(30.,42.,wp.y));
+		exposure = max(exposure,shoulder*(.36+.64*patchiness));
 		float cliff = (1.-smoothstep(.68,.89,n.y+.10*(mid-.5)))*exposure;
 		cliff = max(cliff, climate.w*smoothstep(.50,.86,patchiness)*.64)*(1.-path);
 		if (cliff > .01) {
@@ -261,6 +293,10 @@ void fragment(){
 			float iron = broad(vec2(dot(wp.xz,vec2(.019,.023)),seam*.091));
 			float band = smoothstep(.40,.71,iron*.63+macro*.24+mid*.13);
 			vec3 oxide = mix(vec3(.76,.77,.81),vec3(1.13,.78,.56),band);
+			float ledge = broad(vec2(dot(wp.xz,vec2(.022,.035)),seam*.31+mid*.34));
+			float lip = smoothstep(.53,.72,ledge)*smoothstep(.31,.60,macro);
+			strata *= mix(.74,1.21,smoothstep(.23,.68,ledge));
+			strata += vec3(.065,.045,.024)*lip;
 			base = mix(base,strata*oxide*(.68+macro*.50),cliff);
 		}
 	}

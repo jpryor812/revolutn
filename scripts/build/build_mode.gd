@@ -265,6 +265,9 @@ func current_def() -> Dictionary:
 	if game and game.get("campaign") and game.campaign.town and game.campaign.town.learned(10):
 		def=def.duplicate(true)
 		for k in def.cost:def.cost[k]=maxi(1,roundi(def.cost[k]*.85))
+	if game and game.get("campaign") and game.campaign.town and game.campaign.town.civic.get("profession_perks",{}).has("builder") and def.get("price",0)>0:
+		def=def.duplicate(true)
+		def.price=roundi(def.price*.9)
 	return def
 
 func select(index: int) -> void:
@@ -475,14 +478,11 @@ func _compute_target(hit: Dictionary, piece, ray: Vector3) -> void:
 		var shops=preload("res://scripts/town/shops.gd")
 		var why=shops.lock_reason(def.shape,cm.progress().level,cm.rank("Builder"))
 		if why!="": reason=why
-		elif not moving and def.shape in Catalog.STORAGE and def.shape!="rack" and cm.built(def.shape)>0: reason="Already built"
-		elif def.shape=="rack" and cm.count("warehouse")==0: reason="Build a warehouse first"
+		elif def.shape=="rack" and cm.t.storage_limit()==0: reason="Build a warehouse first"
 		elif def.shape=="industrial" and cm.count("icehouse")==0: reason="Power an icehouse first"
-		elif def.shape=="depot" and cm.count("extension")==0: reason="Build the annex first"
-		elif def.shape in ["extension","vents","icehouse"] and cm.count("warehouse")==0: reason="Build a warehouse first"
+		elif def.shape in ["vents","icehouse"] and cm.t.storage_limit()==0: reason="Build a warehouse first"
 		elif def.shape=="icehouse" and cm.count("vents")==0: reason="Build ventilation first"
 		elif def.shape=="ice_hold" and cm.t.trade.owned.has("ice"): reason="Fleet already equipped"
-		elif not moving and def.shape in shops.LIST and cm.built(def.shape)>0: reason="Already open in this village"
 		elif cm.rank("Builder")<rank_needed: reason="Unlock Industrialist level %d in L → Skills"%rank_needed
 		elif Road.north(xform.origin): reason="Capital improvement only"
 		elif key.z!=0: reason="Place on the ground"
@@ -576,8 +576,10 @@ func _blocked_by_world(def: Dictionary, xform: Transform3D) -> bool:
 		for result in space.intersect_shape(params, 8):
 			if def.shape in ["slab","pump","cottage"] and result.collider is StaticBody3D and result.collider.is_in_group("ground"): continue
 			var other = buildable_from(result.collider)
-			if other == null or other.slot == "free":
-				return true
+			if other == moving_piece and is_instance_valid(moving_piece): continue
+			if other == null or other.slot == "free": return true
+			# A larger shed spans multiple grid cells. Reserve its volume in both directions.
+			if other.slot!="cell" and (def.shape in Catalog.STORE_SIZES or other.def.shape in Catalog.STORE_SIZES): return true
 	return false
 
 ## Pieces sit at fixed storey heights, so a ground-level piece needs ground (or another

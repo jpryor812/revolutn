@@ -294,7 +294,6 @@ func _set_art_review_camera() -> void:
 ## (sheet metal). The corral is gone. Positions here are relative to the hilltop centre.
 func _arrange_ranch() -> void:
 	var house_from := Vector2(-32, 12)
-	var barn_from := Vector2(30, -20)
 	for node in ranch_buildings.get_children():
 		var n := String(node.name)
 		if n.begins_with("Corral"):
@@ -302,7 +301,7 @@ func _arrange_ranch() -> void:
 		elif n.begins_with("Homestead") or n.begins_with("House") or n.begins_with("Porch") or n.begins_with("Ranch_") or n == "Barrel_Wood_0" or n == "Barrel_Wood_1":
 			_move(node, house_from, RL.HOUSE, PI)
 		elif n.begins_with("Barn") or n.begins_with("Hayloft") or n == "Barrel_Wood_2" or n == "Barrel_Wood_3":
-			_move(node, barn_from, RL.BARN, PI)
+			node.free()
 		elif n.begins_with("Trough"):
 			node.transform = Transform3D(Basis(Vector3.UP, PI / 2), Vector3(RL.TROUGH.x, 0, RL.TROUGH.y))
 	# The rail stands clear of the office door, where the donkey is tied.
@@ -544,7 +543,7 @@ func _add_interior_lights() -> void:
 func _add_lanterns() -> void:
 	_lamp(Vector3(-15.35,2.45,54.46),10.,.57,false)
 	_lamp(Vector3(-9,2.45,54.46),10.,.57,false)
-	_lamp(Vector3(14,3.84,51.59),12.,.55,false)
+
 
 func set_daylight(f: float) -> void:
 	if evening.clock:

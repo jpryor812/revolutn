@@ -68,6 +68,7 @@ var traffic=preload("res://scripts/town/freight_scene.gd").new()
 
 func setup(the_main: Node) -> void:
 	main = the_main
+	town.start_company()
 	town.revive_bananas = 5          # a knocked-out worker needs 5 bananas from you to come round
 	player = main.survivor
 	clock = main.day.clock
@@ -282,7 +283,7 @@ func _draw_plants() -> void:
 	_plants_dirty = false
 	_plants_in = 4.0
 	var spots: Array = [[], [], [], []]
-	var bare: Array = []
+	var beds: Array = []
 	var starts := [0.0, 0.3, 0.66, 1.0, 1.3]
 	for q in town.plots:
 		var at := VL.at(q.pos)
@@ -291,6 +292,7 @@ func _draw_plants() -> void:
 		at.y = q.y
 		var turn := Basis(Vector3.UP, float(q.i) * 2.399)
 		if q.planted:
+			beds.append(Transform3D(turn.scaled(Vector3(.92,.65,.92)),at))
 			# Only seedlings start small. Mature trees keep their canopy between bunches.
 			var s := int(q.stage) if q.get("due",0) > 0 else maxi(2,int(q.stage))
 			var within := clampf((float(q.growth) - starts[s]) / (starts[s + 1] - starts[s]), 0.0, 1.0)
@@ -302,10 +304,10 @@ func _draw_plants() -> void:
 			q["canopy"] = _heights[s] * factor
 			spots[s].append(Transform3D(turn.scaled(Vector3.ONE * factor), at))
 		elif town.plot_owned and town.available(q.i):
-			bare.append(Transform3D(turn, at))
+			beds.append(Transform3D(turn, at))
 	for s in 4:
 		_fill(_plant_sets[s], spots[s])
-	_fill(_mound_set, bare)
+	_fill(_mound_set, beds)
 
 func _stack(base: Transform3D, i: int, across: int, deep: int) -> Transform3D:
 	var layer := i / (across * deep)

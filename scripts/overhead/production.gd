@@ -15,6 +15,9 @@ static func go(g,title):
 
 static func build(g,id):
 	var def=Catalog.get_def(id)
+	if g.town.civic.get("profession_perks",{}).has("builder") and def.get("price",0)>0:
+		def=def.duplicate(true)
+		def.price=roundi(def.price*.9)
 	var rank=g.community.rank("Builder")
 	var level=g.community.progress().level
 	var lock=""
@@ -70,11 +73,11 @@ static func farm_totals(t,sites):
 		arrivals[lot.origin]=int(arrivals.get(lot.origin,0))+int(lot.n)
 	for key in sites:
 		var v=sites[key]
-		var row=[v.trees,v.trees*4*t.yield_size(),int(v.get("grown",0)),int(v.get("received",0)),arrivals.get(key,0)]
+		var row=[v.trees,Freight.District.daily(t,v),int(v.get("grown",0)),int(v.get("received",0)),arrivals.get(key,0)]
 		for j in row.size(): total[j]+=row[j]
 		rows.append([v.name]+row)
 	rows.append(["Total"]+total)
-	return table(["Partner","Trees","Max / day","Grown","Received","Potential 24 h"],rows,{"Max / day":"Mature trees at four harvests a day, before warehouse and route limits.","Grown":"Cumulative fruit harvested while this farm worked for you.","Received":"Cumulative fruit delivered to headquarters, including fruit gifts. Supplies use separate inventory.","Potential 24 h":"Route forecast with room to unload. Full headquarters storage and ambushes can delay delivery."})
+	return table(["Partner","Trees","Max / day","Grown","Received","Potential 24 h"],rows,{"Max / day":"Mature trees at district rates, before warehouse and route limits.","Grown":"Cumulative fruit harvested while this farm worked for you.","Received":"Cumulative fruit delivered to headquarters, including fruit gifts. Supplies use separate inventory.","Potential 24 h":"Route forecast with room to unload. Full headquarters storage and ambushes can delay delivery."})
 
 static func salary(g,t,p):
 	if p.get("special",false):
@@ -160,7 +163,7 @@ static func outlook(g,t,f,crew,old):
 		if risks.size()>1: title+="   •   +%d more at risk"%(risks.size()-1)
 	elif crew.is_empty():
 		title="No farmers working"
-		note="Assign a farmer to pick ripe fruit and carry crates."
+		note="Assign a farmer to pick ripe fruit and another to drive."
 		control=action("Assign farmers",g.open_tab.bind("Hiring"))
 		tone="info"
 	elif t.count("store")>=t.storage_limit():
@@ -194,22 +197,22 @@ static func outlook(g,t,f,crew,old):
 static func overview(g,t):
 	var tr=t.trade
 	var f=forecast(t,g.main.management.panel.DAYS_SHOWN)
-	var stock=t.count("store")
+	var stock=t.storage_used()
 	var cap=t.storage_limit()
 	var stages=[0,0,0,0]
 	var by_location=[]
 	var oldest=INF
-	for key in ["store","ship","loose","cart","hands","spoiled"]:
+	for key in ["store","ship","loose","cart","rig","hands","spoiled"]:
 		var counts=[0,0,0,0]
 		for x in t.crates_at(key):
 			var k=tr.stage(x)
 			if k<3:
-				var remaining=(tr.shelf_for(x)-tr.age(x))/(t.storage_rate() if key=="store" else 1.)
+				var remaining=(tr.shelf_for(x)-tr.age(x))/(t.storage_rate() if key in ["store","ship"] else 1.)
 				oldest=minf(oldest,remaining)
 			counts[k]+=1
 			stages[k]+=1
 		if counts.max()>0 or key in ["store","ship"]:
-			by_location.append([{"store":"Storage","ship":"Pier","loose":"Field","cart":"Cart","hands":"Carried","spoiled":"Compost pile"}[key]]+counts)
+			by_location.append([{"store":"Storage","ship":"Pier","loose":"Field","cart":"Cart","rig":"Freight","hands":"Carried","spoiled":"Compost pile"}[key]]+counts)
 	by_location.append(["Total"]+stages)
 	var crew=t.field_farmers()
 	var capacity=0
@@ -261,13 +264,16 @@ static func overview(g,t):
 		if status.production_status=="Storage full":
 			status.merge(warning,true)
 		else: rows.append(warning)
-	rows.append(book)
-	rows.append(section("Shipping",Paper.when(next)+" departure",go(g,"Shipping")))
+	if tr.charter():
+		rows=export_steps(g,t)+panel.SupplyBook.capacity(panel)+panel.SupplyBook.forecast(panel)
+		if cap and stock>=cap: rows.append({"band":"Warehouse full • expand storage or dispatch an order","alert":true})
+	else: rows.append(book)
+	rows.append(section("Shipping","Full convoys leave when ready",go(g,"Shipping")))
 	if status.orders: rows.append(table(["Order","Still to ship","This sailing","Ship by","Forecast"],status.orders))
 	rows.append({"line":"Next payment   •   "+Paper.when(payment) if invoices else "Next payment","value":"$%d gross"%invoices if invoices else "No full delivery forecast"})
-	rows.append({"line":"In transit","value":"%d at sea   /   %d awaiting delivery by rail"%[t.count("sea"),t.count("transit")]})
+	rows.append({"line":"In transit","value":"%d at sea   /   %d awaiting payment"%[t.count("sea"),t.count("transit")]})
 	var price=t.yield_price()
-	rows.append(section("Harvest • %d per tree"%t.yield_size(),"General plots %d / 12"%t.general_capacity(),action("Increase yield   $%d"%price,t.upgrade_yield,false,not t.plot_owned or t.money<price+t.wages_due(),"Leave enough for payroll.",["yield",0]) if price>0 else {}))
+	rows.append(section("Harvest • %d per tree"%t.yield_size(),"General plots %d / %d"%[t.general_capacity(),t.Industrial.GENERAL_LIMIT],action("Increase yield   $%d"%price,t.upgrade_yield,false,not t.plot_owned or t.money<price+t.wages_due(),"Leave enough for payroll.",["yield",0]) if price>0 else {}))
 	var farms=Freight.active(t)
 	if farms:
 		rows.append(section("Partner crops","Vehicles share space with supplies",go(g,"Logistics")))
@@ -298,26 +304,25 @@ static func overview(g,t):
 		["Today so far",picked,"%.2f"%(picked*60./maxf(1.,t.minute)),"—"],
 		["Today • before storage limits",today,"%.2f"%(today/24.),"%+d crates  /  %+.2f per hour"%[today-yesterday,(today-yesterday)/24.] if full_day else "—"]]))
 
-	if t.general_capacity()<12:
+	if t.expansion_price()>0:
 		rows.append({"row":"Farm   •   %d plots"%t.capacity(),"buttons":[action("Add 4 plots   $%d"%t.expansion_price(),t.expand,false,not t.plot_owned or t.money<t.expansion_price()+t.wages_due(),"Keep enough cash for payroll.",["expand",0])]})
 	var field_rows=rows
 	rows=[]
 	var choices=[]
 	for id in Catalog.STORAGE:
-		if (t.facility(id) and id!="rack") or (id=="ice_hold" and tr.owned.has("ice")): continue
+		if id=="ice_hold" and tr.owned.has("ice"): continue
 		if id=="industrial" and not t.facility("icehouse"): continue
-		if id in ["rack","extension","vents","icehouse"] and not t.facility("warehouse"): continue
-		if id=="depot" and not t.facility("extension"): continue
+		if id in ["rack","vents","icehouse"] and not t.storage_limit(): continue
 		if id=="icehouse" and not t.facility("vents"): continue
 		choices.append(build(g,id))
 	var cooling="No cooling" if t.storage_rate()==1. else "%d%% slower aging"%roundi(100.*(1.-t.storage_rate()))
-	rows.append({"row":"Storage   •   "+cooling+"   /   Loading 2 pm – midnight","buttons":choices})
+	rows.append({"row":"Storage   •   "+cooling+"   /   Staged fruit still occupies space","buttons":choices})
 	var storage_rows=rows
 	rows=[]
-	rows.append(section("Loading","%d fleet spaces   •   %d at pier"%[f.capacity,t.count("ship")],action("Edit manifest",g.open_tab.bind("Manifest"))))
-	if status.due:
+	rows.append(section("Loading","%d fleet spaces   •   %d at pier"%[f.capacity,t.count("ship")],action("View manifest",g.open_tab.bind("Manifest"))))
+	if status.due and not tr.charter():
 		rows.append({"band":"%d crates due on this sailing will miss the boat"%status.due,"alert":true})
-	if t.civic.get("fleet_due",0)>0: rows.append({"band":"Unpaid fleet costs   •   $%d due at midnight"%t.civic.fleet_due,"alert":true})
+	if t.civic.get("fleet_due",0)>0: rows.append({"band":"Unpaid fleet costs   •   $%d due at 11:59 pm"%t.civic.fleet_due,"alert":true})
 	rows.append(section("Harvest priority","Choose where spare crates go first"))
 	var selected="plant" if t.replanting() else t.civic.get("routing","shops")
 	var buttons=[]
@@ -414,45 +419,104 @@ static func manifest(t,f):
 	return rows
 
 const Freight=preload("res://scripts/town/freight.gd")
+static func export_steps(g,t):
+	var rows=[]
+	var step=Freight.instruction(t)
+	if not step: return [section("Export route ready","Warehouse → dock",go(g,"Shipping"))]
+	rows.append({"band":"First export   /   "+step,"alert":true})
+	if not t.storage_limit():
+		rows.append({"buttons":[build(g,"warehouse"),go(g,"Production")]})
+		var needed=[]
+		for key in Catalog.get_def("warehouse").cost:
+			var n=maxi(0,Catalog.get_def("warehouse").cost[key]-(t.stock.count(key) if t.stock else 0))
+			if n: needed.append(action("Buy %d %s   $%d"%[n,key,t.material_bill(key,n)],t.buy_material.bind(key,n),false,not t.stock or not t.can_pay(t.material_bill(key,n))))
+		if needed: rows.append({"buttons":needed})
+	elif not Freight.home_cart(t) and not Freight.has_home_driver(t):
+		var cost=Freight.price(t,"small")
+		rows.append({"buttons":[action("Buy donkey cart   $%d"%cost,Freight.buy_cart.bind(t),false,not t.can_pay(cost),"16 crates per trip • starts on Warehouse → Dock"),go(g,"Logistics")]})
+	else:
+		var buttons=[]
+		for id in Freight.routes(t):
+			var r=Freight.routes(t)[id]
+			if not Freight.domestic(r) or r.driver!="": continue
+			for p in t.field_farmers():
+				if p.carrying or p.state in ["bonked","driving"]: continue
+				buttons.append(action("Drive • "+p.name,Freight.assign.bind(t,id,p.id),false,t.field_farmers().size()<=1))
+				if buttons.size()==2: break
+			break
+		buttons.append(go(g,"Hiring"))
+		rows.append({"buttons":buttons})
+	return rows
+
 static func logistics(g,t):
 	var sites=Freight.active(t)
-	var rows=[section("Partner collection","Cash $%d  •  Home space %d"%[t.money,t.storage_free()],go(g,"Hiring"))]
+	var modern=t.civic.get("charter",false)
+	var rows=[section("Freight yard","Cash $%d  •  Home space %d"%[t.money,t.storage_free()],go(g,"Hiring"))]
+	if modern:
+		rows.append_array(export_steps(g,t))
+		rows.append({"say":"Your yard includes a donkey stable. Buy a vehicle, select the dock or partner stops and assign one farmer. Drivers leave field work while on the route."})
+		if t.civic.get("freight_ammo",0)>0:
+			rows.append(section("Mountain deliveries","Ready at the yard",action("Collect %d rounds"%t.civic.freight_ammo,Freight.District.claim_ammo.bind(g,t))))
 	if not sites:
-		rows.append({"say":"Finish the fishing village rescue to open your first route."})
-		if not Freight.routes(t): return rows
+		rows.append({"say":"Finish the fishing village rescue to open your first partner route."})
+		if not modern and not Freight.routes(t): return rows
 	var data=[]
-	for v in sites.values():
-		data.append([v.name,v.trees,"%d / %d"%[Freight.count(v.stock),v.capacity],exact(v.next),"%d m"%(2*v.distance)])
+	for key in sites:
+		var v=sites[key]
+		data.append([v.name,v.trees,"%d / %d"%[Freight.count(v.stock),v.capacity],exact(v.next),"%d m"%roundi(2.*Freight.map().meters(t,"",key))])
 	if data:
-		rows.append(table(["Warehouse","Trees","Slots used","Next crop","Round trip"],data,{"Round trip":"Direct out-and-back distance before road and rail adjustments.","Slots used":"Fruit and material gifts waiting for collection."}))
+		rows.append(table(["Warehouse","Trees","Slots used","Next crop","Round trip"],data,{"Round trip":"Road distance through the junctions and crossings used by each wagon.","Slots used":"Fruit and material gifts waiting for collection."}))
 		rows.append(farm_totals(t,sites))
 	for key in sites:
 		var v=sites[key]
-		rows.append(section(v.name,"Loyalty %d  •  Defense %d / %d"%[v.get("loyalty",75),v.defense,mini(12,2+int(t.day/4)+int(v.trees/8))],action("+3 defense $50",Freight.Safety.reinforce.bind(t,v),false,t.money<50 or v.defense>=12,"",["defense",key])))
-		var speed=v.get("speed",1.)
+		rows.append(section(v.name,"Loyalty %d  •  Defense %d / %d"%[v.get("loyalty",75),v.defense,mini(12,2+int(t.day/4)+int(v.trees/8))],action("+3 defense $100",Freight.Safety.reinforce.bind(t,v),false,t.money<100 or v.defense>=12,"",["defense",key])))
+		if v.has("district"):
+			rows.append({"say":Freight.District.benefit(v)+"   •   %d collected"%v.get("collected",0)})
+		var speed=Freight.road_speed(t,key)
 		var next=Freight.ROADS.find(speed)+1
 		var link=t.civic.get("track",{}).get(key,{})
 		var fare=100 if link else Freight.Track.quote(t,key).cost
 		var connected=not Freight.Track.path(t,key).is_empty()
-		var rail="Rail connected" if connected else (("Repair $100" if link.get("broken",false) else "Check upstream line") if link else "Lay rail $%d"%fare)
+		var rail="Rail connected" if connected else (("Repair $200" if link.get("broken",false) else "Check upstream line") if link else "Lay rail $%d"%fare)
 		if not link and v.get("rail_owner",0)>0 and v.get("public",false):
 			var fee=ceili(.25*fare)
 			var owner=preload("res://scripts/town/us_network.gd").FIRMS[int(v.rail_owner)]
 			rows.append(section(owner+" line","One-time access • no asset credit",compare(action("Lease $%d"%fee,Freight.Track.lease.bind(t,key),false,t.money<fee),["lease",key])))
 		if connected and link.owner!=0: rail="Leased rail"
 		var road="Road ×%.2f"%speed
-		if next<4: road+=" → ×%.2f  $%d"%[Freight.ROADS[next],100*(next+1)]
-		rows.append({"buttons":[compare(action(road,Freight.road.bind(t,key),false,next>=4 or t.money<100*(next+1)),["road",key]),compare(action(rail,Freight.connect_site.bind(t,key),connected,connected or t.money<fare or (not link.is_empty() and not link.get("broken",false)),"$6 per metre from the nearest connected junction"),["rail",key]) ]})
+		if next>0 and next<4: road+=" → ×%.2f  $%d"%[Freight.ROADS[next],200*(next+1)]
+		rows.append({"buttons":[compare(action(road,Freight.road.bind(t,key),false,next==0 or next>=4 or t.money<200*(next+1)),["road",key]),compare(action(rail,Freight.connect_site.bind(t,key),connected,connected or t.money<fare or (not link.is_empty() and not link.get("broken",false)),"$12 per metre from the nearest connected junction"),["rail",key]) ]})
 		var field="%d / %d trees • "%[v.trees,v.get("plots",4)]
 		for crop in v.get("rows",[]): field+="%s × %d %s  "%[crop.strain,crop.n,"ready "+exact(crop.ready) if crop.ready>t.trade.now() else ""]
-		rows.append({"line":field,"value":"%d crates/day at maturity"%(v.trees*4*t.yield_size())})
-		rows.append({"buttons":[compare(action("+4 plots $100",Freight.improve.bind(t,key,"plots"),false,v.get("plots",4)>=32 or t.money<100),["estate",key,"plots"]),compare(action("+80 storage $80",Freight.improve.bind(t,key,"storage"),false,t.money<80),["estate",key,"storage"]),action(v.get("select","Gros Michel")+" ›",Freight.select_fruit.bind(t,key)),compare(action("Plant 4 $25",Freight.improve.bind(t,key,"plant"),false,t.money<25 or v.trees>=v.get("plots",4),"First harvest after 24h"),["estate",key,"plant"]),compare(action("Replace oldest $25",Freight.improve.bind(t,key,"replace"),false,t.money<25,"Remove the first row and wait 24h for the new trees."),["estate",key,"replace"])]})
+		rows.append({"line":field,"value":"%d crates/day at maturity"%Freight.District.daily(t,v)})
+		rows.append({"buttons":[compare(action("+4 plots $200",Freight.improve.bind(t,key,"plots"),false,v.get("plots",4)>=32 or t.money<200),["estate",key,"plots"]),compare(action("+80 storage $160",Freight.improve.bind(t,key,"storage"),false,t.money<160),["estate",key,"storage"]),action(v.get("select","Gros Michel")+" ›",Freight.select_fruit.bind(t,key)),compare(action("Plant 4 $50",Freight.improve.bind(t,key,"plant"),false,t.money<50 or v.trees>=v.get("plots",4),"First harvest after 6h"),["estate",key,"plant"]),compare(action("Replace oldest $50",Freight.improve.bind(t,key,"replace"),false,t.money<50,"Remove the first row and wait 6h for the new trees."),["estate",key,"replace"])]})
 	for k in t.civic.get("track",{}):
 		if sites.has(k) or not t.civic.track[k].get("broken",false) or not t.civic.estates.get(k,{}).get("public",false): continue
-		rows.append(section("Transit line • "+t.civic.estates[k].name,"No local pickups",compare(action("Repair $100",Freight.connect_site.bind(t,k),false,t.money<100),["rail",k])))
+		rows.append(section("Transit line • "+t.civic.estates[k].name,"No local pickups",compare(action("Repair $200",Freight.connect_site.bind(t,k),false,t.money<200),["rail",k])))
+	rows.append(section("Vehicles","A driver can serve one route at a time"))
 	for kind in Freight.RIGS:
-		var s=Freight.RIGS[kind]
-		rows.append(section(s[0],"%d crates  •  $%d/day + farmer wage"%[s[3],s[2]],compare(action("Buy $%d"%s[1],Freight.buy.bind(t,kind),false,t.money<s[1] or not sites or (kind=="train" and not sites.keys().any(func(k):return not Freight.Track.path(t,k).is_empty())),"Connect a station first" if kind=="train" else ""),["vehicle",kind])))
+		var s=Freight.RIGS[kind] if modern else Freight.LEGACY[kind]
+		var cost=Freight.price(t,kind)
+		var reason=""
+		if kind=="train" and not (modern and Freight.has(t,"station")) and not sites.keys().any(func(k):return not Freight.Track.path(t,k).is_empty()): reason="Connect a station first"
+		elif modern and kind=="truck" and not Freight.has(t,"garage"): reason="Build a garage first"
+		elif not sites and (not modern or kind=="pack"): reason="Partner required"
+		var detail="%d crates  •  $%d/day + farmer wage"%[s[3],s[2]]
+		if reason: detail+="  •  "+reason
+		rows.append(section(s[0],detail,compare(action("Buy $%d"%cost,Freight.buy.bind(t,kind),false,t.money<cost or reason!="",reason),["vehicle",kind])))
+	if modern:
+		rows.append(section("Roads and equipment","Upgrades apply to future legs"))
+		for key in Freight.PROJECTS:
+			var spec=Freight.PROJECTS[key]
+			var reason=Freight.project_problem(t,key)
+			var label=spec[0]+"   •   "+spec[3]
+			if Freight.has(t,key):
+				rows.append({"line":label,"value":"In service"})
+				continue
+			var parts=[]
+			for material in spec[2]: parts.append("%d %s"%[spec[2][material],"metal" if material=="scrap_metal" else material])
+			if reason: parts.append(reason)
+			rows.append(section(label,", ".join(parts),action("Build $%d"%spec[1],Freight.project.bind(t,key),false,reason!="",reason)))
 	for id in Freight.routes(t):
 		var r=Freight.routes(t)[id]
 		var driver=t.person(r.driver)
@@ -460,14 +524,16 @@ static func logistics(g,t):
 		var note="Hire a farmer or wait until their hands are free."
 		if driver:
 			var home=r.step>=r.stops.size()
-			var place="Home" if home else sites.get(r.stops[int(r.step)],{}).get("name","Skipped stop")
+			var place="Home" if home else "Dock" if Freight.domestic(r) else sites.get(r.stops[int(r.step)],{}).get("name","Skipped stop")
 			note="%s • %s • in %s"%[place,exact(r.next),duration(r.next-t.trade.now())] if is_finite(r.next) else "Paused"
 			if home and r.cargo and t.storage_free()==0 and r.next<=t.trade.now(): note="Waiting for home storage"
 			if r.has("paused") or driver.state=="bonked" or driver.has("away"): note="Paused • %s left on leg"%duration(r.next-r.get("paused",t.trade.now()))
-			if not is_finite(Freight.cycle(t,r)): note="Paused • rail line interrupted"
+			if not is_finite(Freight.cycle(t,r)): note="Paused • dock closed" if Freight.domestic(r) else "Paused • rail line interrupted"
+			elif Freight.domestic(r) and r.next<0: note="At warehouse • awaiting a load for a signed order"
+			if r.get("charter",false) and t.money<0: note="Paused • cover unpaid expenses"
 			if r.has("threat"): note="Ambush • respond by "+exact(r.threat.until)
-			if not r.cargo and not r.stops.any(func(k):return sites.has(k)): note="No active stops • choose another partner"
-			buttons.append(compare(action("Release "+driver.name,Freight.assign.bind(t,id,""),false,r.step>0),["driver",id,""]))
+			if not r.cargo and not Freight.domestic(r) and not Freight.operational(t,r): note="No active stops • choose another partner"
+			buttons.append(compare(action("Release "+driver.name,Freight.assign.bind(t,id,""),false,r.step>0 or not r.cargo.is_empty()),["driver",id,""]))
 		else:
 			for p in t.field_farmers():
 				if p.carrying: continue
@@ -475,14 +541,14 @@ static func logistics(g,t):
 				trial.driver=p.id
 				var minutes=Freight.cycle(t,trial)
 				if not is_finite(minutes): continue
-				var hint="Round trip %s • up to %d crates/day. Removes %d min of field speed and %d carry slots. Same wage."%[duration(minutes),floori(1440./minutes*Freight.capacity(r)),5*(1+t.level(p,"farmer")),t.haul_capacity(p)]
+				var hint="Round trip %s • up to %d crates/day. Driver leaves the fields at the same wage."%[duration(minutes),floori(1440./minutes*Freight.capacity(r))]
 				buttons.append(compare(action(p.name+" • L%d"%t.level(p,"farmer"),Freight.assign.bind(t,id,p.id),false,false,hint),["driver",id,p.id]))
 		rows.append(section("%s  •  %s  •  %d aboard"%[id,Freight.RIGS[r.kind][0],Freight.count(r.cargo)],note))
 		var order=["Home"]
-		for k in r.stops: order.append(sites.get(k,{}).get("name","Inactive stop"))
+		for k in r.stops: order.append("Dock" if k==Freight.DOCK else sites.get(k,{}).get("name","Inactive stop"))
 		order.append("Home")
 		var time=Freight.cycle(t,r)
-		var active=driver and not r.has("paused") and not r.has("threat") and driver.state!="bonked" and not driver.has("away") and is_finite(time) and r.stops.any(func(k):return sites.has(k))
+		var active=driver and not r.has("paused") and not r.has("threat") and driver.state!="bonked" and not driver.has("away") and is_finite(time) and Freight.operational(t,r) and (not r.get("charter",false) or t.money>=0)
 		var per_day=floori(1440./time*Freight.capacity(r)) if active and time>0 else 0
 		rows.append({"line":" → ".join(order),"value":"Round trip "+duration(time) if is_finite(time) else "Line blocked","tip":"The full cycle includes every leg and the return to headquarters."})
 		rows.append({"line":"Up to %d slots/day   •   %d crates delivered"%[per_day,r.get("delivered",0)],"value":"%d lost loads"%r.get("lost",0),"tip":"Capacity × 24 hours divided by the full cycle. Paused rigs have no current throughput."})
@@ -498,6 +564,9 @@ static func logistics(g,t):
 		if buttons: rows.append({"buttons":buttons})
 		if r.step==0 and not r.cargo:
 			var stops=[]
+			if r.get("charter",false):
+				var locked=r.kind=="train" and not Freight.has(t,"station")
+				stops.append(action("Harbor station required" if locked else "Warehouse → Dock",Freight.set_stops.bind(t,id,[Freight.DOCK]),Freight.domestic(r),locked or Freight.domestic(r),"Replaces partner collection. Uses packed stock above your reserve."))
 			for k in sites:
 				var idx=r.stops.find(k)
 				stops.append(compare(action(("%d. "%(idx+1) if idx>=0 else "+ ")+sites[k].name,Freight.toggle_stop.bind(t,id,k),idx>=0,(idx>=0 and r.stops.size()==1) or (idx<0 and r.kind=="train" and not Freight.Track.path(t,k)),"Click stops in visiting order. Editing restarts the trip."),["stop",id,k]))
@@ -505,15 +574,16 @@ static func logistics(g,t):
 					rows.append({"buttons":stops})
 					stops=[]
 			for k in r.stops:
-				if not sites.has(k) and r.stops.size()>1: stops.append(compare(action("Remove inactive stop",Freight.toggle_stop.bind(t,id,k)),["stop",id,k]))
+				if k!=Freight.DOCK and not sites.has(k) and r.stops.size()>1: stops.append(compare(action("Remove inactive stop",Freight.toggle_stop.bind(t,id,k)),["stop",id,k]))
 			if stops: rows.append({"buttons":stops})
 			var controls=[compare(action("Optimize stops",Freight.optimize.bind(t,id),false,r.stops.size()<2),["optimize",id]),compare(action("Retire • no refund",Freight.retire.bind(t,id),false,r.driver!="","Release driver first"),["retire",id])]
-			if r.kind=="train": controls.append(compare(action("+150 car $2500",Freight.add_car.bind(t,id),false,r.cars>=4 or t.money<2500),["car",id]))
+			if r.kind=="train" and not r.get("charter",false): controls.append(compare(action("+150 car $5000",Freight.add_car.bind(t,id),false,r.cars>=4 or t.money<5000),["car",id]))
 			rows.append({"buttons":controls})
 		else: rows.append({"say":"Edit the route after unloading."})
+		if Freight.domestic(r): continue
 		if r.has("threat"):
-			rows.append(section("Ambush • "+exact(r.threat.until),"Escort responds at deadline" if r.get("escort",false) else "Entire cargo at risk",action("Rescue $15",Freight.Safety.resolve.bind(t,r,"rescue"),false,t.money<15)))
+			rows.append(section("Ambush • "+exact(r.threat.until),"Escort responds at deadline" if r.get("escort",false) else "Entire cargo at risk",action("Rescue $30",Freight.Safety.resolve.bind(t,r,"rescue"),false,t.money<30)))
 			rows.append({"buttons":[action("Accept loss",Freight.Safety.resolve.bind(t,r,"abandon"))]})
 		else:
-			rows.append({"buttons":[action("Release escort" if r.get("escort",false) else "Hire escort $3/day",Freight.Safety.provision.bind(t,r),r.get("escort",false),not r.get("escort",false) and t.money<3)]})
+			rows.append({"buttons":[action("Release escort" if r.get("escort",false) else "Hire escort $6/day",Freight.Safety.provision.bind(t,r),r.get("escort",false),not r.get("escort",false) and t.money<6)]})
 	return rows

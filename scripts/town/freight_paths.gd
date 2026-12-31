@@ -1,11 +1,10 @@
 extends RefCounted
 ## Cached visual routes. The dispatcher's clocks and amounts remain authoritative.
-const Road=preload("res://scripts/world/north_road.gd")
+const Freight=preload("res://scripts/town/freight.gd")
 const Track=preload("res://scripts/town/track.gd")
-# Stop the centre of a wagon short of the receiving apron at x=9.
-const YARD=Vector2(6.2,25)
-const BAY=Vector2(146,69.3)
-var network:=AStar2D.new()
+const Map=preload("res://scripts/town/freight_map.gd")
+const YARD=Map.YARD
+const BAY=Map.BAY
 var paths:={}
 var lane_paths:={}
 var land
@@ -13,78 +12,26 @@ var track_key=""
 var rail_cells:={}
 var pending:=[]
 var rails:Node3D
-var id:=0
-
-func add(point:Vector2,prev:int)->int:
-	id+=1
-	network.add_point(id,point)
-	if prev: network.connect_points(prev,id)
-	return id
-
 func setup(terrain,root):
 	land=terrain
 	rails=Node3D.new()
 	rails.name="Railroad"
 	root.add_child(rails)
-	var yard=add(YARD,0)
-	var hub=add(Vector2(1,25),yard)
-	var prev=hub
-	# Pass west of the well and fountain before rejoining the pass.
-	for p in [Vector2(-2.8,22),Vector2(-3.8,17),Vector2(-3.8,11),Vector2(-2.,5)]:
-		prev=add(p,prev)
-	for z in range(0,-536,-5):
-		prev=add(Road.trail(z),prev)
-	# Keep carts out of the beach sentry cover and away from the Gatling.
-	prev=hub
-	for p in [Vector2(.4,43),Vector2(.4,59),Vector2(.5,68),Vector2(4,72),Vector2(11,72),Vector2(20,68),Vector2(33,61),Vector2(40,60),Vector2(47,60),Vector2(55,62),Vector2(65,68.75),Vector2(114,68.75),Vector2(124,66.1),Vector2(131,65.83),Vector2(135,66.),Vector2(141,69.25),BAY]:
-		prev=add(p,prev)
-	for side in [-1.,1.]:
-		for outer in [false,true]:
-			prev=0
-			for z in range(-185 if not outer else -275,-742,-5):
-				prev=add(Road.outer_flank(z,side) if outer else Road.flank(z,side),prev)
-	for z in Road.CROSSINGS:
-		prev=0
-		var old=id
-		for x in range(-475,476,5):
-			var p=Road.branch(x,z)
-			var j=network.get_closest_point(p)
-			prev=add(p,prev)
-			if j<=old and network.get_point_position(j).distance_to(p)<4.9:
-				network.connect_points(j,prev)
 
 func site(t,k)->Vector2:
-	if k=="": return YARD
-	if k=="bay": return BAY
-	var flag=Track.point(t,k)
-	var near=network.get_point_position(network.get_closest_point(flag))
-	return flag.move_toward(near,4.)
+	return Freight.map().site(t,k)
 
 func point(p:Vector2)->Vector3:
+	if absf(p.y-Map.Road.CUT)<=7. and absf(p.x-Map.Road.lane(Map.Road.CUT))<2.5:
+		return Vector3(p.x,6.05,p.y)
 	return Vector3(p.x,maxf(.3,land.ground_height(p.x,p.y)),p.y)
 
-func segment(t,a,b)->PackedVector3Array:
+func segment(t,a,b,bridge=t.civic.get("north_bridge",true))->PackedVector3Array:
 	var start=site(t,a)
 	var end=site(t,b)
-	var key=[start,end]
+	var key=[start,end,bridge]
 	if paths.has(key):return paths[key]
-	var path=network.get_point_path(network.get_closest_point(start),network.get_closest_point(end))
-	var line=PackedVector2Array([start])
-	for p in path:
-		# Bound the length before smoothing, or a long beach leg drags the
-		# previous switchback through open water.
-		var from=line[-1]
-		var n=ceili(from.distance_to(p)/5.)
-		if from.distance_to(p)>1.:
-			for i in n:line.append(from.lerp(p,(i+1.)/n))
-	if line[-1].distance_to(end)>.4:line.append(end)
-	else:line[-1]=end
-	# Round the switchbacks and station approaches.
-	for pass_index in 2:
-		var smooth=line.duplicate()
-		for j in range(1,line.size()-1):
-			smooth[j]=line[j].lerp((line[j-1]+line[j+1])*.5,.44)
-		line=smooth
+	var line=Freight.map().line_for(t,a,b,bridge)
 	var pts=PackedVector3Array([point(line[0])])
 	for j in range(1,line.size()):
 		var n=ceili(line[j].distance_to(line[j-1])/2.5)
@@ -92,28 +39,18 @@ func segment(t,a,b)->PackedVector3Array:
 	paths[key]=pts
 	var reverse=pts.duplicate()
 	reverse.reverse()
-	paths[[end,start]]=reverse
+	paths[[end,start,bridge]]=reverse
 	return pts
 
 func itinerary(t,a,b,train:bool):
-	if not train:return [a,b]
-	var left=Track.path(t,a)
-	var right=Track.path(t,b)
-	if left.is_empty() or right.is_empty():return []
-	var joint=left.pop_back()
-	right.pop_back()
-	while left and right and left[-1]==right[-1]:
-		joint=left.pop_back()
-		right.pop_back()
-	right.reverse()
-	return left+[joint]+right
+	return Freight.map().itinerary(t,a,b,train)
 
 # Cart wheels follow a separate lane at the height of its own ground.
 # Cache each direction. Only nearby individual wheels resample the surface.
-func road_lane(t,a,b):
-	var key=[site(t,a),site(t,b)]
+func road_lane(t,a,b,bridge=t.civic.get("north_bridge",true)):
+	var key=[site(t,a),site(t,b),bridge]
 	if lane_paths.has(key):return lane_paths[key]
-	var line=segment(t,a,b)
+	var line=segment(t,a,b,bridge)
 	var lane=PackedVector3Array()
 	for i in line.size():
 		var pre=line[maxi(0,i-1)]
@@ -121,8 +58,12 @@ func road_lane(t,a,b):
 		var mid=line[i]
 		var tangent=Vector2(post.x-pre.x,post.z-pre.z).normalized()
 		var offset=Vector2(tangent.y,-tangent.x)*2.45
+		if absf(mid.x-Map.Road.lane(Map.Road.CUT))<8.:
+			offset*=smoothstep(9.,16.,absf(mid.z-Map.Road.CUT))
 		# Hug the inland side in either direction along the strand.
-		if mid.z>50 or mid.x>8 and mid.z>48:
+		if a==Freight.DOCK or b==Freight.DOCK:
+			offset*=1.-smoothstep(66.,80.,mid.z)
+		elif mid.z>50 or mid.x>8 and mid.z>48:
 			var coastal=Vector2(tangent.y,-tangent.x)*(2.31 if b=="bay" else -2.31)
 			offset=offset.lerp(coastal,smoothstep(62.,76.,mid.z) if mid.x<3. else 1.)
 		# Funnel down to one lane at the narrow gate and loading apron.
@@ -138,11 +79,13 @@ func road_lane(t,a,b):
 	lane_paths[key]=lane
 	return lane
 
-func route(t,legs,train=true)->Curve3D:
+func route(t,legs,train=true,bridge=t.civic.get("north_bridge",true))->Curve3D:
 	var curve=Curve3D.new()
 	curve.bake_interval=.7
 	for j in range(1,legs.size()):
-		var line=segment(t,legs[j-1],legs[j]) if train else road_lane(t,legs[j-1],legs[j])
+		var a=legs[j-1]
+		var b=legs[j]
+		var line=segment(t,a,b,Freight.map().rail_bridge(t,a,b)) if train else road_lane(t,a,b,bridge)
 		for p in line:
 			if not curve.point_count or curve.get_point_position(curve.point_count-1).distance_to(p)>.02:curve.add_point(p)
 	return curve
@@ -150,11 +93,13 @@ func route(t,legs,train=true)->Curve3D:
 func update_tracks(t):
 	var net=t.civic.get("track",{})
 	var signature=[]
+	if Freight.has(t,"station"):
+		signature.append([Freight.DOCK,"",site(t,Freight.DOCK),YARD,false])
 	for k in net:
 		var link=net[k]
 		if not link.get("access",true) or not t.civic.estates.has(k):continue
 		signature.append([k,link.parent,site(t,k),site(t,link.parent),link.get("broken",false)])
-	var key=str(signature)
+	var key=str([signature,t.civic.get("north_bridge",true)])
 	if key==track_key:return
 	track_key=key
 	for child in rails.get_children(): child.queue_free()
@@ -162,7 +107,7 @@ func update_tracks(t):
 	pending.clear()
 	var used={}
 	for link in signature:
-		var pts=segment(t,link[0],link[1])
+		var pts=segment(t,link[0],link[1],Freight.map().rail_bridge(t,link[0],link[1]))
 		# The trip coordinate marks the wagon centre. Leave steel under the
 		# leading axle right up to the buffers at the receiving yard.
 		var terminal=link[1]==""

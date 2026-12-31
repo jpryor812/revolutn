@@ -62,7 +62,7 @@ func current() -> String:
 	return ""
 
 func planted() -> int:
-	return maxi(0, town.plants().size() - 2)
+	return maxi(0, town.plants().size() - (int(c.get("grove_target",4))-2))
 
 func farming(id: String) -> bool:
 	var p: Dictionary = town.person(id)
@@ -98,7 +98,7 @@ func card(id: String) -> Dictionary:
 		items.append({"say": _reward(id), "pencil": true})
 		if id == "chencho":
 			var fee := _farmers_fee()
-			items.append({"text": "You're hired. Get planting!", "note": "Hires Chencho and Tomás as farmers   •   $%d for today" % fee if fee > 0 else "They get to work right away.",
+			items.append({"text": "Get planting!" if fee==0 else "You're hired. Get planting!", "note": "Hires Chencho and Tomás as farmers   •   $%d for today" % fee if fee > 0 else "They get to work right away.",
 				"off": "You need $%d for their first day" % fee if fee > town.money else "", "do": func():
 					agree(id)
 					game.main.story.card.close()})
@@ -132,7 +132,7 @@ func _farmers_fee() -> int:
 func _ask(id: String) -> String:
 	match id:
 		"chencho":
-			return "“We have two trees left. Hire Tomás and me, and we’ll replant the first two crates we pick, right there in the field. After that, every crate is yours to export.”"
+			return "“We have fourteen trees left. Tomás and I can replant the first two crates we pick, right there in the field. After that, every crate is yours to export.”"
 		"remedios":
 			return "“The back room behind the chapel is yours.”"
 		"alcazar":
@@ -202,7 +202,7 @@ func finish(id: String) -> void:
 	state()[id] = "done"
 	if id == "alcazar":
 		_move_in()
-	var happy: Dictionary = {"grove": 6, "church": 14, "home": 4, "pump": 10}
+	var happy: Dictionary = {"grove": 6, "church": 8, "home": 4, "pump": 10}
 	if not c.projects.has(PROJECT[id]):
 		c.projects[PROJECT[id]] = happy[PROJECT[id]]
 	match id:
@@ -214,9 +214,9 @@ func finish(id: String) -> void:
 				return
 			c["shipping"] = true
 			game.main.hud.toast("The grove is restored  •  Captain Hale has docked")
-			game.main.story.say("CHENCHO   /   Our first four trees can earn wages for the village. Open L → Shipping. Sign the Havana order and get four crates to the pier by midnight.", 8.0)
+			game.main.story.say("CHENCHO   /   Our sixteen trees can earn wages for the village. Build a warehouse, buy a donkey cart and assign a farmer before signing the first order.", 8.0)
 		"remedios":
-			game.main.hud.toast("The chapel is mended  •  The back room is yours")
+			game.main.hud.toast("The church is ready  •  The back room is yours")
 			game.main.story.say("REMEDIOS   /   Your room is behind the chapel. Press Z beside the bed to sleep. Try not to snore during Mass.", 8.0)
 		"alcazar":
 			for pid in SHIPPERS:
@@ -224,7 +224,7 @@ func finish(id: String) -> void:
 			game.main.story.card.close()
 			game.community.earn("family",2)
 			c.needs_lesson=true
-			game.main.story.say("Two more mouths to feed! Check Food and Defense in L → Settlement. Build a chicken coop and barricades with B, then open Shipping to start exporting.", 9.0)
+			game.main.story.say("Two more mouths to feed! Check Food and Defense in L → Settlement. Build a warehouse in Production, buy a donkey cart in Logistics and assign a farmer to the dock. Then open Shipping.", 9.0)
 		"lupe":
 			game.main.hud.toast("The well is working  •  The village has water")
 			game.main.story.say("LUPE   /   Clean water! I’ll stop pretending I like coconut milk.", 7.0)
@@ -283,9 +283,8 @@ func _process(dt: float) -> void:
 
 func refresh() -> void:
 	state()["lupe"]="done"
-	state()["remedios"]="done"
-	for key in ["church","pump"]:
-		if not c.projects.has(key): c.projects[key]=0
+	if not c.projects.has("pump"): c.projects.pump=0
+	game.main.world.village.show_church(done("remedios"))
 	room.visible = done("remedios")
 	if done("lupe") != _mended:
 		_mended = done("lupe")

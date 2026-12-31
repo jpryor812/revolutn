@@ -312,7 +312,7 @@ func _build_interface() -> void:
 	corner.add_theme_constant_override("separation", 5)
 	root.add_child(corner)
 	corner.add_child(_label("DAY 1    /    THE BANANA FIELD", 14))
-	corner.add_child(_label("$100 and a moustache.", 12, Color("dce6d5")))
+	corner.add_child(_label("$1,000 and a moustache.", 12, Color("dce6d5")))
 
 func _enter_settlement() -> void:
 	if not survivor or exploring:

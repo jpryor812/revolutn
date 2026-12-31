@@ -196,10 +196,14 @@ static func compare(panel,request):
 			title=spec[0]
 			cost=Production.Catalog.get_def(id).price
 			var visits=sim.Shops.visitors(sim,id,1)
-			var units=sim.Shops.units_per_customer(id)*visits
+			var charter=sim.trade.charter()
+			var units=visits if charter else sim.Shops.units_per_customer(id)*visits
+			var per_crate=sim.Shops.UNITS if charter else spec[4]
+			var price=sim.Shops.unit_cents(sim,id)*.01 if charter else spec[3]*.5
+			if charter and sim.learned(31):price*=1.3
 			extras.append(["Visits / day at L1",0,visits])
-			extras.append(["Stock needed / day",0,"%d crates"%ceili(float(units)/spec[4])])
-			extras.append(["Gross / day at L1","$0","$%d"%int(units*spec[3]/2)])
+			extras.append(["Stock needed / day",0,"%d crates"%ceili(float(units)/per_crate)])
+			extras.append(["Gross / day at L1","$0","$%.2f"%(units*price)])
 		"fertilize":
 			title="Compost • next 24 hours"
 			if not sim.fertilize(): return {}
@@ -250,7 +254,7 @@ static func compare(panel,request):
 			for key in ["trees","plots","capacity","speed","defense"]:
 				if prior.get(key)!=site.get(key): extras.append([key.capitalize(),prior.get(key,1 if key=="speed" else 4),site[key]])
 			if kind in ["lease","rail"]: extras.append(["Track","Offline","Linked" if Freight.Track.path(sim,id) else "Upstream break"])
-			if kind=="estate" and request[2] in ["plant","replace"]: extras.append(["New trees ready","—","24h"])
+			if kind=="estate" and request[2] in ["plant","replace"]: extras.append(["New trees ready","—","6h"])
 		"market":
 			title="Finance "+sim.trade.US.city_name(id)
 			if not sim.trade.US.buy(sim,id): return {}

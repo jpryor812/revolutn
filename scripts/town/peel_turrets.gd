@@ -33,6 +33,7 @@ var _walked_off := false         # the keys you came with have been let go
 func setup(campaign: Node) -> void:
 	g = campaign
 	player = g.player
+	player.load_emplacement=load_six
 	var revolver: Dictionary = player.weapon_stats("38_revolver")
 	_rate = 3.125
 	add_child(scope)
@@ -75,8 +76,39 @@ static func facing(piece: Node3D) -> Vector3:
 
 # ---------------------------------------------------------------- loading and manning
 
+func usable() -> Array:
+	return all()+get_tree().get_nodes_in_group("village_guns").filter(func(n):return not n.get_parent().is_queued_for_deletion())
+
+func remember(piece):
+	if piece.has_meta("work"): piece.get_meta("work").rounds=piece.rounds
+
+func load_six() -> bool:
+	if not g.world.live or g.world.carried>0 or player.dead or player._building() or g.main.company.riding: return false
+	var closest=gun
+	if not is_instance_valid(closest):
+		var distance:=3.2
+		for piece in usable()+g.community.structures.get("auto_peel",[]):
+			if not is_instance_valid(piece) or piece.health<=0.: continue
+			var d:float=player.global_position.distance_to(piece.global_position)
+			if d<=distance:
+				closest=piece
+				distance=d
+	if not is_instance_valid(closest): return false
+	if closest.rounds+6>CAPACITY:
+		g.main.hud.toast("Turret needs six empty spaces")
+	elif int(player.ammo.get("bananas",0))<6:
+		g.main.hud.toast("Need 6 spare bananas")
+	else:
+		player.add_ammo("bananas",-6)
+		closest.rounds+=6
+		remember(closest)
+		if closest==gun: sight.feed(closest.rounds)
+		Sfx.play(closest,"reload",closest.global_position+Vector3.UP,-3.,.05,40.)
+		g.main.hud.toast("Loaded 6 bananas • %d / %d"%[closest.rounds,CAPACITY])
+	return true
+
 func interactions(add: Callable) -> void:
-	for piece in all():
+	for piece in usable():
 		var at := flat(piece.global_position)
 		if absf(player.global_position.y - piece.global_position.y) > 2.5: continue
 		var key := "turret" + str(piece.key)
@@ -88,9 +120,9 @@ func interactions(add: Callable) -> void:
 			else:
 				add.call(key, "Load the turret   •   %d of %d bananas" % [piece.rounds, CAPACITY], at, 3.2, 0.0, load_carried.bind(piece), -3.0)
 		elif piece.rounds < ammo_cost(piece):
-			add.call(key, "Turret empty   •   Carry a banana crate here", at, 3.2, 0.0, g.main.hud.toast.bind("Pick up a crate at the storehouse and bring it here"))
+			add.call(key, "Turret empty   •   R to load six bananas", at, 3.2, 0.0, g.main.hud.toast.bind("R loads six spare bananas, or bring a crate"))
 		else:
-			add.call(key, "Use %s   •   %d of %d bananas" % [piece.def.name,piece.rounds, CAPACITY], at, 3.2, 0.0, man.bind(piece), -1.0)
+			add.call(key, "Use %s   •   %d of %d bananas   •   R loads 6" % [piece.def.name,piece.rounds, CAPACITY], at, 3.2, 0.0, man.bind(piece), -1.0)
 
 func load_carried(piece: Node3D) -> void:
 	var id: int = g.world.carried
@@ -98,6 +130,7 @@ func load_carried(piece: Node3D) -> void:
 	if not g.town.load_crate(id, "turret"): return
 	g.world.carried = 0
 	piece.rounds += g.town.shots_per_crate()
+	remember(piece)
 	Sfx.play(piece, "reload", piece.global_position + Vector3.UP, -3.0, 0.05, 40.0)
 	g.main.hud.toast("Turret loaded   •   %d of %d bananas" % [piece.rounds, CAPACITY])
 
@@ -210,6 +243,7 @@ func shoot(piece: Node3D, point: Vector3, by: Node3D, damage: float) -> Dictiona
 			if by==player: sight.feed(piece.rounds)
 		return {"enemy":false,"launched":launched}
 	piece.rounds -= 1
+	remember(piece)
 	piece.barrel = -piece.barrel
 	if piece.rotor:
 		piece.create_tween().tween_property(piece.rotor,"rotation:z",PI/3,.22).as_relative().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)

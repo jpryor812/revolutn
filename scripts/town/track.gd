@@ -1,6 +1,6 @@
 extends RefCounted
 ## A rooted tree of paid segments. A second station uses the nearest connected junction.
-const COST=6
+const COST=12
 static func point(t,key)->Vector2:
 	var home=t.VL.RL.CENTER
 	if key=="": return home
@@ -48,9 +48,9 @@ static func build(t,key):
 	if not t.civic.has("track"): t.civic.track={}
 	if t.civic.track.has(key):
 		var old=t.civic.track[key]
-		if not old.get("broken",false) or t.money<100: return false
+		if not old.get("broken",false) or t.money<200: return false
 		old.broken=false
-		t.book(-100,"materials","Line repair")
+		t.book(-200,"materials","Line repair")
 		return true
 	if t.civic.estates[key].get("inactive",false): return false
 	var next=quote(t,key)

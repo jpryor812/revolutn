@@ -70,6 +70,7 @@ func target(c):
 
 func objective(c):
 	var a=c.mine
+	if c.get("paid",false) and c.owner==-1:return "Defend the flag • "+g.ui.when(c.defense_at)
 	if a.saved:return "Six safe • Return to Marisol"
 	if a.until==0:return "Speak to Marisol at the flag"
 	if not inside:return "Enter the mine east of the flag"
@@ -88,7 +89,7 @@ func objective(c):
 	return "Reach the locker • follow the cart or sneak behind the right wall"
 
 func deadline(c):
-	if c.mine.saved:return "Partnership available"
+	if c.mine.saved:return "%d troops • 1 hour to prepare"%g.defense_size(c)
 	if not c.mine.until:return "24 h priority on acceptance"
 	if c.mine.until<=g.now():return "Open to rival rescue"
 	return "Priority until "+g.ui.when(c.mine.until)
@@ -96,13 +97,13 @@ func deadline(c):
 func council(ui,items,c):
 	var here=g.co.near(g.place(7),6.) and not inside
 	items.append(ui.text("Marisol Vega   •   Mine forewoman"))
-	items.append(ui.text("“Six names. Six faces. For once my books balance. Shall we send you the first load?”" if c.mine.saved else "“The General says the lower gallery is empty.”   [Three knocks.]   “Empty galleries rarely ask for their supper. Six people are still down there.”"))
+	items.append(ui.text("“Six names. Six faces. For once my books balance. Help us hold the flag and the first load is yours.”" if c.mine.saved else "“The General says the lower gallery is empty.”   [Three knocks.]   “Empty galleries rarely ask for their supper. Six people are still down there.”"))
 	items.append(ui.line("The Missing Shift",objective(c)))
 	items.append(ui.line("Mining partnership",g.benefit_text(c)+"   •   %d%% of gross contracts"%g.t.trade.partner_percent()))
 	items.append(ui.line("Service • 75 starting loyalty","Choose up to %d workers • one expert"%mini(5,3+g.s.villages.filter(func(x):return x.has("residents")).size())))
 	if not c.mine.until:items.append(ui.text("“They took our lift for the ore. Follow the rails under the red roof and take the ladders beside the blue air pipe. I’ll hold off the other companies for a day.”"))
 	var buttons=[ui.btn("Untrack" if tracked(c) else "Track",toggle.bind(c),false,tracked(c))]
-	if c.mine.saved:buttons.append(ui.btn("Sign partnership",sign_contract,not here,false,188.))
+	if c.mine.saved:buttons.append(ui.btn("Start defense",sign_contract,not here,false,188.))
 	elif not c.mine.until:buttons.append(ui.btn("I’ll get them out",accept,not here,false,183.))
 	buttons.append(ui.btn("Come back later",g.co.card.close,false,false,175.))
 	items.append(ui.row(deadline(c),"Talk in person at the gold flag" if not here else "Marisol Vega",buttons))
@@ -119,10 +120,7 @@ func rival_rescue(c,i):
 	var a=c.mine
 	if a.saved or g.now()<a.until or c.aid[i]<28 or g.round_for(c)<3:return false
 	var f=g.s.firms[i]
-	var price=g.village_price()
-	if f.cash<price:return false
-	f.cash-=price
-	f.profit-=price
+	if f.defense<g.battle_size(g.territories(i)-1):return false
 	if inside:exit_mine(not p.dead)
 	a.saved=true
 	a.crew=6
@@ -133,9 +131,7 @@ func rival_rescue(c,i):
 func sign_contract():
 	if not q.saved or v.owner!=-1 or inside or not g.co.near(g.place(7),6.):return
 	if tracked(v):toggle(v)
-	g.settle_village(v,0)
-	g.partner(v)
-	g.refresh()
+	if not g.buy_village(v):return
 	g.ui.show("Council",4)
 
 func logistics():

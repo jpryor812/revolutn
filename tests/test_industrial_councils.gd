@@ -19,7 +19,7 @@ func run():
 	var g=m.company.competition
 	m.company.s.invited=true
 	g.launch()
-	t.money=4000
+	t.money=10000
 	t.civic.shipping=true
 	var entries={}
 	for v in g.s.villages:
@@ -39,25 +39,30 @@ func run():
 	g.ui.index=g.s.villages.find(econ)
 	g.ui.council(items,econ)
 	check(not items.is_empty() and econ.owner==-1,"Discovery only reveals terms")
-	var price=g.village_price()*2
+	check(econ.tasks.size()==1 and econ.tasks[0].key==g.request_type(econ),"Player and envoy see the same local request")
 	Councils.enter(g,econ)
-	Councils.enter(g,econ)
-	check(t.money==before-price and econ.owner==0 and econ.support[0]==55 and not econ.has("defense_at"),"Irrigation is charged once, 55 support and no battle")
-	g.pick(econ,0)
-	g.welcome(econ)
-	check(econ.residents.size()==1 and t.civic.dividend_pct==3,"One volunteer accepted and village share activated")
-	var service=entries.service
-	g.find_village(service,0)
-	for q in service.tasks:g.finish_task(service,q,true)
-	Councils.enter(g,service)
-	check(service.owner==0 and service.support[0]==75 and not service.has("defense_at"),"Completed signature tasks confer support without another defense")
-	g.pick(service,0)
-	g.welcome(service)
+	check(econ.tasks.size()==1 and not econ.get("paid",false) and econ.owner==-1,"Cannot skip task by paying")
+	for v in [econ,entries.service]:
+		g.find_village(v,0)
+		var n=8 if v==econ else 10
+		check(v.tasks.size()==1 and v.tasks[0].key in ["camp","plant","pump","bell","beds","turret"],"Single field request")
+		v.tasks[0].done=true
+		Councils.enter(g,v)
+		check(v.owner==-1 and v.defenders==n and v.defense_at==g.now()+60 and t.money==before,"Full hour to prepare for %d"%n)
+		# Resolve an empty battlefield through the real victory branch.
+		var k=g.s.villages.find(v)
+		v.fight_started=g.now()
+		v.claim=0
+		g._fights[k]=[]
+		g._village_fights()
+		check(v.owner==0 and v.has("residents"),"Defense wins partnership")
+		g.pick(v,0)
+		g.welcome(v)
 	check(t.civic.dividend_pct==6,"Two active sites charge exactly two shares")
 	var military=entries.military
 	g.find_village(military,0)
-	for q in military.tasks:g.finish_task(military,q,true)
-	check(g.buy_village(military) and military.owner==-1 and military.paid,"Military route still requires defense")
+	for q in military.tasks:q.done=true
+	check(g.buy_village(military) and military.owner==-1 and military.paid and military.defenders==12,"Military route still requires defense")
 	g.find_village(econ,1)
 	check(econ.seen[1],"Rival independently discovers an owned village")
 	var idx=g.s.villages.find(econ)

@@ -190,6 +190,7 @@ var _mantle_t := 0.0
 var _jump_key_last := false
 var _crouch_key_last := false
 var _reload_key_last := false
+var load_emplacement:=Callable()
 var _pad_last := {}          # button/trigger -> was down last frame
 var _pad_sprint := false     # L3 toggles sprint
 var _pad_full_tilt := 0.0
@@ -450,6 +451,7 @@ func _read_device() -> void:
 	var reload_key := mouse_combat and Input.is_physical_key_pressed(KEY_R)
 	intent.reload = (reload_key and not _reload_key_last) or (combat_ok and pad_reload_edge)
 	_reload_key_last = reload_key
+	if intent.reload and load_emplacement.is_valid() and load_emplacement.call(): intent.reload=false
 	# Switching guns: 0 / 9, 1-3, the mouse wheel, R1, or D-pad left / right.
 	var pick := -1
 	if mouse_combat:

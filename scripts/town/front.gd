@@ -108,7 +108,7 @@ func plan(day: int,night:=false) -> Dictionary:
 
 func day_plan() -> Dictionary:
 	if main.day.first_due>=0 and not main.day.raided: return {"port":6}
-	if main.day.imminent() and main.day.is_river(): return {"port":6+2*main.day.river_week()}
+	if main.day.imminent() and main.day.is_river(): return {"port":main.day.skirmish_size()}
 	return plan(clock.day) if main.day.last_garrison!=clock.day else {}
 
 func warning(order: Dictionary,detail:=false) -> String:

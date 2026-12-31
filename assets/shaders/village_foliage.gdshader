@@ -75,7 +75,7 @@ void fragment(){
 	NORMAL = normalize(mix(n, up, ground_cover ? .72 : .18 * leaf));
 	vec3 col = COLOR.rgb;
 	float green = step(col.r, col.g) * step(col.b, col.g) * variety;
-	vec3 shift = mix(vec3(.90, .96, .88), vec3(1.20, 1.06, .74), seed);
+	vec3 shift = mix(vec3(.70, .91, 1.12), vec3(1.24, 1.04, .62), seed);
 	col *= mix(vec3(1.0), shift, green);
 	if (kind > 4.5) {                 // banana leaf: ribs, bright midrib, torn dry edges, pale underside
 		vec4 t = texture(banana, UV, -.5);
@@ -96,14 +96,18 @@ void fragment(){
 		if (col.r > col.g) {          // trunks: palm rings and bark streaks
 			float ring = sin(local_.y * 21.0 + sin(local_.x * 9.0 + local_.z * 7.0) * .8);
 			float bark = texture(mottle, vec2(atan(local_.x, local_.z) * .35, local_.y * .14)).b;
-			col *= mix(1.0, mix(.84, 1.08, smoothstep(-.9, .3, ring)), palm) * mix(.66, 1.26, bark);
+			float grain = texture(mottle, wp.xz * .8 + vec2(.05,.09)*wp.y).g;
+			float lichen = smoothstep(.58,.74,.5*grain+.5*bark) * (1.-smoothstep(.6,3.1,local_.y));
+			col *= mix(1.0, mix(.66, 1.08, smoothstep(-.85, .22, ring)), palm) * mix(.56, 1.32, bark);
+			col *= mix(.62,1.16,grain) * mix(.62,1.0,smoothstep(.15,1.7,local_.y));
+			col = mix(col,vec3(.113,.156,.053),lichen*.7);
 		} else {                      // the leafy mass behind the leaves
 			float clump = texture(mottle, wp.xz * .11 + wp.y * vec2(.07, .09)).b * .5 + texture(mottle, wp.zy * .29 + wp.x * .1).b * .5;
-			col *= mix(.42, 1.62, smoothstep(.36, .64, clump));
+			col *= mix(.31, 1.29, smoothstep(.33, .66, clump));
+			col *= mix(vec3(.51,.72,.74),vec3(1.10,1.0,.84),smoothstep(-.2,.84,crown.y));
 		}
 	}
 	// Sunlit tops, cool bellies; the deep jungle one blue-green mass behind the village.
-	float flower = kind > 1.5 && kind < 4.5 ? 1.0 : 0.0;
 	if (!ground_cover && kind < 4.5 && leaf > .001 || canopy > .01) {
 		float sky = clamp(crown.y * .5 + .5, 0.0, 1.0);
 		col *= mix(vec3(.46, .60, .72), vec3(1.14, 1.06, .86), smoothstep(.15, .9, sky));
@@ -111,7 +115,12 @@ void fragment(){
 	float lum = dot(col, vec3(.30, .59, .11));
 	float leafy = step(col.b, col.g * 1.02) * step(col.r * .92, col.g);
 	col = mix(col, mix(vec3(lum), col, vivid), leafy);
-	col = mix(col, mix(vec3(lum), col, .82) * vec3(.64, .86, .92), canopy * .85);
+	col = mix(col, mix(vec3(lum), col, .86) * vec3(.64, .86, .92), canopy * .85);
+	if (kind > .5 && kind < 4.5) {
+		// Cool interior foliage, honey-coloured light at the upper leaf tips.
+		float light = smoothstep(.12,.95,crown.y)*smoothstep(1.5,7.,local_.y);
+		col *= mix(vec3(.78,.89,1.03),vec3(1.17,1.06,.81),light);
+	}
 	if (ground_cover) col = mix(vec3(lum), col, .80) * vec3(1.12, 1.0, .9);
 	col *= cloud_tint(mottle, wp);
 	ALBEDO = col;

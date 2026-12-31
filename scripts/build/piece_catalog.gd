@@ -87,6 +87,7 @@ static func _load() -> void:
 		if spec[1]>0: cost.wood=spec[1]
 		if spec[2]>0: cost.scrap_metal=spec[2]
 		if key=="road": cost={"stone":1}
+		if key in STORAGE_STONE: cost.stone=STORAGE_STONE[key]
 		service.merge({"id":key,"base_id":key,"name":spec[0],"shape":key,"cost":cost,"salvage":cost,"rank":spec[3],"benefit":spec[4],"defense":spec[5],"price":spec[6] if spec.size()>6 else 0,"parts":spec[7] if spec.size()>7 else {},"material":"Village"},true)
 		_pieces.append(service)
 		_by_id[key]=service
@@ -112,38 +113,40 @@ static func row_of(d: Dictionary) -> int:
 	if id in ["generator","radio_post","road"]: return 6
 	return 0
 
+const STORE_SIZES={"warehouse":Vector3(3.9,3.6,3.8),"extension":Vector3(5.8,4.1,3.8),"depot":Vector3(7.8,5.2,5.7)}
+const STORAGE_STONE={"warehouse":4,"extension":8,"depot":12,"icehouse":14}
 const STORAGE=["rack","industrial","warehouse","extension","depot","vents","icehouse","ice_hold","compost","research_bench"]
 const Services={
-	"rack":["Freight racks",6,4,1,"+250 slots per rack • needs a warehouse",0,250],
-	"industrial":["Industrial refrigeration",8,12,3,"3 power • Icehouse required • 144 h export window",0,900],
-	"research_bench":["Research bench",4,2,0,"Lets hired botanists research new varieties",0,15],
-	"warehouse":["Warehouse",8,3,0,"40 crate capacity • replaces the 16-crate shed",0,25],
-	"extension":["Warehouse annex",12,6,1,"Raises total capacity to 80 crates",0,50],
-	"depot":["Freight depot",16,9,1,"Raises total capacity to 120 crates",0,75],
-	"vents":["Ventilation",4,3,1,"Storehouse fruit ages 25% slower",0,25],
-	"icehouse":["Icehouse",8,8,2,"1 power • 96 h export window • replaces ventilation",0,65],
-	"ice_hold":["Ice dock",6,5,1,"Outfits every ship with an ice hold • half aging at sea",0,90],
-	"compost":["Compost yard",5,1,0,"4 spoiled crates feed 8 trees • 15% faster for 24h",0,15],
-	"bakery":["Village bakery",6,2,1,"Lv 3 • Bread from ripe fruit • +3 food on sales days",0,25],
-	"chips":["Banana chips",5,3,1,"Lv 4 • Fry surplus fruit into $2 bags",0,30],
-	"stand":["NOT a Banana Stand",4,1,1,"Lv 2 • $0.50 per banana. Needs a vendor. 10–15 customers a day, 5 more per sales level.",0,10],
-	"rum":["Platanera Rum",5,2,1,"Lv 4 • Drinks at $2. Risk of fines.",0,20],
-	"canoe":["Leaf canoes",8,3,2,"Lv 6 • Sell banana leaf boats at $6.",0,35],
-	"arms":["Banana Repeaters",8,6,3,"Lv 8 • $12 per sale. Angers the General.",0,50],
-	"coop":["Chicken coop",4,0,0,"+4 food from eggs",0,30],
-	"dairy":["Dairy cow",6,0,0,"+6 food from milk. Comes with a fence.",0,40],
+	"rack":["Freight racks",6,4,1,"+40 slots per rack • needs a warehouse",0,500],
+	"industrial":["Industrial refrigeration",8,12,3,"3 power • Icehouse required • 144 h export window",0,1800],
+	"research_bench":["Research bench",4,2,0,"Lets hired botanists research new varieties",0,30],
+	"warehouse":["Small warehouse",12,0,0,"80 crates • 12 wood and 4 stone",0,50],
+	"extension":["Medium warehouse",20,4,1,"160 crates • independent warehouse",0,100],
+	"depot":["Large warehouse",30,6,1,"320 crates • independent warehouse",0,150],
+	"vents":["Ventilation",4,3,1,"Storehouse fruit ages 10% slower",0,50],
+	"icehouse":["Cold storage",15,12,2,"+40 spaces • 1 power keeps fresh fruit for 96 h",0,130],
+	"ice_hold":["Ice dock",6,5,1,"Outfits every ship with an ice hold • half aging at sea",0,180],
+	"compost":["Compost yard",5,1,0,"4 spoiled crates feed 8 trees • 15% faster for 24h",0,30],
+	"bakery":["Village bakery",6,2,1,"Lv 3 • Bread from ripe fruit • +3 food on sales days",0,50],
+	"chips":["Banana chips",5,3,1,"Lv 4 • Fry surplus fruit into $2 bags",0,60],
+	"stand":["NOT a Banana Stand",4,1,1,"Lv 2 • Local restaurant • $0.50 per banana • assign a seller.",0,20],
+	"rum":["Platanera Rum",5,2,1,"Lv 4 • Rum at $0.75 per unit. Risk of fines.",0,40],
+	"canoe":["Leaf canoes",8,3,2,"Lv 6 • Sell banana leaf boats at $6.",0,70],
+	"arms":["Banana Repeaters",8,6,3,"Lv 8 • Banana guns at $1 per unit.",0,100],
+	"coop":["Chicken coop",4,0,0,"+4 food from eggs",0,60],
+	"dairy":["Dairy cow",6,0,0,"+6 food from milk. Comes with a fence.",0,80],
 	"butcher":["Slaughterhouse",8,5,2,"+8 food from meat",0],
 	"peeler":["Banana peeler",4,3,0,"+2 food a day. Needs power and one storehouse crate each morning.",0],
-	"well_house":["Well",3,2,0,"+6 water",0],
+	"well_house":["Well",3,2,0,"+4 water",0],
 	"purifier":["Purifier",5,7,2,"+12 clean water. Needs power.",0],
-	"park":["Park",6,2,0,"+3 happiness",0],
-	"pitch":["Soccer field",9,5,2,"+7 happiness",0],
+	"park":["Park",6,2,0,"+4 happiness",0],
+	"pitch":["Soccer field",9,5,2,"+6 happiness",0],
 	"road":["Paved path",0,0,0,"Flat walkable path",0],
 	"generator":["Generator",0,4,0,"4 power within 14 m. Gears come from watches, crystals from necklaces (workbench).",0,0,{"gear":3,"crystal":2}],
 	"radio_post":["Radio tower",6,4,0,"Needs power. Assign a recruiter to attract citizens",0],
-	"hand_peel":["Banana Gatling Gun",5,4,1,"45 m • 1 banana per shot • +4 defense, +6 staffed",4,60],
-	"auto_peel":["Auto turret",8,7,3,"35 m • 3 power • 1 banana per shot from storage • +10 defense",10,150],
-	"mortar":["Banana mortar",8,10,2,"12–80 m • 5 bananas per shell • +6 defense, +8 staffed",6,200]}
+	"hand_peel":["Banana Gatling Gun",5,4,1,"45 m • 1 banana per shot • +4 defense, +6 staffed",4,120],
+	"auto_peel":["Auto turret",8,7,3,"35 m • 3 power • 1 banana per shot from storage • +10 defense",10,300],
+	"mortar":["Banana mortar",8,10,2,"12–80 m • 5 bananas per shell • +6 defense, +8 staffed",6,400]}
 static func menu(row: int) -> Array:
 	if row == 0: return pieces()
 	var result := []
@@ -174,6 +177,9 @@ static func parse_amounts(text: String) -> Dictionary:
 ## Each entry: [centre, size, shade]. Used for both visuals and collision.
 static func boxes_for(shape: String) -> Array:
 	if shape in ["road","pitch"]: return [[Vector3(0,.03,0),Vector3(1.98,.06,1.98),1.,false]]
+	if shape in STORE_SIZES:
+		var size:Vector3=STORE_SIZES[shape]
+		return [[Vector3(0,size.y*.5,0),size,1.]]
 	if shape in STORAGE: return [[Vector3(0,1.12,0),Vector3(1.94,2.24,1.9),1.]]
 	if shape in ["hand_peel","auto_peel","mortar"]: return [[Vector3(0,.85,0),Vector3(1.4,1.7,1.4),1.]]
 	if Services.has(shape): return [[Vector3(0,.72,0),Vector3(1.75,1.4,1.75),1.]]

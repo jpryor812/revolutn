@@ -12,12 +12,13 @@ const VL = preload("res://scripts/world/village_layout.gd")
 const Road = preload("res://scripts/world/north_road.gd")
 
 ## What can raise each need. [piece id, points each]. Defense points come from the piece's own data.
+const Economy=preload("res://scripts/town/company_rules.gd")
 const SOURCES := {
-	"Food": [["coop", 4], ["dairy", 6], ["butcher", 8], ["peeler", 2]],
-	"Water": [["well_house", 6], ["water_pump", 6], ["purifier", 12]],
+	"Food": [["coop", Economy.COOP], ["dairy", 6], ["butcher", 8], ["peeler", 2]],
+	"Water": [["well_house", Economy.WELL], ["water_pump", Economy.PUMP], ["purifier", Economy.PURIFIER]],
 	"Defense": [["guard_tower", 0], ["hand_peel", 0], ["auto_peel", 0], ["barricade", 0], ["stone_wall", 0]],
-	"Happiness": [["park", 5], ["pitch", 10]],
-	"Beds": [["cottage", 2], ["bed", 1]]}
+	"Happiness": [["park", 4], ["pitch", 6]],
+	"Beds": [["cottage", 3], ["bed", 1]]}
 ## What the village has before you build anything.
 const BASE := {"Food": ["Village gardens", 4, "Plants"], "Water": ["Village well", 6, "Water"], "Happiness": ["Church", 8, "Happiness"], "Beds": ["Village huts", 8, "Shelter"]}
 const FACES_SHOWN := 5
@@ -167,17 +168,20 @@ func _need(key: String, row: Array) -> void:
 	var c: Node = g.community
 	if BASE.has(key):
 		var b: Array = BASE[key]
-		var amount: int = int(b[1]) if key != "Beds" else 2 * VL.HUTS.size()
+		var amount: int = int(b[1]) if key != "Beds" else 2 * (VL.HUTS.size()-int(g.town.civic.get("burned_huts",0)))
 		have.add_child(_tile(null, b[0], "+%d" % amount, "%s\nAlready here: +%d %s" % [b[0], amount, key.to_lower()], b[2]))
 	if key == "Defense":
 		var guards: Array = g.town.with_job("guard")
 		if not guards.is_empty():
 			have.add_child(_tile(null, "Guards ×%d" % guards.size(), "+%d" % Stats.guard_points(g.town), "Each guard with a gun adds 1, and 1 more at levels 3, 5, 7 and 9.\n%s" % ", ".join(guards.map(func(p): return "%s (%s)" % [p.name, "no gun" if g.town.gun_of(p) == "" else "level %d" % g.town.level(p, "guard")])), "Defense"))
-	if key=="Food" and g.town.perk("fish"): have.add_child(_tile(null,"Fish","+6","Fishing village","Food"))
+	if key=="Food":
+		var fish:int=g.town.Freight.food_bonus(g.town)
+		if fish: have.add_child(_tile(null,"Fish","+%d"%fish,"Active fishing villages","Food"))
+		if g.c.get("bread_day",0)==g.town.day: have.add_child(_tile(null,"Bread","+3","Today’s supply","Food"))
 	if key == "Happiness":
-		have.add_child(_tile(null,"Productivity","+%d%%"%g.town.productivity(),"Every 10 spare happiness adds 5% to grove growth, mining, wood, lab and radio speed. Maximum 20%.","Happiness"))
+		have.add_child(_tile(null,"Productivity","+%d%%"%g.town.productivity(),"Every 10 spare happiness adds 5% productivity, up to 20% before temporary bonuses.","Happiness"))
 		if g.town.perk("festival"): have.add_child(_tile(null,"Festival","+5","Partner village","Happiness"))
-		if int(g.town.civic.get("bonus_until", 0)) >= g.town.day: have.add_child(_tile(null, "Bonus", "+4", "A bonus paid this week cheers everyone up: +4", "Happiness"))
+		if int(g.town.civic.get("bonus_until", 0)) >= g.town.day: have.add_child(_tile(null, "Bonus", "+4", "A recent bonus adds 4 happiness", "Happiness"))
 		if g.town.owed > 0: have.add_child(_tile(null, "Unpaid wages", "−4", "Owed wages cost 4 happiness until paid.", "Happiness"))
 	for s in SOURCES[key]:
 		var id: String = s[0]

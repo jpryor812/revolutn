@@ -1,6 +1,8 @@
 extends SceneTree
 ## Real grid, community scan and campaign save. Use a dedicated disposable save.
 const Catalog=preload("res://scripts/build/piece_catalog.gd")
+# Five crates above the warehouse + cold storage limit, so the rack is essential.
+const STOCK:=125
 var main
 var cm
 var t
@@ -22,39 +24,50 @@ func spawn(id:String,x:int,z:int):
 
 func power():
 	var warehouse=spawn("warehouse",0,-16)
+	cm.scan()
+	check(t.storage_limit()==80 and t.storage_rate()==1.,"A warehouse opens 80 spaces")
+	var vents=spawn("vents",4,-16)
 	var rack=spawn("rack",2,-16)
+	cm.scan()
+	check(t.storage_limit()==120 and is_equal_approx(t.storage_rate(),.9),"A rack adds 40 slots and ventilation slows aging")
 	var power=spawn("generator",0,-20)
 	var ice=spawn("icehouse",2,-20)
+	cm.scan()
+	check(t.storage_limit()==160 and is_equal_approx(t.storage_rate(),.75),"Powered cold storage adds 40 slots and supersedes ventilation")
 	var cold=spawn("industrial",0,-22)
 	var turret=spawn("auto_peel",-2,-20)
 	cm.scan()
 	check(cm.used_power(power)==4 and cm.count("industrial")==1 and cm.count("icehouse")==1,"Cold equipment uses four units on one generator")
 	check(cm.count("auto_peel")==0 and cm.wire_problem(turret.global_position,"auto_peel")!="","Cannot overload generator with turret")
-	check(t.storage_limit()==290 and is_equal_approx(t.storage_rate(),1./3.),"Rack and industrial cooling active")
-	for i in 45: t._new_crate("store",Vector2.ZERO)
+	check(t.storage_limit()==160 and is_equal_approx(t.storage_rate(),.5),"Industrial cooling halves aging without adding slots")
+	for i in STOCK: t._new_crate("store",Vector2.ZERO)
 	var x=t.crate(1)
 	t.minute+=90.
 	power.take_damage(99999.)
 	cm.scan()
-	check(is_equal_approx(t.trade.age(x),30.) and t.storage_rate()==1.,"Supply outage settles accrued age first")
+	check(is_equal_approx(t.trade.age(x),45.) and is_equal_approx(t.storage_rate(),.9),"Supply outage settles accrued age before reverting to ventilation")
+	vents.take_damage(99999.)
+	cm.scan()
+	check(t.storage_rate()==1.,"Losing ventilation too restores normal aging")
 	t.minute+=60.
 	power.health=power.max_health
 	cm.scan()
-	check(is_equal_approx(t.trade.age(x),90.) and is_equal_approx(t.storage_rate(),1./3.),"Repair restores cooling without resetting age")
+	check(is_equal_approx(t.trade.age(x),105.) and is_equal_approx(t.storage_rate(),.5),"Repair restores cooling without resetting age")
 	rack.take_damage(99999.)
 	cm.scan()
-	check(t.count("store")==45 and t.count("loose")==0 and t.storage_limit()==40 and t.storage_free()==0,"Broken rack blocks intake and keeps existing stock")
+	check(t.count("store")==STOCK and t.count("loose")==0 and t.storage_limit()==120 and t.storage_free()==0,"Broken rack blocks intake and keeps existing stock")
 	rack.health=rack.max_health
 	cm.scan()
 	mode._set_hover(rack)
 	mode.scrap()
-	check(grid.furniture.has(rack.key) and t.count("store")==45,"Cannot dismantle rack protecting excess cargo")
+	check(grid.furniture.has(rack.key) and t.count("store")==STOCK,"Cannot dismantle rack protecting excess cargo")
 	warehouse.health=warehouse.max_health-32.
 	check(Catalog.get_def("wood_wall__stone").health>Catalog.get_def("wood_wall").health,"Material improves durability")
 	ice.health=0.
 	cm.scan()
 	check(t.storage_rate()==1.,"Broken icehouse disables industrial cooling")
 	ice.health=ice.max_health
+	vents.health=vents.max_health
 	cm.scan()
 	check(cold.get_meta("powered",false),"Repaired cold system receives power")
 
@@ -86,7 +99,7 @@ func run():
 	await process_frame
 	cm.scan()
 	check(grid.furniture[Vector3i(0,-16,0)].health==hp,"Partial damage survives JSON save")
-	check(t.count("store")==45 and t.storage_limit()==290,"Stock, capacity and wiring survive save")
+	check(t.count("store")==STOCK and t.storage_limit()==160 and is_equal_approx(t.storage_rate(),.5),"Stock, capacity and wiring survive save")
 	refunds()
 	place_blueprint()
 	occupancy()
@@ -106,19 +119,19 @@ func paid_pieces():
 	direct_target(Vector3i(-3,-15,0))
 	mode.place()
 	var p=grid.furniture[Vector3i(-3,-15,0)]
-	check(t.money==4970 and t.stock.count("wood")==96 and p.get_meta("receipt",{}).get("cash")==30,"Paid coop records actual cash and supplies")
+	check(t.money==4940 and t.stock.count("wood")==96 and p.get_meta("receipt",{}).get("cash")==60,"Paid coop records actual cash and supplies")
 	mode._set_hover(p)
 	mode.navigate(KEY_V)
 	direct_target(Vector3i(-6,-15,0),.55)
 	mode.place()
-	check(not grid.furniture.has(Vector3i(-3,-15,0)) and grid.furniture.get(Vector3i(-6,-15,0))==p and t.money==4970,"V moves original without a second charge")
+	check(not grid.furniture.has(Vector3i(-3,-15,0)) and grid.furniture.get(Vector3i(-6,-15,0))==p and t.money==4940,"V moves original without a second charge")
 	mode._set_hover(p)
 	mode.navigate(KEY_C)
 	direct_target(Vector3i(-8,-15,0))
 	mode.place()
-	check(grid.furniture.has(Vector3i(-8,-15,0)) and t.money==4940,"C places a separately paid duplicate")
+	check(grid.furniture.has(Vector3i(-8,-15,0)) and t.money==4880,"C places a separately paid duplicate")
 	mode.navigate(KEY_Z)
-	check(not grid.furniture.has(Vector3i(-8,-15,0)) and t.money==4970 and t.stock.count("wood")==96,"Z refunds last construction once")
+	check(not grid.furniture.has(Vector3i(-8,-15,0)) and t.money==4940 and t.stock.count("wood")==96,"Z refunds last construction once")
 	mode.select(mode.pieces.find_custom(func(d):return d.id=="generator"))
 	direct_target(Vector3i(-8,-9,0))
 	mode.place()
@@ -184,12 +197,16 @@ func occupancy():
 	for i in 3:t.add_resident("Resident %d"%i,t.VL.PLAZA)
 	var before=t.present().size()
 	cm.check_needs()
-	check(t.civic.has("leave_by") and is_equal_approx(t.civic.leave_by-cm.now(),2880.),"Shortages give 48 hours notice")
+	check(t.civic.has("leave_by") and is_equal_approx(t.civic.leave_by-cm.now(),1440.),"First shortage gives 24 hours of notice")
 	if not t.civic.has("leave_by"): return
-	t.day+=2
+	t.minute+=1439.
+	cm.check_needs()
+	check(t.present().size()==before,"No departure before the shortage deadline")
+	t.minute+=1.
 	cm.check_needs()
 	cm.check_needs()
 	check(t.civic.has("departure") and t.present().size()==before-1,"One visible departure per deadline")
+	check(t.civic.has("leave_by") and is_equal_approx(t.civic.leave_by-cm.now(),1440.),"Continued shortages give 24 hours before another departure")
 
 func weapons():
 	var batteries=main.campaign.turrets

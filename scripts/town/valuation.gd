@@ -1,7 +1,7 @@
 extends RefCounted
 ## Same valuation formula for all four companies. Only closed days enter the multiplier.
-const GATE=5000000
-const STAKE=500000
+const GATE=1000000
+const STAKE=100000
 const OPERATING=["sales","fleet_cost","wages","dividends","suckers","materials","mishap","tolls"]
 static func report(r,i):
 	var g=r.g
@@ -39,7 +39,11 @@ static func report(r,i):
 			for link in t.civic.get(net,{}).values():
 				if link.owner==0: assets+=int(link.cost)
 	else:
-		reserved=g.upkeep(i)
+		# As with Town.bill(), keep the current day's unpaid wages out of
+		# free cash. Once close posts the debit, do not reserve it again.
+		if f.get("business_day",-1)>f.get("closed_day",-1):
+			reserved=int(f.get("payroll",0))+int(f.get("special_pay",0))
+		elif not t.civic.get("charter",false): reserved=g.upkeep(i)
 		cash=f.cash-reserved
 		assets=f.get("assets",0)
 		history=f.get("history",{})

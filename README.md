@@ -1,18 +1,20 @@
 # Banana Company
 
-Start with $100 and two banana trees in the Republic of Platanera, 1910. The village stays open around the clock.
+Start with $1,000, fourteen surviving trees and a schooner in the Republic of Platanera, 1910. Defend the grove, build a settlement and follow competing companies into the jungle. A rival can already be at the negotiating table when you reach a new village.
+
+Read the [exploration and company notes](docs/CHARTER.md) for the changes, save policy, verification and known limitations.
 
 See the [current player interaction guide](docs/INTERACTION_GUIDE.md) for controls, quests, trade, partnerships and combat.
 
 ## Play on Mac
 
 ```sh
-cd ~/Downloads/settlement-defender-game/banana-company && zsh "Play Banana Company.command"
+cd ~/Downloads/revolutn && zsh "Play Banana Company.command"
 ```
 
 Double-click **Play Banana Company.command** in Finder. The launcher uses the Godot 4.7.2 app in Downloads or Applications. You can also open this folder’s **project.godot** in Godot and run the main scene with F5.
 
-Enter your founder and company names, pick a difficulty and choose **Step Ashore** or press Enter for a fresh start. **Resume Saved Game** appears after your first manual save. Esc opens the pause menu on foot. The manual save uses a single slot under `user://saves/banana_company.json` in the Banana Company user data directory. Use F5 to save and F9 to load during play. On Macs with media keys, use fn with the function keys.
+Enter your founder and company names, pick a difficulty and choose **Step Ashore** or press Enter for a fresh start. **Resume Saved Game** appears after your first manual save. Esc opens the pause menu on foot. The manual save uses a single slot under `user://saves/banana_company.json` in the separate **Banana Company - Exploration** user data directory. Start fresh here. Leave any earlier campaign or weekly saves in their own folders. Use F5 to save and F9 to load during play. On Macs with media keys, use fn with the function keys.
 
 Choose **Graphics** on the title screen or press **Esc** on foot. Balanced targets 30 FPS with reduced shadows and 85% 3D resolution (70% in crowded raids). Low power caps at 24 FPS with 70% resolution and no directional shadows. High restores full resolution, longer shadows and a 60 FPS cap. Menus and text stay at native resolution. The preference is saved separately from your company. Unfocused windows are limited to 10 FPS. Time still runs in the background unless you pause.
 
@@ -20,17 +22,31 @@ For a short recruiting tryout, double-click **Preview Recruiting.command**. This
 
 ## Current campaign
 
-1. Press E to accept Remedios’s offer. Make the revolver and hire Lupe and Beto as guards. After the opening skirmish, eight return at 11 pm on Day 2. The garrisons start with 24 troops on Day 4 and 40 on Day 7, then attack every third day. Watch for a separate weekly river attack.
-2. Meet Chencho, plant two trees and assign two farmers. Head down the beach to Bahía Bonita. Defend its dock, choose two volunteers and build their cottage.
-3. In **L → Shipping**, sign and load the first order. Check production, wages, departure and payment at 10 am. Visit **Logistics** to buy a donkey and assign a farmer. Keep another farmer working at home.
-4. Use **M** to check discovered councils, territory, roads and rail. Expand production through partnerships, use **Markets** to open inland destinations, and check **Revolution** for progress. See the [industrial guide](docs/INTERACTION_GUIDE.md) and [verification status](docs/INDUSTRIAL_PROGRESS.md).
+1. Press E to accept Remedios’s $100 offer. You have $900 left and 12 employees. Make the revolver. Lupe and Beto already guard the road. You start with five wood, five metal and five stone. A full game day lasts 16 minutes at normal speed.
+2. Meet Chencho and plant two more trees to reach 16. He and Tomás already work on the farm. Head down the beach to Bahía Bonita. Defend its dock against two launches carrying 15 soldiers each, choose two volunteers and build their cottage.
+3. In **L → Operations → Production**, buy any missing materials and place a small warehouse. In **Logistics**, buy a $300 donkey cart and assign one farmer to **Warehouse → Dock**. Keep another farmer in the field. In **Commerce → Shipping**, sign the 20-crate Havana order. The schooner returns after 16 game hours. Payment is $125 gross at the next 11:59 pm close.
+4. Use **M** to check discovered councils, territory, roads and rail. Expand production through partnerships, use **Markets** to open inland destinations, and check **Revolution** for progress. Visit rival harbors or open **L → Republic → Trade**. Check **Competitive bids** before 11:59 pm. **Company → Office** lists the next expansion requirements.
+
+After the tutorial, defend the road and dock at 11 pm every third night from Day 4. Watch for one or two smaller raids each week. To secure a village, complete its task and choose when to start the one-hour countdown. Expect eight soldiers at your first outside village, then two more for each additional partnership. Press **E** to man a Peel turret. When carrying no crate, press **R** at the gun to load six spare bananas.
+
+Storage starts at zero. Build as many warehouses as you can fit with **B → Utilities** or from **Production**. Small ($50), medium ($100) and large ($150) warehouses add 80, 160 and 320 spaces respectively. Fruit on vehicles and at the dock still counts until departure. Racks and cold storage add 40 spaces each once you have a warehouse.
+
+### Daily accounts
+
+You and the three competitors each start with four farmers, two guards, two salespeople, two lumberjacks and two miners. These 12 level 2 employees cost $96 per day. With the active schooner, set aside $102, or $104 with the first cart. The first crew payment comes at 11:59 pm. **L → Settlement → Hiring** shows jobs and pay.
+
+A mature tree produces one 30-banana crate every six game hours. Each active farmer level cuts ten minutes off the cycle, down to two hours. At base speed, 16 mature trees yield 64 crates a day with prompt picking and enough space. Build the church on the marked plaza site after the first defense. One eligible resident leaves every 24 hours that needs remain unmet.
+
+Contracts, wages and final pitches settle at 11:59 pm. At midnight the calendar rolls over and new offers open. The Revolution requires $1,000,000 of business value and $100,000 in free cash alongside the existing achievements. See the [daily economy notes](docs/DAILY_ECONOMY.md) for the price comparison, campaign targets and save behavior.
 
 ## Campaign checks
 
-Run the checks in a temporary project with isolated saves. With no arguments the macOS helper runs the complete active suite. For a short smoke test use the selection below.
+See the [verification record](docs/CHARTER_VERIFICATION.md) for the 31 active suites and legacy comparison.
+
+Run the checks in a temporary project with isolated saves. With no arguments `zsh tools/check_charter.zsh` runs the active suite. The older industrial runner also has historical scenarios with pre-charter rules. For a short smoke test use the selection below.
 
 ```sh
-zsh tools/check_industrial.zsh industrial_save industrial_export industrial_network industrial_inland industrial_victory
+zsh tools/check_charter.zsh charter_opening charter_forecast charter_auctions charter_rollover
 ```
 
 <details>
@@ -48,7 +64,7 @@ The controls, timings, expansion and raid rules below describe the earlier versi
 | Tab | Open management where you stand |
 | J | Hire and assign the local crew |
 | K | Specialists |
-| G | Ride or dismount Canela after buying her from Remedios for $12 |
+| G | Ride or dismount Canela after buying her from Remedios for $24 |
 | L | Open the production journal and management tabs |
 | O | Cable Office: buyers' telegrams, your contracts, the pier and sea chart, improvements |
 | H | Eat one banana to restore 10 health, up to 100 |

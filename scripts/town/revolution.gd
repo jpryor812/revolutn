@@ -6,8 +6,19 @@ const Markets=preload("res://scripts/town/markets.gd")
 const Value=preload("res://scripts/town/valuation.gd")
 const FUND=Value.STAKE
 const REQUIRED=20
-const GROUPS=["Village development","Military strength","Economic prowess","Company expansion","Agriculture"]
-var GOALS=[
+const GROUPS=["Settlement","Defense","Commerce","Partnerships","Agriculture"]
+const Trade=preload("res://scripts/town/company_trade.gd")
+const WARNING_DAYS=7
+const RIVAL_VICTORY=22
+const CHARTER_GOALS=[
+	["Residents",18],["Residents",30],["Happiness",60],["Active specialists",3],["Completed buildings",30],
+	["Knockouts",100],["Successful defenses",5],["Knockouts",300],["Successful defenses",9],["Successful defenses",14],
+	["Paid orders",30],["Gross exports ($)",250000],["Ships",4],["Gross exports ($)",750000],["Ships",6],
+	["Partner villages",1],["Partner villages",2],["Partner villages",3],["Partner villages",4],["Partner villages",5],
+	["Trees",80],["Trees",160],["Crates grown",20000],["New varieties",3],["New varieties",6]]
+var charter=false
+var GOALS=CHARTER_GOALS
+var LEGACY_GOALS=[
 	["Citizens",15],["Citizens",30],["Happiness",50],["Specialists",4],["Citizens",50],
 	["Soldiers defeated",100],["Army camps cleared",5],["Bandit camps cleared",10],["Garrison attacks repelled",5],["Soldiers defeated by guards or auto turrets",300],
 	["Contracts delivered",30],["Competitive orders delivered",10],["Operating profit ($)",750000],["Great White liner",1],["Best full day profit ($)",75000],
@@ -29,6 +40,8 @@ var state:
 
 func init(league):
 	g=league
+	charter=t.civic.get("charter",false)
+	GOALS=CHARTER_GOALS if charter else LEGACY_GOALS
 	if not s.has("race"):
 		s.race={"marks":[[],[],[],[]],"show":true,"winner":0 if s.won else -1,"attempt":{},"retry":[0,0,0,0],"day":-1,"deals":[],"discoveries":{},"last":"","nights":0}
 		for fruit in g.Lab.state(s).known:
@@ -42,6 +55,7 @@ func init(league):
 		var f=s.firms[i]
 		f.merge({"guard_kos":0,"best":0,"people":7,"boats":1,"grown":0,"profit":0,"wins":0,"nights":0,"bandits":0,"army":0,"jobs":0,"grove":6,"tasks":0,"sales":0,"income":0,"cargo":[], "defense":8})
 		g.Lab.state(f)
+		if t.civic.get("charter",false): preload("res://scripts/town/rival_ledger.gd").restore(f,i)
 	for i in 4: state.marks[i]=state.marks[i].map(func(k):return int(k))
 	if not state.get("goals_v2",false):
 		# Old indexes represent different goals. Retain only provable equivalences.
@@ -53,6 +67,13 @@ func init(league):
 		for scout in state.get("scouts",[]):
 			if scout.key>=10: scout.key+=13
 		state.goals_v2=true
+	if charter:
+		# Only retain real goal IDs; legacy bonus marks cannot substitute for them.
+		var seen={}
+		for k in state.marks[0]:
+			if k>=0 and k<GOALS.size(): seen[k]=true
+		state.marks[0]=seen.keys()
+		state.deals.clear()
 	t.civic.founder_marks=count(0)
 	if day>=3 and state.day==-1: trade_day(day)
 
@@ -67,7 +88,31 @@ func ready_to_fund(i):
 	var report=finances(i)
 	return report.cash>=FUND and report.value>=Value.GATE
 
+# Use the same residents, services and receipts as the village journal.
+# Partner trees live on their own estates, never as duplicate home plots.
+func charter_progress():
+	var cm=g.co.main.campaign.community
+	var citizens=t.present().size()
+	var staff=s.heroes.filter(func(h):return h.owner==0 and not g.gone(h)).size()
+	var buildings=0
+	for id in cm.structures:
+		if id in ["road","bed","workbench","barricade"] or "wall" in id: continue
+		buildings+=cm.count(id)
+	var villages=s.villages.filter(func(v):return v.owner==0 and not v.has("picks") and v.get("trouble","")=="").size()
+	if t.civic.get("bay","") in ["home","race"]: villages+=1
+	var trees=t.plants().size()
+	for farm in t.Freight.active(t).values(): trees+=int(farm.trees)
+	var defended=s.get("defended",0)
+	var ships=t.trade.boats()
+	var bred=g.Lab.state(s).known.size()-1
+	return [citizens,citizens,cm.happy(),staff,buildings,
+		s.kos,defended,s.kos,defended,defended,
+		s.orders,s.sales,ships,s.sales,ships,
+		villages,villages,villages,villages,villages,
+		trees,trees,t.crates_grown(),bred,bred]
+
 func metrics(i):
+	if charter and i==0: return charter_progress()
 	var f=s.firms[i]
 	var mine=i==0
 	var n=g.territories(i)-1
@@ -100,16 +145,23 @@ func metrics(i):
 		n,n,n,n,n,trees,trees,t.crates_grown()+t.civic.get("partner_grown",0) if mine else f.grown,bred,bred,trucks,cold,int(moved),stations,links]
 
 func count(i,group=-1):
+	if charter:
+		# Rival progress is one public aggregate, saved after the day's operations.
+		# Never infer their treasury, contracts or population from player marks.
+		if i>0: return clampi(int(s.firms[i].get("score",0)),0,25) if group<0 else 0
+		if group<0: return state.marks[0].size()
 	if group<0: return state.marks[i].filter(func(k):return k<25).size()+mini(2,count(i,5))
 	return state.marks[i].filter(func(k):return int(k)/5==group).size()
 
 func eligible(i):
 	if count(i)<REQUIRED: return false
+	if charter and i>0: return true
 	for j in 5:
 		if count(i,j)<3: return false
 	return true
 
 func record(i):
+	if charter and i>0: return
 	var was=eligible(i)
 	var stats=metrics(i)
 	var gained=[]
@@ -119,8 +171,9 @@ func record(i):
 			gained.append("%s • %d"%GOALS[j])
 	if i==0:t.civic.founder_marks=count(0)
 	if i==0 and not gained.is_empty():
-		g.co.main.hud.toast("Achievement %d/27   •   "%count(0)+", ".join(gained))
-	if not was and eligible(i): news("REVOLUTION WATCH",g.firm(i)+" has the achievements to declare. The campaign costs $500,000.")
+		if charter: g.co.main.campaign.community.gain(15*gained.size())
+		g.co.main.hud.toast("Achievement %d/%d   •   "%[count(0),25 if charter else 27]+", ".join(gained))
+	if not was and eligible(i): news("REVOLUTION WATCH",g.firm(i)+" has the achievements to declare. The campaign costs $100,000.")
 
 func pressure():
 	if not g or not g.active or not s.has("race") or s.won: return 0
@@ -128,27 +181,34 @@ func pressure():
 
 func barrier():
 	if s.won: return "The campaign is over."
-	if not state.attempt.is_empty(): return "A revolution is underway."
+	if state.attempt and (not charter or state.attempt.who==0): return "A revolution is underway."
 	if not eligible(0): return "Earn 20 achievements with at least three in each category."
-	if t.civic.get("sharing",0)<3: return "Restore three active partner villages."
+	if not charter and t.civic.get("sharing",0)<3: return "Restore three active partner villages."
 	if g.now()<state.retry[0]: return "Regroup until "+g.ui.when(state.retry[0])
 	if g.co.world.raid.active or g.co.front.lost: return "Finish your defense."
 	if s.back>0 or g.co.s.owed>0 or t.owed>0 or g.co.s.strike: return "Clear payroll arrears first."
 	var report=finances(0)
-	if report.cash<FUND: return "Save $500,000 beyond payroll and arrears."
-	if report.value<Value.GATE: return "Build $5 million in company value."
+	if report.cash<FUND: return "Save $100,000 beyond payroll and arrears."
+	if report.value<Value.GATE: return "Build $1 million in company value."
 	return ""
 
 func launch(i):
-	if s.won or not state.attempt.is_empty() or not eligible(i) or state.retry[i]>g.now(): return
+	if s.won or not eligible(i) or state.retry[i]>g.now(): return
+	if state.attempt and (not charter or i!=0 or state.attempt.who==0): return
 	if i==0:
 		if barrier()!="" or not g.spend(FUND,"Revolution fund"): return
+		# An expedition to the palace can race a rival's seven-day warning.
+		if state.attempt: state.rival_challenge=state.attempt
 	else:
-		if g.territories(i)<4 or not ready_to_fund(i): return
+		if (not charter and g.territories(i)<4) or not ready_to_fund(i): return
 		s.firms[i].cash-=FUND
 		state.rival_commit=g.now()
-	state.attempt={"who":i,"end":g.now()+3*DAY,"exports":0,"convoy":false,"council":false,"camp":false,"gate":false,"wave":false}
-	news("REVOLUTION DECLARED",g.firm(i)+" committed $500,000. Open L → Revolution. "+("Deliver a contract and capture the palace gate in the final 24 hours." if i==0 else "Complete two challenges in 72 hours to stop them."))
+	var days=WARNING_DAYS if charter and i>0 else 3
+	state.attempt={"who":i,"end":g.now()+days*DAY,"exports":0,"convoy":false,"council":false,"camp":false,"gate":false,"wave":false}
+	if charter and i>0:
+		news("PALACE CHALLENGE",g.firm(i)+" has committed $100,000. They need 22 of 25 points in seven days. You can still declare your own revolution in L → Republic.")
+		return
+	news("REVOLUTION DECLARED",g.firm(i)+" committed $100,000. Open L → Revolution. "+("Deliver a contract and capture the palace gate in the final 24 hours." if i==0 else "Complete two challenges in 72 hours to stop them."))
 
 func response():
 	var a=state.attempt
@@ -156,12 +216,13 @@ func response():
 
 func rally():
 	var a=state.attempt
-	if a.is_empty() or a.who==0 or a.council or g.territories(0)<2: return
-	if g.spend(350,"Council opposition campaign"): a.council=true
+	if charter or a.is_empty() or a.who==0 or a.council or g.territories(0)<2: return
+	if g.spend(700,"Council opposition campaign"): a.council=true
 
 func action(key):
 	if state.attempt.is_empty(): return
 	var a=state.attempt
+	if charter and a.who!=0: return
 	if key=="exports": a.exports+=1
 	else: a[key]=true
 	if a.who!=0 and response()>=2: finish(false)
@@ -174,14 +235,23 @@ func finish(success):
 	state.attempt={}
 	if i==0: world.close_gate()
 	if not success:
+		if charter and i>0:
+			state.last="%s failed at the palace with %d of 25 points. Another attempt costs $100,000."%[g.firm(i),count(i)]
+			state.retry[i]=g.now()+DAY
+			news("REVOLUTION FAILED",state.last)
+			return
+		if state.has("rival_challenge"):
+			state.attempt=state.rival_challenge
+			state.erase("rival_challenge")
 		state.retry[i]=g.now()+3*DAY
 		state.next_challenge=g.now()
 		var why="Two opposition challenges succeeded." if s.firms[i].cash>=0 else "The challenger ran out of cash."
 		if i==0:
 			why="The gate held." if not attempt.gate else ("No contract landed." if attempt.exports==0 else "The settlement fell or wages went unpaid.")
-		state.last=g.firm(i)+" failed. "+why+" The $500,000 is lost. 72 hours to regroup."
+		state.last=g.firm(i)+" failed. "+why+" The $100,000 is lost. 72 hours to regroup."
 		news("REVOLUTION FAILED",state.last)
 		return
+	state.erase("rival_challenge")
 	s.won=true
 	state.winner=i
 	g.co.front.state.orders.clear()
@@ -197,12 +267,30 @@ func tick():
 		var main=g.co.main
 		if state.get("show_result",false) and not main.story.card.is_open and not main.story.sleeping and not g.co.world.raid.active:
 			state.show_result=false
-			main.story.card.open(func():return {"title":"Independence!" if state.winner==0 else "A rival takes power","who":"THE PLATANERA GAZETTE","text":state.last+"\n\nYour company earned %d of 27 qualifying marks. Government raids have ended."%count(0),"items":[],"close":"Continue in free play"})
+			main.story.card.open(func():return {"title":"Independence!" if state.winner==0 else "A rival takes power","who":"THE PLATANERA GAZETTE","text":state.last+"\n\nYour company earned %d of %d qualifying marks. Government raids have ended."%[count(0),25 if charter else 27],"items":[],"close":"Continue in free play"})
 		return
 	var a=state.attempt
+	if state.has("rival_challenge"):
+		var other=state.rival_challenge
+		# Resolve the earlier deadline first, giving the player exact ties.
+		if g.now()>=other.end and other.end<a.end:
+			state.erase("rival_challenge")
+			var victory=count(other.who)>=RIVAL_VICTORY
+			state.attempt=other
+			finish(victory)
+			if victory:
+				world.close_gate()
+				return
+			state.attempt=a
 	if not a.is_empty():
 		if g.now()>=a.end:
-			if a.who==0: finish(a.gate and a.exports>0 and not g.co.front.lost and t.owed==0 and s.back==0 and g.co.s.owed==0 and not g.co.s.strike)
+			if a.who==0:
+				finish(a.gate and a.exports>0 and not g.co.front.lost and t.owed==0 and s.back==0 and g.co.s.owed==0 and not g.co.s.strike)
+				# A failed expedition restores the rival's pending challenge.
+				# Resolve a simultaneous deadline before another day's accounts.
+				if charter and state.attempt and g.now()>=state.attempt.end:
+					finish(count(state.attempt.who)>=RIVAL_VICTORY)
+			elif charter: finish(count(a.who)>=RIVAL_VICTORY)
 			else: finish(response()<2 and s.firms[a.who].cash>=0)
 			return
 		if a.who==0 and not a.wave and g.now()>=a.end-DAY:
@@ -215,7 +303,7 @@ func tick():
 	var ready=[]
 	for i in range(1,4):
 		record(i)
-		if g.territories(i)>=4 and eligible(i) and ready_to_fund(i) and g.now()>=state.get("next_challenge",0) and g.now()>=state.retry[i] and state.attempt.is_empty(): ready.append(i)
+		if (charter or g.territories(i)>=4) and eligible(i) and ready_to_fund(i) and g.now()>=state.get("next_challenge",0) and g.now()>=state.retry[i] and state.attempt.is_empty(): ready.append(i)
 	if not ready.is_empty(): launch(ready[0])
 
 
@@ -225,12 +313,12 @@ func discovered(fruit,i,d):
 	if i!=0 and t.learned(28) and g.Lab.VARIETIES.has(fruit) and not g.Lab.known(s,fruit):
 		var cost=int(g.Lab.VARIETIES[fruit].cost)
 		g.Lab.state(s).progress[fruit]=mini(cost-1,g.Lab.progress(s,fruit)+ceili(.2*cost))
-	news("FIRST HARVEST",g.firm(i)+" bred "+fruit+". Buyers open bidding tomorrow. Any grower can compete.")
+	news("FIRST HARVEST",g.firm(i)+" bred "+fruit+". Look for this variety on future order boards.")
 
 func morning(d):
 	if state.get("simulated",-1)==d: return
 	state.simulated=d
-	for k in 3: preload("res://scripts/town/rivals.gd").morning(self,d,1+posmod(k+d,3))
+	for k in 3: preload("res://scripts/town/rivals.gd").morning(self,d,k+1 if t.civic.get("charter",false) else 1+posmod(k+d,3))
 	trade_day(d)
 
 func trade_day(d):
@@ -243,6 +331,7 @@ func trade_day(d):
 		news("MINISTRY ORDER",policy())
 
 func open_market(d):
+	if charter: return
 	if state.get("market_day",-1)==d: return
 	state.market_day=d
 	if d>=3 and (d%2==1 or not state.has("first_bid")):
@@ -262,6 +351,7 @@ func policy():
 	return "Day %d only   •   "%p.day+("10% export tax on completed orders" if p.port=="" else t.trade.port(p.port).city+" closed to departures")
 
 func invite(fruit,n,d):
+	if charter: return
 	var tr=t.trade
 	var cap=50 if n==4500 else Markets.band(fruit)[1]
 	var port=tr.port("havana" if n in [20,50] or fruit!="" else "miami")
@@ -312,6 +402,7 @@ func delivery_problem(order):
 	return t.trade.capacity_plan(order)[order.id].reason
 
 func bid(b,delta):
+	if charter: return
 	if not b in state.deals or g.now()>=b.end: return
 	if delta==0:
 		if b.bids[0]==b.price: b.bids[0]=0
@@ -340,6 +431,7 @@ func can_bid(i,o):
 	return cap>=o.get("daily",1) and mini(cap*days,held+output*days)>=o.crates
 
 func tenders():
+	if charter: return
 	if g.co.clock.minute>=720 and g.co.clock.minute<1080: open_market(day)
 	for b in state.deals.duplicate():
 		for i in range(1,4):
@@ -377,6 +469,7 @@ func tenders():
 		news("BID RESULT",state.award)
 
 func bid_rows():
+	if charter: return []
 	var rows=[]
 	if policy()!="": rows.append({"band":policy(),"alert":true})
 	for b in state.deals:
@@ -399,7 +492,25 @@ func bid_rows():
 func toggle():
 	state.show=not state.show
 
+func charter_standings():
+	var out=[{"band":"Race for the republic   /   25 points"},{"text":"Hide rival standings" if state.show else "Show rival standings","do":toggle}]
+	if not state.show: return out
+	var seats=range(4)
+	seats.sort_custom(func(a,b):return count(a)>count(b) if count(a)!=count(b) else a<b)
+	for i in seats:
+		var title=g.firm(i)
+		if i>0: title+="   •   "+Trade.LEADERS[i]
+		out.append({"line":title,"value":"%d / 25"%count(i)})
+		if i>0:
+			var report=Trade.briefing(s.firms[i])
+			if report: out.append({"say":report,"size":13})
+	out.append({"say":"Trade → Informants reveals individual company reports. Rival points reflect alliances, specialists, fleets, paid orders, plantations and time."})
+	for fruit in state.discoveries:
+		out.append({"line":fruit,"value":"Discovered by "+g.firm(state.discoveries[fruit].owner)})
+	return out
+
 func standings():
+	if charter: return charter_standings()
 	var out=[{"band":"Race for the republic   /   Ranked by achievements"},{"text":"Hide rival standings" if state.show else "Show rival standings","do":toggle}]
 	if state.show:
 		var rows=[]
@@ -425,29 +536,43 @@ func campaign():
 		out.append({"band":g.firm(a.who)+"   /   Deadline "+g.ui.when(a.end),"alert":true})
 		var left=ceili(maxf(0,a.end-g.now()))
 		out.append({"line":"Time remaining","value":"%dh %02dm"%[left/60,left%60]})
+		if state.has("rival_challenge"):
+			var other=state.rival_challenge
+			out.append({"line":g.firm(other.who)+"   •   %d/25"%count(other.who),"value":"Assault "+g.ui.when(other.end)})
 		if a.who==0:
-			out.append({"say":"Keep wages paid. Land a completed export during the campaign and capture the northern palace gate in the last 24 hours. The $500,000 is spent even if you fail."})
+			out.append({"say":"Keep wages paid. Land a completed export during the campaign and capture the northern palace gate in the last 24 hours. The $100,000 is spent even if you fail."})
 			out.append({"line":"Completed export","value":"Done" if a.exports else "L → Shipping"})
 			out.append({"line":"Presidential gate","value":"Secured" if a.gate else ("Red marker on M" if a.wave else "Opens "+g.ui.when(a.end-DAY))})
+		elif charter:
+			out.append({"say":"%s has %d points and needs 22 at the deadline. Launch your own campaign now to try to finish first."%[g.firm(a.who),count(a.who)]})
 		else:
 			out.append({"say":"Stop the takeover by completing two different actions before the deadline. Otherwise a solvent rival wins and you can keep playing."})
 			for pair in [["Land a completed contract",a.exports>0],["Intercept a government wagon and claim its cargo",a.convoy],["Clear an army depot",a.camp],["Rally a partner village",a.council]]:
 				out.append({"line":pair[0],"value":"✓ Done" if pair[1] else "Pending"})
-			if not a.council: out.append({"text":"Rally partners   •   $350","off":"Need a partner and $350" if g.territories(0)<2 or t.money<350 else "","do":rally})
+			if not a.council: out.append({"text":"Rally partners   •   $700","off":"Need a partner and $700" if g.territories(0)<2 or t.money<700 else "","do":rally})
 	out.append({"band":"Revolution   /   %d qualifying marks • 20 needed   •   $%d in treasury"%[count(0),t.money]})
-	var report=finances(0)
-	out.append({"line":"Company value / $5,000,000","value":"$%d"%report.value})
-	out.append({"line":"Free cash / $500,000 • $%d reserved"%report.reserved,"value":"$%d"%report.cash})
-	out.append({"line":"Productive assets at cost","value":"$%d"%report.assets})
-	out.append({"line":"Operating profit • last five full days × 75","value":"$%.2f/day × 75"%report.average})
-	out.append({"say":"Earn 20 permanent achievements, at least three in each original category. Keep three active partners with volunteers welcomed. Commit $500,000, deliver an export and storm the palace gate during the final day. Failure costs the fund and 72 hours before another attempt."})
-	if not s.won and a.is_empty():
-		out.append({"text":"Declare revolution   •   $500,000","note":barrier(),"off":barrier(),"do":confirm})
+	if charter:
+		var report=finances(0)
+		out.append({"line":"Business value / $1,000,000","value":"$%d"%report.value})
+		out.append({"line":"Free cash / $100,000 • $%d reserved"%report.reserved,"value":"$%d"%report.cash})
+		out.append({"say":"Business value includes free cash, assets and 75 times average daily operating profit over the last five complete days.","size":12})
+		out.append({"say":"Earn 20 of 25 achievements, at least three in each group. Pay $100,000, deliver an export and secure the palace gate in the last day of your three-day campaign. Failed attempts lose the fund."})
+		out.append({"say":"Active partner estates count toward trees. Only crates picked at home count toward the harvest goal. Each permanent mark grants 15 XP.","size":12})
+	else:
+		var report=finances(0)
+		out.append({"line":"Company value / $1,000,000","value":"$%d"%report.value})
+		out.append({"line":"Free cash / $100,000 • $%d reserved"%report.reserved,"value":"$%d"%report.cash})
+		out.append({"line":"Productive assets at cost","value":"$%d"%report.assets})
+		out.append({"line":"Operating profit • last five full days × 75","value":"$%.2f/day × 75"%report.average})
+		out.append({"say":"Earn 20 permanent achievements, at least three in each original category. Keep three active partners with volunteers welcomed. Commit $100,000, deliver an export and storm the palace gate during the final day. Failure costs the fund and 72 hours before another attempt."})
+	if not s.won and (a.is_empty() or (charter and a.who!=0)):
+		out.append({"text":"Declare revolution   •   $100,000","note":barrier(),"off":barrier(),"do":confirm})
 	var stats=metrics(0)
 	for j in GROUPS.size():
 		out.append({"band":"%s   /   %d of 5   •   %s"%[GROUPS[j],count(0,j),"Minimum met" if count(0,j)>=3 else "Need three"]})
 		for k in range(j*5,j*5+5):
 			out.append({"line":GOALS[k][0],"value":"✓ Earned   •   %d"%GOALS[k][1] if k in state.marks[0] else "%d / %d"%[stats[k],GOALS[k][1]]})
+	if charter: return out
 	out.append({"band":"Industrial marks • up to two count toward 20"})
 	for k in range(25,30):
 		out.append({"line":GOALS[k][0],"value":"Earned" if k in state.marks[0] else "%d / %d"%[stats[k],GOALS[k][1]]})
@@ -455,7 +580,7 @@ func campaign():
 
 func confirm():
 	if barrier()!="": return
-	g.co.main.story.card.open(func():return {"title":"Declare independence?","who":"THE REVOLUTION FUND","text":"Spend $500,000 now. Within 72 hours, complete an export, cover payroll and capture the palace gate. Failure forfeits your fund and blocks a retry for 72 hours.","items":[{"text":"Commit $500,000 and declare","do":commit}],"close":"Keep preparing"})
+	g.co.main.story.card.open(func():return {"title":"Declare independence?","who":"THE REVOLUTION FUND","text":"Spend $100,000 now. Within 72 hours, complete an export, cover payroll and capture the palace gate. Failure forfeits your fund and blocks a retry for 72 hours.","items":[{"text":"Commit $100,000 and declare","do":commit}],"close":"Keep preparing"})
 
 func commit():
 	g.co.main.story.card.close()

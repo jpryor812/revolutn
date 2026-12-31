@@ -277,6 +277,7 @@ func finish(key: String) -> void:
 			s.food=0
 			for c in home.crates_at("relief"): home._move(c,"donated")
 		s.quests[key]=true
+		if key=="bridge": home.Freight.repair_crossing(home)
 		change("trust",TRUST[key])
 		change("happy",5)
 		change("influence",-12)
@@ -328,6 +329,8 @@ func assign(i: int,job: String) -> void:
 	sync_grid()
 
 func sync_grid() -> void:
+	# Town loads after Company. This also restores access on pre-bridge saves.
+	home.civic.north_bridge=s.quests.has("bridge")
 	if s.quests.has("beds"):
 		var houses:=local_beds()
 		for i in 2:
@@ -392,9 +395,9 @@ func payroll() -> void:
 		main.hud.toast("San Plátano payroll  •  $%d paid  •  %d happy"%[paid,s.happy])
 
 func settle() -> void:
-	if not s.signed or home.money<s.owed+12: return
+	if not s.signed or home.money<s.owed+24: return
 	home.book(-int(s.owed),"wages","Back pay")
-	home.book(-12,"dividends","San Plátano relief dividend")
+	home.book(-24,"dividends","San Plátano relief dividend")
 	s.owed=0
 	change("happy",18)
 	change("trust",12)
@@ -487,7 +490,7 @@ func ripe(i: int) -> bool:
 
 func harvest(i: int) -> void:
 	if front.occupied or front.state.sites.ridge.evac>=0 or not s.signed or not ripe(i): return
-	s.grove[i]=now()+240.
+	s.grove[i]=now()+north.grow_minutes()
 	s.fruit+=1
 	s.picked.append(now()-1440.)
 	scene.crop(i)
@@ -497,7 +500,7 @@ func plant(i: int) -> void:
 	if s.wild: s.wild=false
 	elif s.fruit>0: take_fruit(1)
 	else: return
-	s.grove[i]=now()+1440.
+	s.grove[i]=now()+north.grow_minutes()
 	scene.crop(i)
 
 # Preserve harvest time through both warehouses and the trip down the mountain.

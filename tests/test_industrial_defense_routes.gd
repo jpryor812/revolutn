@@ -19,7 +19,7 @@ func _initialize():
 	r=F.routes(t)[id]
 	check(r.threat.until==at+90,"Telegram deadline survives save")
 	var before=t.money
-	check(S.resolve(t,r,"rescue") and not S.resolve(t,r,"rescue") and t.money==before-15 and F.count(r.cargo)==4,"Paid rescue once")
+	check(S.resolve(t,r,"rescue") and not S.resolve(t,r,"rescue") and t.money==before-30 and F.count(r.cargo)==4,"Paid rescue once")
 	S.attack(t,r,"bay",at,0)
 	t.minute+=91
 	F.tick(t)

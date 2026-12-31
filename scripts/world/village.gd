@@ -38,10 +38,10 @@ func build(terrain: Node3D) -> void:
 	_plaza()
 	_dock()
 	_gate_and_signs()
-	for size in range(4,29,2): _field(size)
+	for size in range(4,49,2): _field(size)
 	works = Works.new()
 	works.build(self)
-	field_size(4)
+	field_size(16)
 	life = Life.new()
 	life.build(self)
 	_night_lights()
@@ -217,6 +217,8 @@ func _huts() -> void:
 		var hut := _place("hut_a" if plain else "hut_b", _ground(VL.HUTS[i]), PI * .5 + [.05, -.06, -.04, .07, .03][i])
 		hut.name = "Hut%d" % i
 		hut.set_instance_shader_parameter("tint", Color(PASTELS[i]))
+		var dye := Color(["1a9087","cf5038","336e99","bc3c57"][i])
+		preload("res://scripts/world/island_details.gd").new().porch(hut,plain,dye,i)
 		if plain:
 			_solid(hut, Vector3(0, 1.4, -.55), Vector3(5.0, 2.9, 4.0), "stone")
 			_solid(hut, Vector3(0, -.1, .55), Vector3(5.2, .8, 5.9))
@@ -301,9 +303,6 @@ func _plaza() -> void:
 		_solid(solid, at + Vector3(0, 2.0, 0), Vector3(.16, 4.0, .16))
 	for i in tops.size():
 		_swag(swags, tops[i], tops[(i + 1) % tops.size()], 2 if i != 1 else 2)
-	var tower := _ground(Vector2(-20.35, 33.05)) + Vector3(0, 7.6, 0)
-	_swag(swags, tower, tops[4], 3)
-	_swag(swags, tower, tops[3], 3)
 	_swag(swags, _ground(VL.BANDSTAND) + Vector3(0, 5.0, 0), tops[0], 1)
 	_swag(swags, _ground(VL.BANDSTAND) + Vector3(0, 5.0, 0), tops[5], 2)
 	# More along the house porch.
@@ -468,6 +467,7 @@ func _night_lights() -> void:
 	halo(ship.transform * Vector3(0, 9.8, 7.4), 2.6, Color("ffe0a0"))
 	halo(ship.transform * Vector3(0, 8.6, -9.0), 2.2, Color("ffe0a0"))
 	halo(ship.transform * Vector3(-3.2, 3.6, 13.0), 1.6, Color("ff4030"))
+	_church_start=_glow.size()
 	var church: Node3D = get_node("Chapel")
 	for z in [-2.4, 0.0, 2.2]:
 		for side in [-1.0, 1.0]:
@@ -477,8 +477,9 @@ func _night_lights() -> void:
 	for k in 4:   # the clock is lit from behind
 		halo(church.transform * (Vector3(3.95, 11.2, 3.1) + Basis(Vector3.UP, k * PI * .5) * Vector3(0, 0, 1.75)), 2.3, Color("ffdc98"))
 	pool(church.transform * Vector3(0, .0, 6.4), 5.0)
+	_church_end=_glow.size()
 	# Broad warm light where people gather: plaza, bandstand, office porch, fruit dock, yards.
-	for p: Array in [[VL.PLAZA, 21.0], [VL.BANDSTAND, 9.0], [Vector2(-11.5, 52.4), 13.0], [Vector2(14, 49.6), 11.0], [Vector2(-18.8, 12.0), 15.0], [Vector2(-18.4, -2.0), 13.0]]:
+	for p: Array in [[VL.PLAZA, 21.0], [VL.BANDSTAND, 9.0], [Vector2(-11.5, 52.4), 13.0], [Vector2(-18.8, 12.0), 15.0], [Vector2(-18.4, -2.0), 13.0]]:
 		pool(_ground(p[0]), p[1], Color("ff9030"))
 	halo(_ground(VL.BANDSTAND) + Vector3(0, 3.1, 0), 3.2)
 	for x in [-3.1, 3.1]:
@@ -515,6 +516,18 @@ func _night_lights() -> void:
 	glow_node = mmi
 
 var glow_node: MultiMeshInstance3D
+var _church_start:int
+var _church_end:int
+
+func show_church(on:bool) -> void:
+	var chapel:=get_node("Chapel") as Node3D
+	if chapel.visible==on: return
+	chapel.visible=on
+	works.bell.visible=on
+	chapel.get_node("Solid").collision_layer=1 if on else 0
+	for i in range(_church_start,_church_end):
+		glow_node.multimesh.set_instance_transform(i,_glow[i][0] if on else Transform3D(Basis(),Vector3.DOWN*500.))
+
 var beams := ShaderMaterial.new()
 
 ## Sun shafts between the trees beside the creek.
@@ -626,21 +639,32 @@ func _field(slots:int) -> void:
 func _mulch(r: RandomNumberGenerator,slots:int) -> MultiMeshInstance3D:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for side in 2:
-		for i in 4:
-			var strip := []
-			for k in 2:
-				var t := (i + k) / 4.0
-				var w := .15 * sin(PI * clampf(t * .92 + .04, 0, 1))
-				strip.append([Vector3(-w, .03 + .07 * sin(t * 5.0) * t, t * .95 - .47), Vector3(w, .045 + .05 * sin(t * 5.0 + .8) * t, t * .95 - .47)])
-			var q := [strip[0][0], strip[0][1], strip[1][1], strip[0][0], strip[1][1], strip[1][0]]
-			if side == 1:
-				q.reverse()
-			for v: Vector3 in q:
-				st.set_normal(Vector3(v.x * 2.0, 1, 0).normalized())
-				st.set_color(Color(.17, .09, .035, 1.0) if absf(v.x) < .12 else Color(.12, .06, .025, 1.0))
-				st.set_uv(Vector2(v.x, v.z))
-				st.add_vertex(v)
+	# Two curled halves share a pale spine. A partly torn edge catches
+	# the light even when most of the leaf has sunk into the planting row.
+	for side: float in [-1.,1.]:
+		var previous: Array = []
+		for i in 8:
+			var t := i/7.
+			var width := .103*sin(PI*(t*.94+.03))
+			if side<0. and i==4: width *= .46
+			var center := Vector3(.022*sin(4.*t),.052+.033*sin(PI*t),.73*t-.365)
+			var edge := center+Vector3(side*width,-.044+.022*cos(11.*t+side),.04)
+			var row := [center,center+Vector3(.009*side,-.006,0),edge]
+			if i>0:
+				for strip in 2:
+					var quad := [previous[strip],row[strip],row[strip+1],previous[strip+1]]
+					if side>0.: quad.reverse()
+					var color := Color("bf8544") if strip==0 else Color("965724").darkened(.18*sin(i*2.+side))
+					var paint := color.srgb_to_linear()
+					paint.a = .60
+					for j in [0,1,2,0,2,3]:
+						var v: Vector3 = quad[j]
+						st.set_normal(Vector3(side*.27,1.,.16*cos(t*PI)).normalized())
+						st.set_color(paint)
+						st.set_uv(Vector2(v.z,v.x)*3.)
+						st.add_vertex(v)
+			previous = row
+	st.index()
 	_kit["mulch"] = st.commit()
 	_kit["mulch"].surface_set_material(0, load(ART + "art.tres"))
 	var at: Array = []

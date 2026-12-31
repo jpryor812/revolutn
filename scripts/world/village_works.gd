@@ -335,16 +335,11 @@ func _office_and_store() -> void:
 	for f: Array in [
 		["desk", -8.3, 58.1, -PI * .5, Vector3(1.7, .84, .84)], ["office_chair", -7.15, 58.1, -PI * .5 + .3, Vector3.ZERO],
 		["safe", -6.75, 63.35, PI, Vector3(.86, 1.16, .74)], ["cabinet", -8.2, 63.55, PI, Vector3(.6, 1.33, .6)],
-		["hat_stand", -9.3, 56.55, 0.0, Vector3.ZERO],
-		["scales", 9.6, 55.0, PI * .5, Vector3(.9, .4, 1.2)], ["crate_stack_a", 18.5, 53.4, PI + .12, Vector3(1.95, 1.5, .7)],
-		["crate_stack_b", 9.4, 58.0, PI * .5 - .06, Vector3(1.95, 1.0, .7)]]:
+		["hat_stand", -9.3, 56.55, 0.0, Vector3.ZERO]]:
 		var mi: MeshInstance3D = v._place(f[0], Vector3(f[1], RL.HILL + .2, f[2] + RL.CENTER.y), f[3], 70.0)
 		if f[4] != Vector3.ZERO:
 			v._solid(mi, Vector3(0, f[4].y * .5, 0), f[4])
-	var deck: MeshInstance3D = v._place("loading_deck", Vector3(14, RL.HILL, 50.45 + RL.CENTER.y), PI, 150.0)
-	v._solid(deck, Vector3(0, .05, 0), Vector3(8, .3, 2.6))
-	_thing("crate_stack_a", Vector2(10.9, 50.9), PI - .1, Vector3(1.95, 1.5, .7), 130.0).position.y = RL.HILL + .2
-	_thing("trolley", Vector2(17.4, 50.2), PI - .5, Vector3(.6, 1.1, .7), 90.0).position.y = RL.HILL + .2
+
 
 func tick(time: float) -> void:
 	bell.rotation.x = .34 * sin(time * 2.3) * (.35 + .65 * smoothstep(.2, .6, sin(time * .21)))

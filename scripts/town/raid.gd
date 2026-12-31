@@ -78,8 +78,8 @@ var wave_limit:=40
 func begin(order: Dictionary,counter:=false,near:=false,resume: Dictionary={},kind:="") -> Array:
 	if active or order.is_empty(): return []
 	active=true
-	garrison=kind=="garrison"
-	river=kind=="river"
+	garrison=kind in ["garrison","dock_garrison"]
+	river=kind in ["river","dock_garrison"]
 	retake=counter
 	opening=not counter and town.civic.accepted and not town.civic.get("first_defense",true)
 	retreating=false
@@ -98,7 +98,7 @@ func begin(order: Dictionary,counter:=false,near:=false,resume: Dictionary={},ki
 		var n:=int(targets[id])
 		report.local[id]={"held":0,"stolen":0,"burned":0,"blasted":0}
 		var roles: Array=front.General.kinds(front.rules,sent,n)
-		if counter or opening or river: roles.fill("rifle")
+		if counter or opening or (river and not garrison): roles.fill("rifle")
 		elif n>int(front.rules.simultaneous)/targets.size():
 			# Distribute specialists throughout the waves, including the first.
 			var rng:=RandomNumberGenerator.new()
@@ -160,7 +160,7 @@ func reinforce(id: String,near:=false) -> Array:
 			a.errand=[goal]
 		var role=group.pop_front()
 		var saved: Dictionary=role if role is Dictionary else {"kind":role}
-		var s:={"site":id,"who":a,"want":{},"phase":"in","left":0.,"crates":[],"kind":saved.kind,"looter":river and i%2==1,"bottles":saved.get("bottles",2),"reload":3.,"revived":saved.get("revived",false)}
+		var s:={"site":id,"who":a,"want":{},"phase":"in","left":0.,"crates":[],"kind":saved.kind,"looter":river and not garrison and i%2==1,"bottles":saved.get("bottles",2),"reload":3.,"revived":saved.get("revived",false)}
 		if opening:
 			s.looter=false
 			a.set_meta("first_party",true)
@@ -861,7 +861,7 @@ func _on_knocked_out(who: Node, s: Dictionary) -> void:
 			var minute=int(day.raid_minute()) if is_finite(day.raid_minute()) else 1380
 			bag.next_attack=day.clock.day+minute/1440
 			bag.attack_time=minute%1440
-			bag.attack_route="River landing" if day.is_river() else "Plantation road"
+			bag.attack_route="River landing" if day.is_river() or (not day.second_pending() and day.dock_wave(bag.next_attack)) else "Plantation road"
 		report.orders_left=true
 
 ## A soldier who was going to get up and fight, but has had enough (alien.gd): he leaves his bag too.
@@ -889,7 +889,7 @@ func save_state() -> Dictionary:
 			var pos: Vector3=s.who.global_position
 			live[id].append({"slot":s.get("guard_slot",-1),"pos":[pos.x,pos.y,pos.z],"hp":s.who.health.health if s.who.is_alive() else s.who.health.max_health*.5,"arrived":s.who.arrived,"kind":s.kind,"revived":s.revived,"bottles":s.bottles,"taken":s.get("taken",false),"returning":s.phase=="home","captive":s.get("captive",""),"crates":s.crates.duplicate()})
 		live[id].append_array(reserves[id])
-	return {"raid_kind":"garrison" if garrison else ("river" if river else ""),"active":active,"north":northern,"standing":standing(),"live":live,"retake":retake,"report":report.duplicate(true),"started_at":started_at,"retreat":retreating,"turned":_turned}
+	return {"raid_kind":("dock_garrison" if river else "garrison") if garrison else ("river" if river else ""),"active":active,"north":northern,"standing":standing(),"live":live,"retake":retake,"report":report.duplicate(true),"started_at":started_at,"retreat":retreating,"turned":_turned}
 
 func load_state(s: Dictionary) -> void:
 	for x in soldiers:

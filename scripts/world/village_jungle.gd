@@ -583,6 +583,9 @@ func _sprout(key:Vector2i):
 			if not plants.has(kind):plants[kind]=[]
 			plants[kind].append(Transform3D(Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*size),Vector3(p.x,h-.06,p.y)))
 	for kind in plants:
+		if kind != "liana":
+			plants[kind] = plants[kind].filter(func(xf):return not _in_yard(Vector2(xf.origin.x,xf.origin.z)))
+			if plants[kind].is_empty():continue
 		var model=kind+("_1" if kind in ["grass","wildbanana","elephant","bush"] else "_0")
 		var mm=land._make_multimesh("Shrub_"+kind,_dry_grass if kind=="straw" else _mesh(model),land.foliage_material,plants[kind],0,82)
 		mm.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -664,6 +667,42 @@ func _hills() -> void:
 
 # ---------------------------------------------------------------- drawing
 
+# Far hillside stands have no collision. Keep their original transforms to
+# reopen village clearings if a saved map supplies different flag positions.
+var _hillside_batches := []
+var _yards := {}
+
+func _in_yard(p: Vector2) -> bool:
+	for center: Vector2 in _yards.get(Vector2i((p/64.).floor()), []):
+		if p.distance_squared_to(center) < 17.*17.: return true
+	return false
+
+func open_squares(centers: Array) -> void:
+	_yards.clear()
+	for center: Vector2 in centers:
+		var cell := Vector2i((center/64.).floor())
+		for x in range(-1,2):
+			for y in range(-1,2):
+				var key := cell + Vector2i(x,y)
+				if not _yards.has(key): _yards[key] = []
+				_yards[key].append(center)
+	for group in _hillside_batches:
+		var n := 0
+		for xf: Transform3D in group[0]:
+			if _in_yard(Vector2(xf.origin.x,xf.origin.z)): continue
+			for node: MultiMeshInstance3D in [group[1],group[2]]:
+				var local := xf
+				local.origin -= node.position
+				node.multimesh.set_instance_transform(n,local)
+			n += 1
+		for node: MultiMeshInstance3D in [group[1],group[2]]:
+			node.multimesh.visible_instance_count = n
+	# Refresh existing streamed vegetation as well as future cells.
+	for cell in _brush.values():
+		for node in cell: node.queue_free()
+	_brush.clear()
+	_stream_at = Vector2.INF
+
 func _flush() -> void:
 	for key: String in groups:
 		var part := key.split("|")
@@ -680,8 +719,22 @@ func _flush() -> void:
 			if kind == "liana":
 				one.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		elif kind == "clump":
-			var mm: MultiMeshInstance3D = land._make_multimesh(label, _mesh("clump_0"), land.foliage_material, at)
-			mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			# The old solid mass of leaves reached the ground. Give close
+			# stands actual trunks and air under the crown, even off the trail.
+			var grove: String = ["mango_1","raintree_1","mango_1","flametree_1","raintree_1","palm_1_1"][absi(hash(key))%6]
+			var trunks := []
+			for xf: Transform3D in at:
+				var p := Vector2(xf.origin.x,xf.origin.z)
+				if Roads.paths(p)<4. or land.clearing_distance(p)<15.: continue
+				if absi(hash(p))%4 == 0: continue
+				xf.origin.y = land.ground_height(p.x,p.y)-.16
+				trunks.append(xf)
+			if trunks.is_empty(): continue
+			var trees = land._make_multimesh(label, _mesh(grove), land.foliage_material, trunks, 0, 108)
+			trees.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var skyline = land._make_multimesh(label+"_sky", _mesh("clump_0"), land.foliage_material, trunks, 108)
+			skyline.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_hillside_batches.append([trunks,trees,skyline])
 		elif ResourceLoader.exists(PLANTS + kind + "_2.res"):
 			var near := 0.0
 			if not far:
@@ -691,9 +744,10 @@ func _flush() -> void:
 				# The mid-detail tree throws the near tree's shadow: same shape, a quarter of the work.
 				var shade: MultiMeshInstance3D = land._make_multimesh(label + "_shade", _mesh(kind + "_1"), land.foliage_material, at, 0, NEAR)
 				shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-			land._make_multimesh(label + "_mid", _mesh(kind + "_1"), land.foliage_material, at, near, MID)
+			var middle = land._make_multimesh(label + "_mid", _mesh(kind + "_1"), land.foliage_material, at, near, MID)
 			var lod2: MultiMeshInstance3D = land._make_multimesh(label + "_far", _mesh(kind + "_2"), land.foliage_material, at, MID, 0)
 			lod2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if far: _hillside_batches.append([at,middle,lod2])
 		else:
 			var lod0: MultiMeshInstance3D = land._make_multimesh(label, _mesh(kind + "_0"), land.foliage_material, at, 0, 30)
 			lod0.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
