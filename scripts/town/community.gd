@@ -361,13 +361,19 @@ func scan() -> void:
 		var id:String=obj.def.base_id
 		if not structures.has(id): structures[id]=[]
 		structures[id].append(obj)
+	if c.has("estate"):
+		# Saves sort pieces by grid key. Use the same tie-break before and
+		# after a reload when damaged generators cannot run every machine.
+		for id in POWERED+["generator"]:
+			if structures.has(id): structures[id].sort_custom(func(a,b):return a.key<b.key)
 	wire_up()
 	var facilities:Dictionary={}
 	for id in preload("res://scripts/build/piece_catalog.gd").STORAGE:
-		if count(id): facilities[id]=count(id)
+		if count(id): facilities[id]=units(id)
 	t.set_facilities(facilities)
 	t.research_spots.clear()
 	for obj in structures.get("research_bench",[]):
+		if obj.track_damage and not obj.efficiency(): continue
 		var front=obj.global_basis.z.normalized()
 		var point=obj.global_position+front*1.19
 		t.research_spots.append([Vector2(point.x,point.z)-VL.RL.CENTER,-Vector2(front.x,front.z)])
@@ -375,6 +381,7 @@ func scan() -> void:
 	t.storage_faces.clear()
 	for id in ["warehouse","extension","depot","rack"]:
 		for obj in structures.get(id,[]):
+			if obj.track_damage and not obj.efficiency(): continue
 			var sizes=preload("res://scripts/build/piece_catalog.gd").STORE_SIZES
 			var depth=sizes[id].z*.5 if sizes.has(id) else .95
 			var front=obj.global_basis.z.normalized()
@@ -388,14 +395,19 @@ func scan() -> void:
 			production_sign(obj,"%s   •   %s %d power"%[obj.def.name,"Using" if live.has(obj) else "Needs",power_cost(id)])
 	for id in ["research_bench","generator"]:
 		for obj in structures.get(id,[]):
-			production_sign(obj,"Research bench • %d botanist%s"%[t.with_job("botanist").size(),"" if t.with_job("botanist").size()==1 else "s"] if id=="research_bench" else "Generator • %d / %d power"%[used_power(obj),PER_GENERATOR])
+			production_sign(obj,"Research bench • %d botanist%s"%[t.with_job("botanist").size(),"" if t.with_job("botanist").size()==1 else "s"] if id=="research_bench" else "Generator • %d / %d power"%[used_power(obj),output(obj)])
 	for obj in structures.get("compost",[]):
 		production_sign(obj,"Compost   %d / 4"%t.count("spoiled"))
 	c.shops={}
+	if c.has("estate"): c.shop_rates={}
 	c.owner_level=progress().level
 	for id in t.Shops.LIST:
 		if not count(id): continue
-		var shop=structures[id].filter(func(obj):return obj.health>0).front()
+		var shop=structures[id].filter(func(obj):return obj.efficiency()>0).front()
+		if c.has("estate"):
+			for candidate in structures[id]:
+				if candidate.efficiency()>shop.efficiency(): shop=candidate
+			c.shop_rates[id]=shop.efficiency()
 		var pt=shop.global_position
 		var local=Vector2(pt.x,pt.z)-VL.RL.CENTER
 		c.shops[id]=[local.x,local.y]
@@ -405,7 +417,10 @@ func scan() -> void:
 		production_sign(shop,t.Shops.LIST[id][0]+"   •   "+("Needs seller" if staff.is_empty() else "$%d today"%today))
 	for id in structures:
 		for obj in structures[id]:
-			if obj.health<=0: production_sign(obj,"Broken • B to repair")
+			if obj.track_damage:
+				var sign=obj.get_node_or_null("ProductionSign")
+				if sign: sign.visible=obj.efficiency()>0
+			elif obj.health<=0: production_sign(obj,"Broken • B to repair")
 	c.radios=count("radio_post")
 	c.known_customers=0
 	if g.main.company and g.main.company.competition and g.main.company.competition.active:
@@ -441,7 +456,19 @@ var _wired:=""
 ## Working structures: powered machines count only while wired to a generator.
 func count(id:String) -> int:
 	if id in POWERED: return structures.get(id,[]).filter(func(n): return live.has(n)).size()
-	return structures.get(id,[]).filter(func(obj):return obj.health>0).size()
+	return structures.get(id,[]).filter(func(obj):return obj.efficiency()>0).size()
+
+# Fractional capacity for scalable goods. Keep counts integral for slots,
+# prerequisites and other actions that require a physical structure.
+func units(id:String) -> float:
+	if not c.has("estate"): return count(id)
+	var total=0.
+	for obj in structures.get(id,[]):
+		if id not in POWERED or live.has(obj): total+=obj.efficiency()
+	return total
+
+func output(generator) -> int:
+	return floori(PER_GENERATOR*generator.efficiency())
 
 ## Everything built of that kind, powered or not.
 func built(id:String) -> int:
@@ -456,11 +483,11 @@ func wire_up() -> void:
 		for m in structures.get(id,[]):
 			var best:Node3D=null
 			m.set_meta("powered",false)
-			if m.health<=0: continue
+			if not m.efficiency(): continue
 			for gen in gens:
-				if gen.health<=0: continue
+				if not output(gen): continue
 				var d:float=gen.global_position.distance_to(m.global_position)
-				if d<=WIRE_RANGE and int(used.get(gen,0))+power_cost(id)<=PER_GENERATOR and (best==null or d<best.global_position.distance_to(m.global_position)): best=gen
+				if d<=WIRE_RANGE and int(used.get(gen,0))+power_cost(id)<=output(gen) and (best==null or d<best.global_position.distance_to(m.global_position)): best=gen
 			m.set_meta("powered",best!=null)
 			if best:
 				live[m]=best
@@ -476,9 +503,9 @@ func wire_problem(at:Vector3,id:="",moving=null) -> String:
 	if gens.is_empty(): return "Needs power: build a generator first (B → Utilities)"
 	var near:=false
 	for gen in gens:
-		if gen.health<=0 or gen.global_position.distance_to(at)>WIRE_RANGE: continue
+		if not gen.efficiency() or gen.global_position.distance_to(at)>WIRE_RANGE: continue
 		near=true
-		if used_power(gen)+(0 if moving and live.get(moving)==gen else power_cost(id))<=PER_GENERATOR: return ""
+		if used_power(gen)+(0 if moving and live.get(moving)==gen else power_cost(id))<=output(gen): return ""
 	return "Needs %d free power from one generator"%power_cost(id) if near else "Too far from a generator: the wire reaches %d m"%int(WIRE_RANGE)
 
 ## A drooping black cable from each generator to each machine it powers.
@@ -528,8 +555,8 @@ func levels() -> Array:
 	var e:=extra()
 	c.productivity=t.productivity_for(happy()-2*n)
 	var base=t.Economy.services(c.get("founding_crew",false))
-	var food:int=base.food+(3 if c.get("bread_day",0)==t.day else 0)+t.Freight.food_bonus(t)+(t.Economy.COOP+e)*count("coop")+(6+e)*count("dairy")+(8+e)*count("butcher")+(2+e)*peelers_fed()
-	var water:int=base.water+(t.Economy.WELL+e)*count("well_house")+(t.Economy.PUMP+e)*count("water_pump")+(t.Economy.PURIFIER+e)*count("purifier")
+	var food:int=floori(base.food+(3 if c.get("bread_day",0)==t.day else 0)+t.Freight.food_bonus(t)+(t.Economy.COOP+e)*units("coop")+(6+e)*units("dairy")+(8+e)*units("butcher")+(2+e)*minf(peelers_fed(),units("peeler")))
+	var water:int=floori(base.water+(t.Economy.WELL+e)*units("well_house")+(t.Economy.PUMP+e)*units("water_pump")+(t.Economy.PURIFIER+e)*units("purifier"))
 	var defense:int=base.defense+Stats.defense(g.main.build_grid,t)
 	if c.get("profession_perks",{}).has("guard") and Stats.guard_points(t)>0: defense+=1
 	return [
@@ -538,7 +565,7 @@ func levels() -> Array:
 		["Water",water,n,"Well +%d   •   Pump +%d   •   Purifier +%d"%[t.Economy.WELL+e,t.Economy.PUMP+e,t.Economy.PURIFIER+e]],
 		["Defense",defense,n,"Guards +1 to +5 by level   •   Tower +%d / staffed +%d   •   Peel +%d / staffed +%d   •   Auto +%d"%[3+e,5+e,4+e,6+e,10+e]],
 		["Happiness",happy(),2*n,"+%d%% productivity • Church +8 • Park +%d • Soccer field +%d"%[t.productivity(),next_amenity("park"),next_amenity("pitch")]],
-		["Beds",base.beds*(VL.HUTS.size()-int(c.get("burned_huts",0)))+homes().size()+(1+e)*count("cottage"),n,"%d per cottage"%(3+e)]]
+		["Beds",base.beds*(VL.HUTS.size()-int(c.get("burned_huts",0)))+homes().size()+extra_beds(),n,"%d per cottage"%(3+e)]]
 
 ## Banana peelers that got their crate this morning (each eats one crate a day for +2 food).
 func peelers_fed() -> int:
@@ -564,8 +591,21 @@ func next_amenity(id:String) -> int:
 	var n:=count(id)
 	return amenity_points(id,n+1)-amenity_points(id,n)
 
+# BuildGrid maps at most two physical beds. Include only the unallocated
+# portion of the scaled total, including any Leader bonus.
+func cottage_extra(cottage) -> int:
+	var rate=cottage.efficiency()
+	var mapped=mini(2,floori(3.*rate))
+	return floori((3+extra())*rate)-mapped
+
+func extra_beds() -> int:
+	var extra_places=0
+	for cottage in structures.get("cottage",[]):
+		extra_places+=cottage_extra(cottage)
+	return extra_places
+
 func amenity_total() -> int:
-	return amenity_points("park",count("park"))+amenity_points("pitch",count("pitch"))+(int(c.get("resident_mood",0)) if c.get("mood_until",0)>t.day else 0)
+	return floori(amenity_points("park",1)*units("park")+amenity_points("pitch",1)*units("pitch"))+(int(c.get("resident_mood",0)) if c.get("mood_until",0)>t.day else 0)
 
 func happy() -> int:
 	return t.Economy.services(c.get("founding_crew",false)).happy+(8 if g.quests.done("remedios") else 0)+5*t.perk("festival")+amenity_total()+(4 if int(t.civic.get("bonus_until",0))>=t.day else 0)-(4 if t.owed>0 else 0)
@@ -578,10 +618,9 @@ func now() -> float:
 
 func allocate() -> void:
 	var slots:Array=homes()
-	# Each finished cottage already contributes two physical beds.
 	for cottage in structures.get("cottage",[]):
-		if cottage.health>0:
-			for j in 1+extra(): slots.append(cottage.global_position)
+		for j in cottage_extra(cottage):
+			slots.append(cottage.global_position)
 	slots.sort_custom(func(a,b):return a.distance_to(VL.at(VL.LOT))<b.distance_to(VL.at(VL.LOT)))
 	var i:=0
 	for p in t.people:
@@ -644,7 +683,7 @@ func broadcasts() -> Array:
 		if not live.has(tower) or channels.size()>=people.size(): continue
 		var p=people[channels.size()]
 		var key=str(tower.key)
-		var period:=radio_period(t,p)
+		var period:float=radio_period(t,p)/tower.efficiency()
 		var worked=float(c.get("radio_progress",{}).get(key,0.))
 		channels.append({"key":key,"period":period,"person":p.name,"left":maxf(0.,1.-worked)*period})
 	return channels
@@ -796,6 +835,12 @@ func _physics_process(dt:float) -> void:
 	if cooldown<=0 and g.world.raid.active:
 		for node in structures.get("auto_peel",[]):
 			if not live.has(node): continue
+			if node.track_damage:
+				# Accumulate partial firing cycles without spending ammunition
+				# until the turret can take a shot.
+				var charge:float=minf(1.75,float(node.get_meta("charge",0.))+node.efficiency())
+				node.set_meta("charge",charge if charge<1. else charge-1.)
+				if charge<1.: continue
 			for s in g.world.raid.soldiers:
 				if g.turrets.automatic(node,s.who): break
 		cooldown=1.8

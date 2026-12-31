@@ -99,7 +99,7 @@ func voyage_minutes(port: Dictionary, _crewed := true, kind := "") -> float:
 
 ## How much faster than on land a crate ages in the hold (1 = the same).
 func sea_ageing(kind:="") -> float:
-	var f := .5 if town and town.facility("ice_hold") and not owned.has("ice") else 1.0
+	var f:float = 1.-.5*town.facility_rate("ice_hold") if town and town.facility("ice_hold") and not owned.has("ice") else 1.0
 	for u in upgrades():
 		if owned.has(u.id) and u.has("voyage_age"):
 			f *= float(u.voyage_age)

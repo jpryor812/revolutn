@@ -12,7 +12,8 @@ static func actions(game):
 	var league=game.league
 	var community=game.m.campaign.community
 	var seen=game.state.get("reviewed",[])
-	if not t.storage_limit(): pending.Build="Build a warehouse"
+	if game.damage.has_damage(): pending.Defense="Repair damaged buildings"
+	if not t.storage_limit() and not game.damage.needs_warehouse_repair(): pending.Build="Build a warehouse"
 	if t.present().any(func(p):return not p.hired or p.job=="idle"):
 		pending.Hiring="Assign available residents"
 	elif not t.with_job("scout") and "Hiring" not in seen and (game.options("Village") or game.options("Specialist")):
@@ -48,7 +49,7 @@ static func actions(game):
 	if c.get("seed_packages",{}).values().has(true) or ("Lab" not in seen and t.facility("research_bench")):
 		pending.Lab="Review research"
 	if community.points()>0: pending.Skills="Spend skill points"
-	if not league.won and ("Defense" not in seen or game.m.company.front.state.held):
+	if not pending.has("Defense") and not league.won and ("Defense" not in seen or game.m.company.front.state.held):
 		pending.Defense=game.forecast()
 	return pending
 
@@ -112,7 +113,9 @@ static func end(game):
 	m.town_world.sync()
 	if m.town_world.raid.active:
 		game.resolving=false
-		m.story.say("Night %d   •   %s   •   %d soldiers\n%s"%[clock.day,game.route(clock.day),game.state.order,game.intel(clock.day)],6.)
+		var heading="MAJOR OFFENSIVE" if game.major(clock.day) else "Night %d"%clock.day
+		var orders=game.siege.summary() if game.siege.pending() else "Protect the plaza flag"
+		m.story.say("%s   •   %d troops\n%s   •   %s"%[heading,game.state.order,game.route(clock.day),orders],5.)
 	else:
 		m.day.warned=false
 		close(game,clock.day)

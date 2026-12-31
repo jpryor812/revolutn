@@ -87,7 +87,8 @@ static func research_days(t,name:String) -> int:
 		bonus+=maxi(0,t.level(p,"botanist")-1)
 	if active==0:return 0
 	bonus+=t.perk("lab")
-	return duration_days(name,bonus,t.learned(26),t.civic.get("profession_perks",{}).has("botanist"))
+	var days=duration_days(name,bonus,t.learned(26),t.civic.get("profession_perks",{}).has("botanist"))
+	return ceili(days/t.facility_rate("research_bench"))
 
 static func duration_days(name:String,bonus:int,breeding:bool,expert:bool) -> int:
 	var duration:=float(maxi(1,20+10*int(VARIETIES[name].row)-3*bonus))

@@ -651,7 +651,14 @@ func pier_end() -> Vector3:
 	return at
 
 func save_state() -> Dictionary:
-	return {"town": town.save_state(), "raid": raid.save_state(), "guard_bananas": guard_bananas}
+	var data:={"town": town.save_state(), "raid": raid.save_state(), "guard_bananas": guard_bananas}
+	if raid.active and town.civic.has("estate"):
+		data.injuries={}
+		for id in bodies:
+			var h:Node=bodies[id].health
+			if not h.dead and (h.health<h.max_health or h.armor<h.max_armor):
+				data.injuries[id]=[h.health,h.armor]
+	return data
 
 func spawn_worker(p:Dictionary) -> void:
 	var v:=Villager.new()
@@ -676,4 +683,8 @@ func load_state(s: Dictionary) -> void:
 		if not bodies.has(p.id): spawn_worker(p)
 	for id in bodies:
 		bodies[id].adopt(town.person(id))
+		if raid.active and town.civic.has("estate") and s.get("injuries",{}).has(id):
+			var h:Node=bodies[id].health
+			h.health=clampf(s.injuries[id][0],.01,h.max_health)
+			h.armor=clampf(s.injuries[id][1],0.,h.max_armor)
 	sync()

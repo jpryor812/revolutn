@@ -8,6 +8,10 @@ const Councils = preload("res://scripts/town/councils.gd")
 const Turn=preload("res://scripts/estate/turn.gd")
 var visits=preload("res://scripts/estate/visits.gd").new()
 var resolving=false
+var damage=preload("res://scripts/estate/damage.gd").new()
+var siege=preload("res://scripts/estate/siege.gd").new()
+var workshop=preload("res://scripts/estate/ordnance.gd").new()
+const Blast=preload("res://scripts/estate/blast.gd")
 const RAID = 1380
 const DAWN = 360
 const LEGACY_PATROL_COST = 25
@@ -30,6 +34,13 @@ func setup(game):
 	desk.game = self
 	bounds = perimeter()
 	lanterns.setup(m)
+	damage.setup(self)
+	siege.setup(self)
+	workshop.game=self
+	var danger=preload("res://scripts/estate/incoming.gd").new()
+	danger.name="Incoming"
+	danger.game=self
+	m.hud.add_child(danger)
 	clock.advanced.connect(tick)
 	m.town_world.raid.over.connect(after_raid)
 	m.day.morning.connect(new_day)
@@ -104,6 +115,7 @@ func end_day():
 	Turn.end(self)
 
 func restored():
+	siege.restore()
 	resolving=false
 	clock.running=false
 	if not m.town_world.raid.active:
@@ -127,6 +139,9 @@ func _physics_process(_dt):
 	if visits.active():
 		visits.tick(_dt)
 		return
+	if m.town_world.raid.active and siege.data:
+		if m.town_world.raid.retreating: siege.finish()
+		else: siege.tick(_dt)
 	var p = m.survivor
 	var pos = Vector2(p.global_position.x,p.global_position.z)
 	if bounds.has_point(pos): return
@@ -136,6 +151,8 @@ func _physics_process(_dt):
 	m.hud.toast("Village perimeter   •   Send scouts from M to reach the interior")
 
 func hint():
+	if siege.pending(): return siege.summary()
+	if planning() and damage.needs_warehouse_repair(): return "Settlement → Defense   •   Repair storage"
 	var step = t.Freight.instruction(t)
 	if step != "": return step
 	if not t.civic.get("first_signed",false) and not t.trade.contracts: return "L → Commerce → Shipping   •   Sign your first export order"
@@ -172,6 +189,28 @@ func final_watch(day):
 	var attempt = league.race.state.attempt
 	return attempt and attempt.who==0 and day==int((attempt.end-RAID)/1440)
 
+func major(day):
+	return day>0 and int(day)%5==0
+
+func siege_kind(day):
+	if day<12: return ""
+	if day%10==5: return "naval"
+	if major(day) or day%5==2: return "artillery"
+	return ""
+
+func fronts(day):
+	var main=t.threat if state.night==day and day>0 else m.day.approach(day)
+	var out=[main]
+	if major(day):
+		# Night five introduces just one extra direction. Rotate its identity
+		# across campaigns without consuming random numbers during UI work.
+		var other=["road","dock","forest"]
+		other.erase(main)
+		if m.day.river_seed%2: other.reverse()
+		out.append(other[0])
+		if day>=10: out.append(other[1])
+	return out
+
 func strength(day):
 	if not t.civic.has("estate") or not league.active: return 6
 	if state.get("warning_day",0)==day: return int(state.order)
@@ -184,18 +223,25 @@ func strength(day):
 	if int(state.pact)>=0 and state.get("pact_day",0)==day:
 		n = maxi(n,league.force_size())
 	if final_watch(day): n += 10
+	# Major assaults come in successive groups, limiting concurrent AI.
+	if major(day): return clampi(ceili(n*1.6)+2,20,66)
 	return clampi(n,12,48)
 
-const SPECIALS=["fast","thief","heavy","sniper","second","sergeant","rocket","saboteur","snatcher","torch","cart"]
-const NAMES={"fast":"fast infantry","thief":"crate thief","heavy":"heavy infantry","sniper":"sniper","second":"two lives","sergeant":"medic","rocket":"rocketeer","saboteur":"saboteur","snatcher":"captor","torch":"torch bearer","cart":"armoured cart"}
+const DEBUT={"fast":3,"thief":4,"sniper":4,"heavy":6,"snatcher":7,"saboteur":8,"sergeant":9,"rocket":10,"torch":11,"second":13,"cart":16,"officer":18,"elite":20}
+const SPECIALS=["fast","thief","sniper","heavy","snatcher","saboteur","sergeant","rocket","torch","second","cart","officer","elite"]
+const NAMES={"fast":"fast infantry","thief":"crate thief","heavy":"heavy infantry","sniper":"sniper","second":"two lives","sergeant":"medic","rocket":"rocketeer","saboteur":"saboteur","snatcher":"captor","torch":"torch bearer","cart":"armoured cart","officer":"officer","elite":"elite infantry"}
 
 func attackers(day):
-	if final_watch(day): return ["heavy","sergeant","fast","sniper"]
+	if final_watch(day) and not major(day): return ["heavy","sergeant","fast","sniper"]
 	var roles=[]
-	for i in clampi(day-2,0,SPECIALS.size()): roles.append(SPECIALS[i])
-	if day>13:
-		for i in mini(10,int((day-12)/2)): roles.append(SPECIALS[posmod(day+i,SPECIALS.size())])
-	return roles
+	for kind in SPECIALS:
+		if day>=DEBUT[kind]: roles.append(kind)
+	if major(day):
+		for kind in ["fast","thief","sniper","heavy","saboteur","rocket","elite"]:
+			if day>=DEBUT[kind]: roles.append(kind)
+	if day>20:
+		for i in mini(8,int((day-18)/2)): roles.append(["elite","fast","heavy","sniper"][i%4])
+	return roles.slice(0,strength(day))
 
 func intel(day):
 	var roles=attackers(day)
@@ -206,15 +252,21 @@ func intel(day):
 	return "%d riflemen   •   "%(strength(day)-roles.size())+"   •   ".join(labels)
 
 func route(day):
-	# Saves from the alternating calendar may already have a live assault.
-	var side=t.threat if state.night==day else m.day.approach(day)
-	return {"road":"North road","dock":"Dock","forest":"Forest flanks"}[side]
+	var names={"road":"North road","dock":"Dock","forest":"Forest flanks"}
+	var labels=[]
+	for side in fronts(day): labels.append(names[side])
+	return " + ".join(labels)
 
 func forecast():
 	if league.won: return "Free republic   •   No more collections"
-	if m.town_world.raid.active: return "%s   •   Hold the plaza"%route(int(state.night))
+	if m.town_world.raid.active: return "Hold the flag   •   "+route(int(state.night))
 	var day = m.day.garrison_day()
+	if major(day): return "OFFENSIVE %d   •   %d fronts   •   %d troops"%[day,fronts(day).size(),strength(day)]
 	return "Night %d   •   %s   •   %d soldiers"%[day,route(day),strength(day)]
+
+func blast(at:Vector3,radius:float,power:float,source:String):
+	if not m.town_world.raid.active or not state.get("night",0) or m.town_world.raid.retreating: return
+	Blast.impact(self,at,radius,power,source)
 
 func warning(n):
 	state.order=n
@@ -225,6 +277,8 @@ func muster(n):
 	m.day.stop_waiting()
 	state.night = clock.day
 	state.failed = false
+	state.barrage={"hits":0,"wounded":[],"trees":0}
+	siege.start(siege_kind(clock.day))
 	state.order = n
 	m.fast_forward = false
 	Engine.time_scale = 1.
@@ -232,21 +286,44 @@ func muster(n):
 func breached():
 	if state.failed: return
 	state.failed = true
-	var damage = 0
-	for q in t.plants():
-		if t.burn_plot(q.i): damage+=1
-		if damage==2: break
-	m.story.wire.notice("PLAZA OVERRUN","%d trees lost. Replant and strengthen the approach before tomorrow."%damage)
+	siege.finish()
+	var grove=t.plants()
+	if major(state.night):
+		# Leave a seed source even after repeated losses. The same chop path
+		# frees the mound, invalidates work orders and refreshes the model.
+		var lost=mini(4,maxi(0,grove.size()-1))
+		for i in lost: t.chop(grove[i].i)
+		if state.has("barrage"): state.barrage.trees=lost
+		m.story.wire.notice("PLAZA OVERRUN","%d trees lost. Replant and fortify the plaza."%lost)
+	else:
+		var burned=mini(2,grove.size())
+		for i in burned: t.burn_plot(grove[i].i)
+		if state.has("barrage"): state.barrage.burned=burned
+		m.story.wire.notice("PLAZA OVERRUN","Fruit burned on %d trees. They will grow back."%burned)
 
 func after_raid(report):
 	if not t.civic.has("estate") or state.night<=0: return
 	var day = int(state.night)
 	var approach = route(day)
+	siege.finish()
+	var losses=state.get("barrage",{})
+	var captured=report.get("local",{}).get("port",{}).get("held",0)
+	state.debrief="Knockouts  %d   •   Crates lost  %d   •   Captured  %d   •   Trees lost  %d"%[report.knocked_out,report.stolen,captured,losses.get("trees",0)]
+	var scorched=losses.get("burned",0)+report.get("burned",0)
+	if scorched: state.debrief+="   •   Crops burned  %d"%scorched
+	if losses.get("hits",0):
+		state.debrief+="\n%d blasts   •   %d residents hit"%[losses.hits,losses.wounded.size()]
+		if losses.wounded.size():
+			var names=[]
+			for id in losses.wounded:
+				var person=t.person(id)
+				if person: names.append(person.name)
+			if names: state.debrief+="   •   "+", ".join(names)
 	state.night = 0
 	var held = report.plaza_held
 	state.streak = int(state.streak)+1 if held else 0
 	var line = "Night %d   •   %s   •   %s"%[day,approach,"Held" if held else "Overrun"]
-	state.history.push_front([line,"Knockouts  %d   •   Escaped  %d   •   Crates lost  %d"%[report.knocked_out,report.ran,report.stolen]])
+	state.history.push_front([line,state.debrief+"   •   %d escaped"%report.ran])
 	if state.history.size()>7: state.history.pop_back()
 	if final_watch(day): league.race.state.attempt.gate = held
 	if state.pact>=0 and day==state.pact_day: settle_pact(held)

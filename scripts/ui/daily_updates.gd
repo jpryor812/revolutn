@@ -245,7 +245,8 @@ func suggestions() -> Array:
 		out.append(_task("Assign a driver to an idle route.", "Logistics"))
 	for group in g.community.structures.values():
 		if group.any(func(obj): return is_instance_valid(obj) and obj.health <= 0):
-			out.append(_task("A building is broken. Press B near it to repair.", "Settlement"))
+			if main.standalone: out.append(_task("Rebuild damaged structures under Settlement → Defense.", "Defense"))
+			else: out.append(_task("A building is broken. Press B near it to repair.", "Settlement"))
 			break
 	# The village's needs.
 	for row in g.community.levels():

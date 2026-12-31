@@ -891,13 +891,18 @@ func crate(id: int) -> Dictionary:
 func facility(id:String) -> bool:
 	return civic.get("facilities",{}).has(id)
 
+func facility_rate(id:String) -> float:
+	return minf(1.,float(civic.get("facilities",{}).get(id,0)))
+
 func storage_limit() -> int:
 	return Economy.storage(civic.get("facilities",{}))
 
 func storage_rate() -> float:
 	if storage_limit()==0 or not civic.facilities.get("powered",true): return 1.
-	if facility("icehouse"): return .5 if learned(11) or facility("industrial") else .75
-	return .9 if facility("vents") else 1.
+	if facility("icehouse"):
+		var boost=1. if learned(11) else facility_rate("industrial")
+		return 1.-.25*(1.+boost)*facility_rate("icehouse")
+	return 1.-.1*facility_rate("vents")
 
 func set_facilities(next:Dictionary) -> void:
 	if civic.get("facilities",{})==next: return
@@ -919,7 +924,7 @@ func fertilize() -> bool:
 	var targets:=plants().filter(func(q):return q.get("fed_until",0)<=trade.now())
 	if targets.is_empty(): return false
 	for x in crates_at("spoiled").slice(0,4): _move(x,"composted")
-	for q in targets.slice(0,8): q.fed_until=trade.now()+1440.
+	for q in targets.slice(0,roundi(8*facility_rate("compost"))): q.fed_until=trade.now()+1440.
 	return true
 
 func growth_period(q:Dictionary) -> float:

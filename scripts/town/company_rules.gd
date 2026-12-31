@@ -45,9 +45,9 @@ const PURIFIER=12
 
 static func storage(facilities:Dictionary)->int:
 	var room:=0
-	for id in WAREHOUSES: room+=int(facilities.get(id,0))*int(WAREHOUSES[id])
+	for id in WAREHOUSES: room+=floori(float(facilities.get(id,0))*WAREHOUSES[id])
 	if not room: return 0
-	return room+Farm.RACK*(int(facilities.get("rack",0))+int(facilities.get("icehouse",0)))
+	return room+floori(Farm.RACK*(float(facilities.get("rack",0))+float(facilities.get("icehouse",0))))
 
 static func productivity(surplus:int)->int:
 	return clampi(surplus/10,0,4)*5

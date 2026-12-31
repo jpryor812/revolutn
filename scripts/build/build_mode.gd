@@ -129,8 +129,10 @@ const TURRET_REPAIR := {"scrap_metal": 3, "wood": 2}
 
 func _repair_target(piece) -> void:
 	var stock = supplies(piece.global_transform)
-	target = {"slot": "repair", "key": null, "piece": piece, "transform": piece.global_transform,
-		"reason": "" if stock.can_afford(TURRET_REPAIR) else "Repair needs %s" % Inventory.format_cost(stock.missing(TURRET_REPAIR))}
+	var bill=piece.repair_cost() if piece.track_damage else TURRET_REPAIR
+	var reason="" if stock.can_afford(bill) else "Repair needs %s" % Inventory.format_cost(stock.missing(bill))
+	if piece.track_damage and not get_parent().estate.planning(): reason="Repair during planning"
+	target = {"slot":"repair","key":null,"piece":piece,"transform":piece.global_transform,"reason":reason,"bill":bill}
 
 func turret_broke(piece) -> void:
 	if player and player.active: hud.toast("%s broken!  Repair it in build mode (B)" % piece.display_name())
@@ -383,7 +385,7 @@ func _update_aim() -> void:
 	var status: String = "" if target.is_empty() else (target.reason if target.reason != "" else "LMB  build %s  (%s)" % [def.name, Inventory.price_text(def)])
 	if target.get("slot", "") == "repair":
 		ghost.visible = false
-		if target.reason == "": status = "LMB  repair structure  (%s)" % Inventory.format_cost(TURRET_REPAIR)
+		if target.reason == "": status = "LMB  %s  (%s)" % ["rebuild" if target.piece.health<=0 else "repair",Inventory.format_cost(target.bill)]
 	hud.set_hover(hover_text, status)
 
 func buildable_from(node) -> Node:
@@ -619,9 +621,13 @@ func place() -> void:
 		return
 	var def := current_def()
 	if target.slot == "repair":
-		if not is_instance_valid(target.piece) or not supplies(target.transform).spend(TURRET_REPAIR): return
-		target.piece.health = target.piece.max_health
-		target.piece.show_turret()
+		if not is_instance_valid(target.piece): return
+		if target.piece.track_damage:
+			if not get_parent().estate.damage.repair(target.piece): return
+		else:
+			if not supplies(target.transform).spend(TURRET_REPAIR): return
+			target.piece.health = target.piece.max_health
+			target.piece.show_turret()
 		target = {}
 		hud.toast("Structure repaired")
 		return
@@ -680,6 +686,7 @@ func spawn_piece(def: Dictionary, slot: String, key, rotation: int = 0) -> Node:
 	piece.rotation_steps = rotation
 	grid.add_child(piece)
 	piece.global_transform = piece_transform(def,slot,key,rotation)
+	piece.track_damage=get_parent().get("standalone")==true and not Road.north(piece.global_position) and def.base_id!="road"
 	grid.register(piece)
 	grid.recompute_shelter()
 	return piece
@@ -753,10 +760,11 @@ func scrap() -> void:
 	var total := {}
 	for piece in removed:
 		var receipt=piece.get_meta("receipt",{})
-		var gain:Dictionary=receipt.get("cost",piece.scrap_yield())
+		var gain:Dictionary=piece.scrap_yield()
 		if _town() and receipt:
-			if receipt.cash: _town().book(int(receipt.cash),"civic","Refund • "+piece.def.name)
-			for id in receipt.parts: _town().civic[id]=int(_town().civic.get(id,0))+int(receipt.parts[id])
+			var refund=piece.health/piece.max_health if piece.track_damage else 1.
+			if receipt.cash and refund>0: _town().book(floori(receipt.cash*refund),"civic","Refund • "+piece.def.name)
+			for id in receipt.parts: _town().civic[id]=int(_town().civic.get(id,0))+floori(receipt.parts[id]*refund)
 		for id in gain:
 			total[id] = int(total.get(id, 0)) + int(gain[id])
 	supplies(first.global_transform).refund(total)

@@ -131,13 +131,17 @@ func partners(items,m,t,league,s):
 func watch(items,m,t,s):
 	var g = m.campaign
 	var front = m.company.front
-	items.append({"band":"WATCH    /    "+game.forecast()})
-	items.append({"say":game.intel(int(s.night) if s.night else m.day.garrison_day())})
-	items.append({"say":"Red lanterns mark the attack. Cover the farm boulder for a road assault or the uphill bend for a landing. In a forest raid, expect squads on both sides of the plaza. Protect the flag to save your trees."})
+	var day=int(s.night) if s.night else m.day.garrison_day()
+	items.append({"band":"WATCH    /    "+game.forecast(),"alert":game.major(day)})
+	items.append_array(game.workshop.briefing(day))
+	items.append_array(game.damage.rows())
+	items.append({"say":"Red lanterns mark each threatened front. Hold the flag and revive downed guards before raiders carry them off."})
 	items.append({"line":"Guards   •   %d"%t.with_job("guard").size(),"value":"Bananas   •   %d"%[m.survivor.mag+m.survivor.reserve]})
 	items.append({"buttons":[P.go(g,"Hiring"),P.go(g,"Settlement"),P.action("Open one crate   +%d ammo"%t.shots_per_crate(),m.story.take_ammo,false,t.count("store")==0)]})
-	g.build_options(items,"Fortifications",["barricade","guard_tower","hand_peel"])
-	items.append({"say":"E mans a turret. With empty hands, R beside the gun transfers six rounds. H eats one banana to heal."})
+	g.build_options(items,"Fortifications",["barricade","guard_tower"])
+	g.build_options(items,"Heavy weapons",["hand_peel","mortar"])
+	items.append({"row":"Reinforcement and coastal weapons","buttons":[P.go(g,"Lab")]})
+	items.append({"say":"E mans a turret. With empty hands, R beside the gun transfers six rounds. Mortars fire five at a time. H eats one banana to heal."})
 	for guard in t.home_guards():
 		var post = g.posts(guard)
 		post.row = guard.name+"   /   Guard post"
@@ -146,5 +150,6 @@ func watch(items,m,t,s):
 		var fee = int(front.rules.rescue_fee)
 		items.append({"row":"Captured   •   "+front.state.held[uid].name,"buttons":[P.action("No exchanges on Hard" if front.mode=="Hard" else "Exchange   $%d"%fee,front.rescue.bind(uid),false,t.money<fee or front.mode=="Hard")]})
 	items.append({"band":"DEFENSE LOG    /    %d consecutive wins"%s.streak})
-	for row in s.history: items.append({"line":row[0],"value":row[1]})
-	if not s.history: items.append({"say":"Each night brings a new roll. North road 50%   •   Dock 25%   •   Forest flanks 25%"})
+	for row in s.history:
+		items.append({"say":row[0]+"\n"+row[1]})
+	if not s.history: items.append({"say":"Main approach   •   Road 50%   •   Dock 25%   •   Forest 25%\nEvery fifth night adds more attackers and extra fronts."})

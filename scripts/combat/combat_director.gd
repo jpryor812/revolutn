@@ -26,7 +26,7 @@ var _detach_budget := 0
 var _detached: Array = []
 
 ## Spawns `count` aliens of `kind` scattered around `center`, marching on `goal`.
-func spawn_squad(kind: String, count: int, center: Vector3, goal: Vector3, spread: float = 12.0, seed_base := 0) -> Array:
+func spawn_squad(kind: String, count: int, center: Vector3, goal: Vector3, spread: float = 12.0, seed_base := 0, orders:Array=[]) -> Array:
 	var made: Array = []
 	var space := get_world_3d().direct_space_state
 	for i in range(count):
@@ -42,7 +42,7 @@ func spawn_squad(kind: String, count: int, center: Vector3, goal: Vector3, sprea
 			alien.rng_seed = seed_base + i
 		alien.setup(kind, goal)
 		alien.director = self
-		alien.officer = i == 0 and count > 1
+		alien.officer = (orders[i].kind=="officer") if orders else (i==0 and count>1)
 		if count>1 and kind=="assault":
 			alien.role = "support" if i%2==0 else "rush"
 		alien.name = "%s_%d" % [kind, alive.size() + i]
@@ -109,10 +109,10 @@ func _assign_road(alien: CharacterBody3D, index: int) -> void:
 
 ## A small party (the Day 1 scouts) marching from `start` through `route` to `goal`,
 ## counted as tonight's wave.
-func start_party(count: int, start: Vector3, route: Array, goal: Vector3, local_attack:=false) -> Array:
+func start_party(count: int, start: Vector3, route: Array, goal: Vector3, local_attack:=false, orders:Array=[]) -> Array:
 	var in_cut := not local_attack and get_tree().has_group("ranch_terrain") and start.z>=Pass.NORTH and start.z<Pass.TURN
 	if in_cut: start.x=Pass.x_at(start.z)
-	var made := spawn_squad("assault", count, start, goal, 1.4 if in_cut else 10.0)
+	var made := spawn_squad("assault", count, start, goal, 1.4 if in_cut else 10.0,0,orders)
 	for i in made.size():
 		var alien: CharacterBody3D = made[i]
 		if not local_attack: _assign_road(alien,i)
@@ -163,7 +163,7 @@ func _keep_pressure() -> void:
 	var living := alive.filter(func(a): return is_instance_valid(a) and a.is_alive())
 	if living.any(func(a): return a.role == "rush"):
 		return
-	var waiting := living.filter(func(a): return a.role == "support")
+	var waiting := living.filter(func(a): return a.role == "support" and not a.assignment)
 	for i in ceili(waiting.size() / 3.0):
 		waiting[i].start_rush()
 

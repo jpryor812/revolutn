@@ -75,7 +75,8 @@ func play():
 		check(raid.active and not game.can_send(),"Watch closes scouting on day %d"%day)
 		game.lanterns.update(main,0.)
 		var red = game.lanterns.lamps.filter(func(lamp):return lamp.light.light_color==game.lanterns.RED)
-		check(red.size()==2 and red.all(func(lamp):return lamp.route==expected),"Only the threatened approach lights red")
+		var fronts=game.fronts(day)
+		check(fronts.size()==(2 if day==5 else 1) and red.size()==fronts.size()*2 and red.all(func(lamp):return lamp.route in fronts),"Each threatened approach lights red")
 		check(raid.active and t.threat==expected and raid.river==(expected=="dock") and raid.forest==(expected=="forest"),"Correct route on night %d"%day)
 		if day==4: check(raid.soldiers.any(func(row):return row.kind=="thief"),"A thief joins the fourth assault")
 		for i in 360:

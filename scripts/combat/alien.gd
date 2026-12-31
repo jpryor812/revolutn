@@ -88,6 +88,8 @@ var arrived := false
 var director: Node = null
 
 # Solo encounters retain their normal preferred distance.
+var assignment:=""  # set only by the standalone government raid
+var inspired:=false
 var role := "solo"
 var officer := false              # one per squad: parrot, bugle, bright plume. Looks only.
 var cover: CoverSpot
@@ -270,7 +272,7 @@ func _decide() -> void:
 	if blinkers > 0.0:
 		sight = minf(sight, blinkers)
 	if CombatData.night:
-		sight = minf(sight, NIGHT_SIGHT)
+		sight = minf(sight, 56. if assignment and has_meta("marksman") else NIGHT_SIGHT)
 	if target and (not is_instance_valid(target) or not target.is_alive()):
 		target = null
 	# Prefer the nearest enemy it can actually see.
@@ -280,6 +282,7 @@ func _decide() -> void:
 	for who in get_tree().get_nodes_in_group(enemy_group):
 		if not (who is Node3D) or not who.has_method("is_alive") or not who.is_alive():
 			continue
+		if assignment and who.get("person")!=null and who.person.job!="guard": continue
 		if has_meta("first_party"):
 			if is_instance_valid(priority_guard) and priority_guard.is_alive():
 				if who!=priority_guard: continue
@@ -348,7 +351,7 @@ func _physics_process(delta: float) -> void:
 	if _think <= 0.0 and not cover:
 		_think = THINK_INTERVAL
 		_decide()
-		if _wants_cover() and not hold and state in ["engage","hunt"] and is_on_floor() and _search_in<=0. and _flat_dist(last_seen)<OPEN_FIRE+7.:
+		if _wants_cover() and not hold and state in ["engage","hunt"] and is_on_floor() and _search_in<=0. and _flat_dist(last_seen)<_fire_range()+7.:
 			_find_spot()
 	var dir := Vector3.ZERO
 	var speed := float(stats.get("speed", 4.0))
@@ -357,6 +360,7 @@ func _physics_process(delta: float) -> void:
 	if leaving:
 		speed = RUN_HOME
 	speed *= _wade_factor()*float(get_meta("pace",1.))
+	if inspired: speed *= 1.12
 	match state:
 		"cover":
 			dir = _cover_dir(delta,speed)
@@ -429,7 +433,10 @@ func _wade_factor() -> float:
 
 ## Column members may break off only while the director's detachment budget allows.
 func _may_chase() -> bool:
-	if not column or arrived or detached:
+	# A home-defense squad already has a job and an approach. Applying the
+	# exploration march's detach quota here can leave a whole flank unable
+	# to fire while an unrelated column is engaging elsewhere.
+	if assignment or not column or arrived or detached:
 		return true
 	if director and director.has_method("request_detach") and director.request_detach(self):
 		detached = true
@@ -491,6 +498,7 @@ func _flat_dist(p: Vector3) -> float:
 
 ## Gunfire gives away where the shooter is to aliens within earshot.
 func hear_shot(shooter: Node3D, at: Vector3) -> void:
+	if assignment=="raider" and blinkers>0 and global_position.distance_to(at)>blinkers: return
 	if has_meta("gallery") and global_position.distance_to(at)>13.:return
 	if has_meta("boathouse") and global_position.distance_to(at)>12.:return
 	if not is_alive() or state == "engage" or global_position.distance_to(at) > HEARING:
@@ -553,6 +561,9 @@ func _reserved(at: Vector3) -> bool:
 			return true
 	return false
 
+func _fire_range() -> float:
+	return 50. if assignment and has_meta("marksman") else OPEN_FIRE
+
 # Probe near the direction of travel at decision rate, never across the map.
 # A useful face blocks the last known threat while low and offers a clear peek.
 func _find_spot() -> void:
@@ -571,7 +582,7 @@ func _find_spot() -> void:
 		if not spot.configure(space,hit,global_position.y) or spot.blocked:
 			continue
 		var d := spot.peek.distance_to(last_seen)
-		if d<7. or d>OPEN_FIRE or _reserved(spot.anchor):
+		if d<7. or d>_fire_range() or _reserved(spot.anchor):
 			continue
 		var hide := spot.anchor+Vector3.UP*.94
 		if CoverSpot.ray(space,hide,enemy).get("collider")!=spot.wall:
@@ -580,7 +591,7 @@ func _find_spot() -> void:
 			continue
 		if not CoverSpot.ray(space,chest,hide).is_empty():
 			continue
-		var cost := spot.distance_to(global_position,false)+spot.distance_to(spot.peek,false)+absf(d-19.)*.25
+		var cost := spot.distance_to(global_position,false)+spot.distance_to(spot.peek,false)+absf(d-(38. if _fire_range()>OPEN_FIRE else 19.))*.25
 		if cost < best:
 			best = cost
 			cover = spot
@@ -609,7 +620,7 @@ func _cover_dir(dt: float, speed: float) -> Vector3:
 	_phase_left -= dt
 	_blind_time += dt
 	var distance := _flat_dist(last_seen)
-	if distance<6. or distance>BREAK_FIRE or _blind_time>5.+SUPPRESS_TIME:
+	if distance<6. or distance>maxf(_fire_range(),BREAK_FIRE) or _blind_time>5.+SUPPRESS_TIME:
 		_release_spot()
 		return Vector3.ZERO
 	match _cover_phase:
@@ -664,7 +675,7 @@ func _cover_dir(dt: float, speed: float) -> Vector3:
 ## an unseen player through a wall, and never fires through a teammate.
 func _cover_fire(dt: float, suppress: bool) -> bool:
 	var point = _sight_point(target)
-	if point != null and global_position.distance_to(target.global_position)<=BREAK_FIRE:
+	if point != null and global_position.distance_to(target.global_position)<=maxf(BREAK_FIRE,_fire_range()):
 		last_seen = target.global_position
 		_visible_point = point
 		_blind_time = 0.
@@ -703,7 +714,11 @@ func _engage_dir(delta: float) -> Vector3:
 				wide = .5+.3*sin(_weave*4.2)
 			return (_march_dir(target.global_position,delta)+flank*wide).normalized()
 		return (flank*.5+toward*clampf((d-6.)*.45,-.8,.8)).limit_length(1.)
-	if d > OPEN_FIRE:
+	var firing_distance:=_fire_range()
+	if firing_distance>OPEN_FIRE:
+		inner=32.
+		outer=42.
+	if d > firing_distance:
 		return _march_dir(target.global_position, delta)
 	_strafe_timer -= delta
 	if _strafe_timer <= 0.0:
@@ -711,7 +726,7 @@ func _engage_dir(delta: float) -> Vector3:
 		_strafe_sign = -_strafe_sign
 	# Blend into the orbit over the last few metres to avoid stuttering at the boundary.
 	var lateral := toward.cross(Vector3.UP) * _strafe_sign * 0.5
-	var close_in := smoothstep(outer - 1.0, OPEN_FIRE, d)
+	var close_in := smoothstep(outer - 1.0, firing_distance, d)
 	var retreat := 1.0 - smoothstep(inner - 3.0, inner, d)
 	return lateral.lerp(toward, close_in).lerp(-toward * 0.8, retreat)
 
@@ -787,6 +802,8 @@ func fire_at(aim: Vector3, at: Node3D) -> Dictionary:
 	shots_fired += 1
 	var chance := CombatData.chance_at(stats.get("hit_chance", []), d)
 	if has_meta("marksman"): chance=maxf(chance,.42)
+	if inspired: chance+=.06
+	if get_meta("raider","")=="elite": chance+=.09
 	if at and at.get("sprinting") == true:
 		chance *= SPRINTING_TARGET_SCALE
 	if cover:

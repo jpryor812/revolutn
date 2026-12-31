@@ -81,13 +81,13 @@ func sync_grid() -> void:
 	town.towers.clear()
 	town.cover_sites.clear()
 	for piece in main.build_grid.edges.values():
-		if Road.north(piece.global_position): continue
+		if Road.north(piece.global_position) or (piece.track_damage and not piece.efficiency()): continue
 		if piece.def.base_id == "barricade" and piece.key.z == 0:
 			var at: Vector3 = piece.global_position
 			town.cover_sites.append(Vector2(at.x,at.z)-RL.CENTER+(Vector2(0,1) if piece.key.w == 0 else Vector2(1,0)))
 	var has_pump := false
 	for piece in main.build_grid.furniture.values():
-		if Road.north(piece.global_position): continue
+		if Road.north(piece.global_position) or (piece.track_damage and not piece.efficiency()): continue
 		if piece.def.shape == "pump": has_pump = true
 		if piece.def.base_id != "guard_tower" or not piece.player_built: continue
 		var at: Vector3 = piece.global_position
@@ -348,7 +348,9 @@ func lab_rows() -> Array:
 		return items
 	if not town.facility("research_bench") and not c.get("legacy_lab",false):
 		items.append({"row":"Research paused • build a bench, then staff Botany","buttons":[main.management.panel.Production.build(self,"research_bench")]})
-	if main.standalone: items.append(main.estate.funding_row())
+	if main.standalone:
+		items.append(main.estate.funding_row())
+		items.append_array(main.estate.workshop.projects())
 	league.ui.lab(items)
 	return items
 

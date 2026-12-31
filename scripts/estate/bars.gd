@@ -114,11 +114,14 @@ func refresh():
 	if available and office.panel.visible and office.panel.marked_actions!=pending:
 		office.panel.action_badges(pending)
 	var next=game.Turn.next(game,pending)
+	var offensive=available and game.major(game.clock.day) and not game.league.won
+	end_button.tooltip_text=("Major offensive tonight   •   "+game.route(game.clock.day)) if offensive else "Resolve the day and start the defense"
 	end_button.disabled=not available
 	advance.disabled=not available or next==""
 	advance.text="All caught up" if available and next=="" else "Next Task   T"
 	advance.tooltip_text=pending.get(next,"End Day when ready")
 	hint.text="Finish placement to resume planning" if office.building else (game.forecast() if game.t.civic.has("estate") else "")
+	hint.add_theme_color_override("font_color",Color("ffbb72") if offensive else Color("fffae4"))
 	var active=t.trade.open_contracts().size()
 	payment_button.text="Shipping   •   "+("%d orders"%active if active else "Find buyers")
 	rivals.visible=league.active and not office.building and not m.town_world.raid.active

@@ -100,6 +100,7 @@ func rows(panel,g,t):
 			# Opening the morning ledger also warms the shared inventory forecast.
 			if game.state.history:
 				items.append({"line":game.state.history[0][0],"value":"Cash change   "+Paper.dollars(game.state.net)})
+			game.workshop.ledger(items)
 			items.append(panel.ledger(t,t.trade.project(Supply.DAYS).plan))
 			items.append_array(panel.CharterOffice.rows(panel))
 		"Production","Shipping":

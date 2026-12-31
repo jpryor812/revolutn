@@ -91,17 +91,28 @@ static func protected(b,p)->String:
 	if not t: return ""
 	var id=p.def.base_id
 	var dependencies={"vents":["icehouse"],"icehouse":["industrial"]}
-	if id in Catalog.STORE_SIZES and t.storage_limit()<=int(t.Economy.WAREHOUSES[id])+t.Industrial.RACK*(int(t.civic.facilities.get("rack",0))+int(t.civic.facilities.get("icehouse",0))):
+	# Dependencies need a physical building. Removing a ruin in a mixed
+	# warehouse estate must not strand attachments or consume free slots.
+	if id in Catalog.STORE_SIZES and not b.grid.furniture.values().any(func(x):return x!=p and x.def.base_id in Catalog.STORE_SIZES):
 		dependencies[id]=["vents","rack","icehouse"]
 	if b.grid.furniture.values().any(func(x):return x!=p and x.def.base_id==id): dependencies.erase(id)
 	for k in dependencies.get(id,[]):
 		if b.grid.furniture.values().any(func(x):return x.def.base_id==k): return "Remove %s first"%Catalog.get_def(k).name
 	var drop={"warehouse":t.Industrial.WAREHOUSE-t.Industrial.SHED,"extension":t.Industrial.ANNEX,"depot":t.Industrial.DEPOT,"rack":t.Industrial.RACK,"icehouse":t.Industrial.RACK}
-	if id in drop and t.storage_free()<drop[id]: return "Ship stock first • need %d free spaces"%drop[id]
+	if id in drop:
+		var lost=int(drop[id])
+		if p.track_damage:
+			var next=t.civic.get("facilities",{}).duplicate()
+			if p.get_meta("powered",true): next[id]=maxf(0.,next.get(id,0.)-p.efficiency())
+			lost=t.storage_limit()-t.Economy.storage(next)
+		if t.storage_free()<lost: return "Ship stock first • need %d free spaces"%lost
 	if id in t.Shops.LIST and t.with_job(id): return "Reassign the shopkeeper first"
 	if id=="radio_post" and t.with_job("recruiter").size()>=t.civic.get("radios",1) and t.with_job("recruiter"): return "Reassign a recruiter first"
 	if p.is_turret() and p.rounds>0: return "Use the loaded fruit before dismantling"
 	if id=="cottage" or p.def.get("bed",false):
 		var cm=b.get_parent().campaign.community
-		if cm.levels()[5][1]-t.present().size()<(3+cm.extra() if id=="cottage" else 1): return "Build replacement beds before removing occupied housing"
+		var beds=3+cm.extra() if id=="cottage" else 1
+		if p.track_damage:
+			beds=floori(beds*p.efficiency()) if id=="cottage" else int(p.efficiency()>0.)
+		if beds>0 and cm.levels()[5][1]-t.present().size()<beds: return "Build replacement beds before removing occupied housing"
 	return ""

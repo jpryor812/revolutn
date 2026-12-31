@@ -111,6 +111,12 @@ func _update() -> void:
 		var front: Node=main.company.front
 		var ridge: bool=raid.targets.has("ridge") and (main.company.at_north() or not raid.targets.has("port") or front.state.sites.ridge.hold>0)
 		next=["fight",false,front.alert(),main.company.scene.loc(Vector2.ZERO) if ridge else (VL.at(VL.PLAZA) if front.state.sites.port.hold>0 else VL.at(VL.DOCK) if raid.river else bridge_top())]
+		if main.standalone and front.state.sites.port.hold<=0:
+			if main.estate.siege.pending():
+				var parts=main.estate.siege.targets()
+				if parts: next[3]=parts.front().aim_point()
+			elif raid.forest or main.estate.major(main.day.clock.day):
+				next[3]=VL.at(VL.PLAZA)
 		if raid.opening:
 			var hint:="X by the farm boulder • %d collectors left"%raid.standing()
 			if main.town_world.town.with_job("guard").size()<2: hint="L → Hiring • Choose Guard beside Lupe and Beto • "+hint
@@ -160,7 +166,7 @@ func _show() -> void:
 		var left := ceili(maxf(0,main.day.first_due+main.day.FIRST_WALK-main.day.clock.minute))
 		held = "Soldiers arrive in %s   •   L journal" % ("1 hour" if left >= 60 else "%d min" % left)
 	main.hud.set_task(_text, held)
-	main.hud.set_pitches(main.company.competition.to_do(), main._open_heroes)
+	main.hud.set_pitches([] if main.standalone and main.town_world.raid.active else main.company.competition.to_do(), main._open_heroes)
 	if _text == "" or _target == Vector3.INF or not main.exploring:
 		main.hud.set_objective(Vector3.INF)
 		return

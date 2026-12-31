@@ -192,7 +192,7 @@ func unsupported_pieces() -> Array:
 
 func is_wall(edge_key: Vector4i) -> bool:
 	var piece = edges.get(edge_key)
-	return piece != null and piece.def.get("wall", false)
+	return piece != null and piece.def.get("wall", false) and (not piece.track_damage or piece.efficiency()>0.)
 
 func recompute_shelter() -> void:
 	sheltered.clear()
@@ -200,7 +200,7 @@ func recompute_shelter() -> void:
 	room_count = 0
 	_roofed.clear()
 	for s: Vector3i in slabs:
-		if s.z >= 1:
+		if s.z >= 1 and (not slabs[s].track_damage or slabs[s].efficiency()>0.):
 			_roofed[Vector3i(s.x, s.y, s.z - 1)] = true
 	var visited := {}
 	for start: Vector3i in _roofed:
@@ -233,12 +233,14 @@ func recompute_shelter() -> void:
 			room_count += 1
 			for c in room:
 				sheltered[c] = true
-				if door and walled == perimeter and slabs.has(c) and furniture.has(c) and furniture[c].def.get("bed",false) and furniture[c].player_built:
+				if door and walled == perimeter and slabs.has(c) and furniture.has(c) and furniture[c].def.get("bed",false) and furniture[c].player_built and (not furniture[c].track_damage or (furniture[c].efficiency()>0. and slabs[c].efficiency()>0.)):
 					homes.append(furniture[c].global_position)
 	for piece in furniture.values():
 		if piece.def.shape=="cottage":
+			var places=floori(3.*piece.efficiency()) if piece.track_damage else 3
+			if places<=0: continue
 			room_count+=1
-			for side in [-.65,.65]:
+			for side in [-.65,.65].slice(0,places):
 				homes.append(piece.global_transform*Vector3(side,0,3.6))
 	if overlay_visible:
 		_rebuild_overlay()

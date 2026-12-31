@@ -107,7 +107,6 @@ static func restore(data: Dictionary, grid, spawn: Callable) -> Array:
 			made.position+=Vector3(offset[0],0,offset[1])
 		if made and entry.has("rounds"):
 			made.rounds = int(entry.rounds)
-			made.health = float(entry.get("hits_left", made.max_health))
 			made.show_turret()
 	for id in data.get("scrapped_world", []):
 		grid.scrapped_world[String(id)] = true

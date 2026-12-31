@@ -20,8 +20,36 @@ Planning is untimed, even on foot. **T / Next Task** opens the next decision dir
 2. Buy the $300 donkey cart under **Operations → Production**. It parks near the old rack site. Any available farmer can drive it without losing the growth bonus. In **Commerce → Shipping**, sign an order. Each seven-day schedule separates the crates leaving port from the payment coming back. Review unsuccessful bids in **Competitive bids**.
 3. Check **Operations → Production**. Farmers replant two empty plots from a starting grove of 14. Sixteen trees yield 64 crates per day before bonuses. Each farmer level cuts ten minutes from the six-hour cycle, down to two hours. Eight levels give a 280-minute cycle, about 82 crates per day before picking, storage and shipping limits. Warehouse space and ship holds are separate.
 4. Assign residents to **Scout** under **Settlement → Hiring**. Press **M** and choose a continuing search for each scout. Start both on Day 1 with two scouts to meet the first specialist on Day 2 and the first village on Day 3. Starting later takes the same one or two turns. Regular searches take 10 days minus half a day per scout level. Reports arrive in the morning and unused half-days carry over. Changing targets or jobs resets that search. Pitch candidates with **K** or help councils under **Republic → Villages**. Select **Visit** on the morning ledger, in Scouts or under **Republic → Villages**.
-5. Check **Settlement → Defense** and prepare defenses. Lumberjacks and miners work in the woods and take cover during raids. **End Day** runs the economy and starts a live raid. Night one brings ten riflemen, night two brings twelve and night three introduces fast infantry among twelve attackers. Each night has a 50% chance of an attack from the front road, 25% from the dock and 25% from several directions through the forest. Reloading keeps the same approach. Red lanterns mark the danger. Losing the flag costs up to two trees.
+5. Check **Settlement → Defense** and prepare defenses. Lumberjacks and miners work in the woods and take cover during raids. **End Day** runs the economy and starts a live raid. Night one brings ten riflemen, night two brings twelve and night three introduces fast infantry among twelve attackers. The primary approach rolls 50% road, 25% dock and 25% scattered forest. Red lanterns mark every threatened approach. The attack plan survives a reload. Every fifth night brings a major offensive.
 6. Left click fires, **R** reloads, **X** takes cover and **H** eats a banana to heal. Press **E** to man a turret. With no crate in hand, press **R** beside it to transfer six rounds. After defense the game settles the accounts and opens the next morning’s ledger.
+
+## Defending Platanera
+
+Open **Settlement → Defense** to see the approaches, troop counts, planned assignments, available guards, repairs and recent results. The morning ledger links here ahead of an offensive. Plan ammunition and building materials before pressing **End Day**.
+
+| Night | What to prepare for |
+| --- | --- |
+| 1–3 | Ten riflemen, then twelve. Fast infantry join the third raid. |
+| 4–5 | Thieves and snipers arrive. Night 5 opens a second front. |
+| 6–10 | Heavy infantry, captors, saboteurs, medics and rocket launchers arrive in that order. Night 10 and later fifth nights hit all three fronts. |
+| 11–15 | Torch bearers appear on Night 11. Expect field artillery on Night 12, second chances for some soldiers on Night 13, and a battleship on Night 15. |
+| 16 onward | Armored carts appear on Night 16, officers on Night 18 and elites on Night 20. Field guns return on nights ending in 2 or 7 and every tenth night from Night 20. Battleships return every ten nights after Night 15. |
+
+About a quarter of the soldiers provide covering fire, half attack the defenders, and a quarter go after crates, downed residents and buildings. Stop a saboteur during the four-second fuse to disarm the charge. Knock out a fleeing captor to release a resident. Officers improve nearby troops' speed and accuracy.
+
+**Every fifth night**, keep yourself or a conscious guard within 15 m of the flag. If the government controls it for 25 uninterrupted seconds, the garrison withdraws after uprooting up to four trees. The last tree survives for seed. On other nights, an overrun burns fruit on up to two trees, which recover.
+
+**Bombardment.** Leave a marked circle before its four-second timer runs down. The impact point stays fixed. Disable a field gun or knock out both crew. At sea, sink the hull or silence both turrets. Each surviving gun has five rounds. The last volley can still land after the battery is disabled.
+
+**Counterfire.** Place a Gatling or mortar in Build → Defense. Load it with **R** from personal ammunition or bring a crate. Use **E** to take the gun or let a guard crew it. Mortars use five bananas per shell, with a 12–80 m normal range and up to 220 m against marked batteries. Aim near a battery to see the firing arc. Manned Gatlings reach 145 m against batteries. In **Research lab**, a working bench and a botanist allow one defense upgrade per day, alongside crop research.
+
+| Project | Price | Effect |
+| --- | --- | --- |
+| Reinforced structures | $250 + 4 metal | 25% less blast damage to buildings |
+| Coastal cannon | $450 + 6 metal | Adds a 220 m heavy barrel to manned Gatlings. Heavy shots cost three bananas. |
+| Armor-piercing fruit | $300 + 4 metal | 50% more damage to enemy guns, turrets and hulls |
+
+**Repair or rebuild.** Eligible player-built structures run at full output above 75% health, 75% output above 50%, half output above 25%, and shut down at 25% or less. At zero they become rebuildable ruins. Scenery and roads stay intact. Stored cargo survives a capacity drop, but intake is capped until space reopens. In **Settlement → Defense**, review the cost for each structure, repair individually or repair all. Partial repairs use half the damaged share of construction materials. Rebuilding needs 75% of the original material quantities, rounded up.
 
 ## Village visits and trade roads
 
@@ -37,7 +65,7 @@ Build a research bench and assign a botanist to develop new varieties. The lab c
 
 **F5** saves, **F9** loads and **F8** restores the daily checkpoint. Village Defense uses `user://saves/village_defense.json` and `user://saves/village_defense_morning.json`. Exploration uses separate files in the same Godot data directory. Graphics settings are shared.
 
-Run the standalone checks in a disposable copy with `zsh tools/check_charter.zsh village_orders village_defense village_supply village_progress village_calendar village_yard village_journal village_scouts village_visits village_visit_sites village_roads village_flanks charter_calendars`. The progression check stages a late-game company and resolves combat programmatically.
+Run the standalone checks in a disposable copy with `zsh tools/check_charter.zsh village_tactics village_damage village_siege village_offensive village_orders village_defense village_supply village_progress village_calendar village_yard village_journal village_scouts village_visits village_visit_sites village_roads village_flanks charter_calendars`. The progression check stages a late-game company and resolves combat programmatically.
 
 ## Play the exploration campaign
 

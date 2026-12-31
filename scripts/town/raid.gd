@@ -9,6 +9,7 @@ signal sighted(count: int)        ## the bugle: they're on the road
 signal arrived                    ## first one over the bridge
 signal over(report: Dictionary)   ## {sent, knocked_out, ran, stolen, dropped}
 
+const Tactics = preload("res://scripts/town/raid_tactics.gd")
 const VL = preload("res://scripts/world/village_layout.gd")
 const RL = preload("res://scripts/world/ranch_layout.gd")
 const Sfx = preload("res://scripts/fx/sfx.gd")
@@ -76,11 +77,16 @@ const ROAD_END:=-16.          # hilltop-local: where the road comes out of the c
 ## Still marching down the road: leave him to it (alien.gd steers along the bends).
 func _on_road(who: Node3D,at: Vector2) -> bool:
 	return who.has_meta("road") and who.follow_pass and at.y<ROAD_END and who.errand.is_empty()
+func _standalone() -> bool:
+	return garrison and town.civic.has("estate")
+
+var _battle_id:=0
 var wave_limit:=40
 
 func begin(order: Dictionary,counter:=false,near:=false,resume: Dictionary={},kind:="",initial_size:=0) -> Array:
 	if active or order.is_empty(): return []
 	active=true
+	_battle_id+=1
 	garrison=kind in GARRISONS
 	forest=kind=="forest_garrison"
 	river=kind in ["river","dock_garrison"]
@@ -107,7 +113,11 @@ func begin(order: Dictionary,counter:=false,near:=false,resume: Dictionary={},ki
 			roles.fill("rifle")
 			var special = world.main.estate.attackers(world.clock.day)
 			for i in mini(special.size(),roles.size()): roles[i]=special[i]
-		if counter or opening or (river and not garrison): roles.fill("rifle")
+		if _standalone() and not resume.has(id):
+			town.threat="forest" if forest else ("dock" if river else "road")
+			var routes=world.main.estate.fronts(world.clock.day)
+			roles=Tactics.muster(roles,routes)
+		elif counter or opening or (river and not garrison): roles.fill("rifle")
 		elif n>int(front.rules.simultaneous)/targets.size():
 			# Distribute specialists throughout the waves, including the first.
 			var rng:=RandomNumberGenerator.new()
@@ -170,8 +180,8 @@ func reinforce(id: String,near:=false) -> Array:
 	var count:=clampi(limit-engaged,0,group.size())
 	# Reload the exact survivors of the current wave before deploying reserves.
 	if group.is_empty(): return []
-	var restoring:=group[0] is Dictionary
-	if restoring: count=group.filter(func(row):return row is Dictionary).size()
+	var restoring:bool=group[0] is Dictionary and group[0].has("pos")
+	if restoring: count=group.filter(func(row):return row is Dictionary and row.has("pos")).size()
 	if count==0: return []
 	var from:=VL.at(Vector2(0,-47 if opening else -76))
 	var route:Array=[VL.at(Vector2(0,-21))]
@@ -181,48 +191,69 @@ func reinforce(id: String,near:=false) -> Array:
 		from=VL.at(plaza+Vector2(0,-16 if retake else -48))
 		route=[]
 		goal=VL.at(plaza)
-	if river:
-		from=world._on_ground(VL.DOCK)
-		route=[]
-		world.main.expedition.boat(from)
+	var orders:Array=[]
+	var primary:="forest" if forest else ("dock" if river else "road")
+	var routes=[]
+	for i in count:
+		var saved:Dictionary=group[i] if group[i] is Dictionary else {"kind":group[i]}
+		routes.append(saved.get("approach",primary))
+		if _standalone(): orders.append(saved)
 	var entries:Array[Vector2]=[]
+	if "forest" in routes and not restoring:
+		entries=_forest_entries(routes.count("forest"))
+		for j in mini(2,entries.size()): world.main.nights.flare(world._on_ground(entries[j]),goal)
+	var port:=Vector3.ZERO
+	if "dock" in routes:
+		port=world._on_ground(VL.DOCK)
+		world.main.expedition.boat(port)
+		world.main.nights.flare(port,goal)
+	if "road" in routes: world.main.nights.flare(from,goal)
 	if forest:
 		route=[]
 		goal=VL.at(VL.PLAZA)
 		if restoring:
 			var pos:Array=group[0].pos
 			from=Vector3(pos[0],pos[1],pos[2])
-		else:
-			entries=_forest_entries(count)
-			from=world._on_ground(entries[0])
-			for j in mini(2,count): world.main.nights.flare(world._on_ground(entries[j]),goal)
-	else:
-		world.main.nights.flare(from,goal)
-	var made: Array=director.start_party(count,from,route,goal,forest)
+		elif not entries.is_empty(): from=world._on_ground(entries[0])
+	elif river:
+		route=[]
+		from=port
+	var made: Array=director.start_party(count,from,route,goal,forest,orders)
+	var dock_rank:=0
+	var road_rank:=0
 	for i in made.size():
 		var a: Node3D=made[i]
-		if forest:
-			# These groups approach independently. A shared road column would
-			# prevent three quarters of them from engaging until the plaza.
+		var approach:String=routes[i]
+		if approach=="forest":
 			a.column=false
-			if not restoring: a.global_position=world._on_ground(entries[i])+Vector3.UP*.15
+			a.follow_pass=false
+			a.route=[]
+			a.goal=VL.at(VL.PLAZA)
+			if not restoring: a.global_position=world._on_ground(entries.pop_front())+Vector3.UP*.15
+		elif approach=="dock":
+			a.follow_pass=false
+			a.route=[]
+			a.global_position=port+Vector3((dock_rank%3-1)*2,.3,-2*(dock_rank/3))
+			dock_rank+=1
 		elif id=="port":
-			# Most of them march down the road; one in four cuts over the hill beside it.
-			var back: float=(-47. if opening else -76.)-2.*(i/3)
+			# Most march down the road. One in four cuts over the hill.
+			var back:float=(-47. if opening else -76.)-2.*(road_rank/3)
 			var side:=0.
-			a.follow_pass=not river and _marched%4!=2
+			a.lane_offset=(road_rank%3-1)*1.36
+			a.follow_pass=_marched%4!=2
 			if a.follow_pass:
 				a.route=[]
 				a.set_meta("road",true)
 				side=Pass.x_at(back+RL.CENTER.y)+a.lane_offset
-			else: side=(i%3-1)*1.8
+			else: side=(road_rank%3-1)*1.8
 			_marched+=1
+			road_rank+=1
 			a.global_position=world._on_ground(Vector2(side,back))+Vector3.UP*.15
-		if river: a.global_position=from+Vector3((i%3-1)*2,.3,-2*(i/3))
 		if id!="port":
 			a.set_meta("ridge",true)
 			a.follow_pass=false
 			a.errand=[goal]
+		var slot:=sent-group.size()
 		var role=group.pop_front()
 		var saved: Dictionary=role if role is Dictionary else {"kind":role}
 		var s:={"site":id,"who":a,"want":{},"phase":"in","left":0.,"crates":[],"kind":saved.kind,"looter":river and not garrison and i%2==1,"bottles":saved.get("bottles",2),"reload":3.,"revived":saved.get("revived",false)}
@@ -238,6 +269,21 @@ func reinforce(id: String,near:=false) -> Array:
 			a.health.health=a.health.max_health
 		var punches: Array=town.data().raid.punch
 		a.punch=float(punches[clampi(town.day-1,0,punches.size()-1)])
+		if _standalone():
+			s.approach=approach
+			s.assignment=saved.get("assignment",Tactics.duty(s.kind,slot))
+			s.looter=s.assignment=="raider"
+			s.reload=saved.get("reload",s.reload)
+			a.assignment=s.assignment
+			a.role="support" if s.assignment=="support" else "rush"
+			a._strafe_sign=1. if slot%4<2 else -1.
+			if s.kind=="saboteur" and saved.has("fuse"):
+				s.fuse=saved.fuse
+				var xyz:Array=saved.bomb_at
+				s.bomb_at=Vector3(xyz[0],xyz[1],xyz[2])
+				s.bomb.position=Vector3(.28,.35,.36)
+				a.hold=true
+				a.busy=true
 		if s.looter: a.blinkers=LOOTER_SIGHT
 		soldiers.append(s)
 		a.died.connect(_on_knocked_out.bind(s))
@@ -252,14 +298,27 @@ func reinforce(id: String,near:=false) -> Array:
 			if saved.get("returning",false):
 				_go_home(s)
 				s.taken=saved.get("taken",false)
-				if saved.get("captive","")!="": front.pick_up(s,saved.captive)
+				if saved.get("captive","")!="":
+					front.pick_up(s,saved.captive)
+					if _standalone(): a.set_meta("pace",CARRY_PACE)
+			# A raider may still be looking for a second crate. Restore the
+			# first one now, before anybody else can claim it on the ground.
+			if _standalone() or saved.get("returning",false):
 				for crate in saved.get("crates",[]):
 					var c: Dictionary=town.crate(int(crate))
 					if not c.is_empty():
 						town._move(c,"soldier")
 						c.soldier=a
 						s.crates.append(int(crate))
-		if forest and s.phase=="in" and not a.arrived:
+			if _standalone() and saved.has("grab") and s.phase=="in":
+				var grab:Dictionary=saved.grab
+				var want={"kind":grab.kind,"id":int(grab.id),"pos":Vector2(grab.x,grab.y)}
+				if _still_there(want):
+					s.want=want
+					s.phase="grab"
+					s.left=grab.left
+					a.hold=true
+		if approach=="forest" and s.phase=="in" and not a.arrived and not a.hold:
 			a.errand=path_for("port",_local(a),VL.PLAZA)
 	return made
 
@@ -290,6 +349,7 @@ func _physics_process(dt: float) -> void:
 	if _think>0.: return
 	_think=THINK
 	_watch_downed()
+	if _standalone(): Tactics.inspire(soldiers)
 	for s in soldiers:
 		if is_instance_valid(s.who) and s.who.is_alive() and not s.who.is_queued_for_deletion():
 			_command(s)
@@ -322,7 +382,7 @@ func _physics_process(dt: float) -> void:
 				s.crates=[]
 				director.despawn(s.who)
 		up=0
-	if up==0: _finish()
+	if up==0 and not (_standalone() and world.main.estate.siege.pending()): _finish()
 
 func _local(who: Node3D) -> Vector2:
 	return Vector2(who.global_position.x, who.global_position.z) - RL.CENTER
@@ -381,20 +441,28 @@ func _watch_downed() -> void:
 					p.erase("down_warned")
 				continue
 			p.down_for=float(p.get("down_for",0.))+THINK
-			if p.down_for>=CARRY_WARNING*carry_after() and not p.has("down_warned") and not retreating and can_take()>0:
+			var delay:=carry_after()
+			var captors:=_standalone() and soldiers.any(func(s):return s.kind=="snatcher" and _free_hands(s))
+			if captors: delay*=.5
+			if p.down_for>=CARRY_WARNING*delay and not p.has("down_warned") and not retreating and can_take()>0:
 				p.down_warned=true
 				world.main.story.say("%s is still down! Wake them, or the soldiers will carry them off."%p.name,5.)
-			if p.down_for<carry_after() or retreating or can_take()==0: continue
+			if p.down_for<delay or retreating or can_take()==0: continue
 			if soldiers.any(func(s):return s.get("fetch","")==p.id and _free_hands(s)): continue
 			var best:={}
 			var best_d:=INF
 			for s in soldiers:
+				if _standalone() and s.assignment!="raider": continue
+				if p.down_for<carry_after() and s.kind!="snatcher": continue
 				if s.site!=id or not _free_hands(s) or s.get("fetch","")!="" or s.get("gave_up","")==p.id: continue
 				var d:=_local(s.who).distance_to(p.pos)
 				if d<best_d:
 					best_d=d
 					best=s
 			if best.is_empty(): continue
+			if _standalone() and best.phase=="grab":
+				best.phase="in"
+				best.want={}
 			best.fetch=p.id
 			best.fetch_left=FETCH_PATIENCE
 			best.who.busy=true
@@ -502,6 +570,17 @@ func _command(s: Dictionary) -> void:
 			s.still=battle_time()
 			s.still_at=here
 		jammed=battle_time()-float(s.still)>6. and who.global_position.distance_to(world.player.global_position)>40.
+		# At close range a blocked retreat must not grant a theft or a
+		# capture. Release the hostage and leave the loot at the blockage.
+		if _standalone() and not jammed and battle_time()-float(s.still)>36.:
+			front.relinquish(s,false)
+			for id in s.crates:
+				town.crate_dropped(int(id),at)
+				report.dropped+=1
+			s.crates=[]
+			report.ran+=1
+			director.despawn(who)
+			return
 		# Already over the bridge and out of sight: no need to watch him walk the last stretch.
 		var over: bool = who.global_position.z<RL.bridge_foot().y and who.global_position.distance_to(world.player.global_position)>60.
 		# With one of your people over his shoulder he only has to reach the bridge.
@@ -516,6 +595,9 @@ func _command(s: Dictionary) -> void:
 			report.ran+=1
 			director.despawn(who)
 		elif who.errand.is_empty(): who.errand=_home_from(at)
+		return
+	if _standalone() and Tactics.blocked(self,s,at):
+		_go_home(s)
 		return
 	if garrison and at.distance_to(VL.PLAZA)<10.: _on_arrived()
 	if not front.owned(s.site):
@@ -534,7 +616,9 @@ func _command(s: Dictionary) -> void:
 	if _on_road(who,at): return
 	var site: Dictionary=front.sites[s.site]
 	var rec: Dictionary=front.state.sites[s.site]
-	if s.kind=="saboteur":
+	if s.kind=="saboteur" and _standalone():
+		if Tactics.sabotage(self,s,at): return
+	elif s.kind=="saboteur":
 		var gens=world.main.campaign.community.structures.get("generator",[])
 		if gens.size() and is_instance_valid(gens[0]):
 			var dest=_local(gens[0])
@@ -554,7 +638,7 @@ func _command(s: Dictionary) -> void:
 				break
 	if s.site=="port" and at.y< -88.: return
 	var empty: bool=front.co.s.fruit==0 if s.site=="ridge" else town.count("loose")+town.count("store")+town.count("cart")==0
-	if s.crates.is_empty() and s.kind=="snatcher" and can_take()>0 and _rescue_target(s,at): return
+	if s.crates.is_empty() and s.kind=="snatcher" and not _standalone() and can_take()>0 and _rescue_target(s,at): return
 	if s.has("pursuit"):
 		s.erase("pursuit")
 		who.blinkers=LOOTER_SIGHT
@@ -575,14 +659,33 @@ func _command(s: Dictionary) -> void:
 		who.blinkers=2.
 		_rocket_command(s,at)
 		return
-	if s.kind in ["cart","sergeant","snatcher"] or not s.looter:
-		# Patrol towards occupied homes. The other half of the party raids the stores.
+	var seek_guard:bool=not s.looter or (not _standalone() and s.kind in ["cart","sergeant","snatcher"])
+	if s.phase=="grab" and _standalone():
+		# Pause to pick up the crate. Breaking away to engage a nearby
+		# guard or losing access to the stock cancels the interaction.
+		if who.state!="advance" or at.distance_to(s.want.pos)>=REACH or not _still_there(s.want):
+			who.hold=false
+			s.phase="in"
+			s.want={}
+	if s.looter and _standalone() and not s.crates and not _still_there(s.want):
+		s.phase="in"
+		s.want=_pick(at)
+		if not s.want.is_empty():
+			who.blinkers=LOOTER_SIGHT
+			who.errand=_walk(at,s.want.pos)
+		else:
+			# No loot or target on the ground. Reinforce the assault.
+			who.blinkers=0.
+			seek_guard=true
+	if seek_guard:
+		# Approach the guards or the flag. Sight checks still pick the actual opponent.
 		if who.errand.is_empty():
 			var goal: Vector2=site.plaza
 			var nearest:=INF
 			var exposed=garrison and not site.town.home_guards().any(func(guard):return guard.bonked<=0)
 			for p in ([] if exposed else site.town.present()):
 				if p.bonked>0 or p.state in ["hauling","driving"]: continue
+				if _standalone() and p.job!="guard": continue
 				var d:=at.distance_to(p.pos)
 				if d<nearest:
 					nearest=d
@@ -610,12 +713,14 @@ func _command(s: Dictionary) -> void:
 	if not s.want.is_empty():
 		if at.distance_to(s.want.pos) < REACH:
 			s.phase = "grab"
+			if _standalone(): who.hold=true
 			s.left = float(town.data().raid.grab_seconds)
 			who.errand = []
 		elif who.errand.is_empty():
 			who.errand = _walk(at, s.want.pos)
 
 func _take(s: Dictionary, at: Vector2) -> void:
+	if _standalone(): s.who.hold=false
 	s.phase = "in"
 	var want: Dictionary = s.want
 	s.want = {}
@@ -643,8 +748,11 @@ func _equip(s: Dictionary) -> void:
 	var who: Node3D = s.who
 	var holder: Node3D = who.get("visual") if who.get("visual") else who
 	var colors={"fast":"ffd13e","heavy":"27344c","sniper":"20714d","second":"bb55df","thief":"292022","saboteur":"ed6b23"}
+	if _standalone():
+		colors.officer="e8a930"
+		colors.elite="762339"
 	if colors.has(s.kind):
-		front.co.scene.words(who,("TWO LIVES" if s.kind=="second" else s.kind.to_upper()),2.35,48.)
+		var title=front.co.scene.words(who,("TWO LIVES" if s.kind=="second" else s.kind.to_upper()),2.35,48.)
 		preload("res://scripts/town/town_art.gd")._box(holder,Vector3(.61,.48,.42),colors[s.kind],Vector3(0,1,0))
 		if s.kind in ["fast","thief"]: who.set_meta("pace",1.65)
 		if s.kind=="heavy":
@@ -652,6 +760,26 @@ func _equip(s: Dictionary) -> void:
 			who.health.max_health*=2
 			who.health.health=who.health.max_health
 		if s.kind=="sniper": who.set_meta("marksman",true)
+		if _standalone() and s.kind in ["heavy","sniper","elite"]:
+			# CombatData is shared. Preserve the specialist's own kit when
+			# a medic revives them without changing the next rifleman.
+			who.stats=who.stats.duplicate()
+			if s.kind=="sniper":
+				who.stats.burst=1
+				who.stats.burst_cycle=2.3
+				who.stats.damage=16.
+			if s.kind=="heavy":
+				who.health.protection=.15
+				who.stats.protection=.15
+				who.stats.health=who.health.max_health
+		if _standalone() and s.kind=="saboteur":
+			s.label=title
+			s.bomb=Tactics.bundle(holder)
+		if s.kind=="elite":
+			who.set_meta("pace",1.2)
+			who.health.max_health*=1.4
+			who.health.health=who.health.max_health
+			who.stats.health=who.health.max_health
 	elif s.kind in ["snatcher","sergeant","cart"]:
 		front.co.scene.words(who,{"snatcher":"CAPTOR","sergeant":"MEDIC","cart":"ARMOURED CART"}[s.kind],2.35,50.)
 		if s.kind=="cart":
@@ -755,7 +883,7 @@ func _torch_command(s: Dictionary, at: Vector2) -> void:
 		who.errand = _walk(at, want.pos)
 
 func _pick_plant(at: Vector2) -> Dictionary:
-	var taken := soldiers.map(func(x): return x.want.get("id", -1) if x.get("kind", "") == "torch" else -1)
+	var taken := soldiers.filter(func(s):return not _standalone() or Tactics.in_ranks(s)).map(func(x): return x.want.get("id", -1) if x.get("kind", "") == "torch" else -1)
 	var best := {}
 	var best_d := INF
 	for q in town.plots:
@@ -772,6 +900,17 @@ func _rocket_command(s: Dictionary, at: Vector2) -> void:
 	var who = s.who
 	var k: Dictionary = town.data().raid.kinds
 	var aim := _rocket_target(at,s.site)
+	if _standalone() and aim.is_empty():
+		# With no buildings left, fire at an exposed defender. No tracking
+		# through cover or homing after the round has left the tube.
+		var nearest:float=float(k.rocket_range)
+		for target in [world.player]+world.bodies.values():
+			if not is_instance_valid(target) or not target.is_alive(): continue
+			if target!=world.player and target.person.job!="guard": continue
+			var gap:=at.distance_to(_local(target))
+			if gap>nearest or gap<5. or who._sight_point(target)==null: continue
+			nearest=gap
+			aim={"pos":_local(target),"at":target.aim_point(),"site":s.site}
 	if aim.is_empty():
 		who.hold = false
 		# The player can choose to leave the yard empty. Join the flag
@@ -793,6 +932,10 @@ func _rocket_command(s: Dictionary, at: Vector2) -> void:
 	var to: Vector3 = aim.at
 	var from: Vector3 = who.global_position + Vector3.UP * 1.7
 	Sfx.play(world, "rifle", from, 2.0, 0.1, 80.0)
+	if _standalone():
+		var wall=world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from,to,1))
+		if wall: to=wall.position
+		aim.battle_id=_battle_id
 	Bananas.shot(world, from, to, _rocket_land.bind(to, aim), 3.2)
 
 func _warehouse_door(at: Vector2) -> Vector2:
@@ -812,6 +955,7 @@ func _rocket_target(at: Vector2,id:="port") -> Dictionary:
 				continue
 			var p: Vector3 = piece.global_position
 			if Road.north(p)!=(id=="ridge") or not piece.player_built: continue
+			if _standalone() and not piece.track_damage: continue
 			var d := at.distance_to(Vector2(p.x, p.z) - RL.CENTER)
 			if d < best_d:
 				best_d = d
@@ -824,6 +968,12 @@ func _rocket_target(at: Vector2,id:="port") -> Dictionary:
 
 func _rocket_land(to: Vector3, aim: Dictionary) -> void:
 	var k: Dictionary = town.data().raid.kinds
+	if _standalone():
+		if not active or aim.get("battle_id",_battle_id)!=_battle_id: return
+		report.blasted+=1
+		report.local.port.blasted+=1
+		world.main.estate.blast(to,float(k.rocket_radius),42.,"rocket")
+		return
 	Fire.boom(world, to, 1.3)
 	Sfx.play(world, "impact_wood", to, 6.0, 0.1, 90.0)
 	var id: String=aim.get("site","port")
@@ -848,13 +998,14 @@ func _still_there(want: Dictionary) -> bool:
 		return false
 	if want.kind == "crate":
 		var c: Dictionary = town.crate(int(want.id))
+		if _standalone() and c.get("at","")=="store" and not town.storage_sites.has(want.pos): return false
 		return town.lootable(c)
 	var q: Dictionary = town.plots[int(want.id)]
 	return q.planted and q.get("due",0) <= 0 and int(q.stage) >= 2
 
 ## The nearest thing worth stealing that nobody else has their eye on.
 func _pick(at: Vector2) -> Dictionary:
-	var taken := soldiers.map(func(s): return [s.want.get("kind", ""), s.want.get("id", -1)])
+	var taken := soldiers.filter(func(s):return not _standalone() or Tactics.in_ranks(s)).map(func(s): return [s.want.get("kind", ""), s.want.get("id", -1)])
 	var best := {}
 	var best_d := INF
 	var door:=_warehouse_door(at) if town.civic.has("estate") else Vector2.INF
@@ -902,6 +1053,7 @@ func _idle_site(id: String) -> bool:
 	return true
 
 func _go_home(s: Dictionary) -> void:
+	if s.has("bomb"): Tactics.disarm(s)
 	s.erase("still")
 	s.phase = "home"
 	s.want = {}
@@ -927,6 +1079,13 @@ func retreat() -> void:
 			_go_home(s)
 
 func _on_knocked_out(who: Node, s: Dictionary) -> void:
+	if s.has("bomb"):
+		if s.has("fuse"): world.main.story.say("Saboteur stopped   •   Banana bomb disarmed",2.)
+		Tactics.disarm(s)
+		s.label.hide()
+		s.kind="rifle"
+		who.hold=false
+		who.busy=false
 	if who.get_meta("defender_ko",false): report.guard_kos=int(report.get("guard_kos",0))+1
 	if s.kind=="second" and not s.revived and not retreating:
 		s.revived=true
@@ -982,6 +1141,16 @@ func save_state() -> Dictionary:
 			if s.site!=id or not is_instance_valid(s.who) or (not s.who.is_alive() and not s.who.has_meta("rally")) or s.who.is_queued_for_deletion(): continue
 			var pos: Vector3=s.who.global_position
 			live[id].append({"slot":s.get("guard_slot",-1),"pos":[pos.x,pos.y,pos.z],"hp":s.who.health.health if s.who.is_alive() else s.who.health.max_health*.5,"arrived":s.who.arrived,"kind":s.kind,"revived":s.revived,"bottles":s.bottles,"taken":s.get("taken",false),"returning":s.phase=="home","captive":s.get("captive",""),"crates":s.crates.duplicate()})
+			if _standalone():
+				var row:Dictionary=live[id].back()
+				row.assignment=s.assignment
+				row.approach=s.approach
+				row.reload=s.reload
+				if s.phase=="grab" and s.want:
+					row.grab={"kind":s.want.kind,"id":s.want.id,"x":s.want.pos.x,"y":s.want.pos.y,"left":s.left}
+				if s.has("fuse"):
+					row.fuse=s.fuse
+					row.bomb_at=[s.bomb_at.x,s.bomb_at.y,s.bomb_at.z]
 		live[id].append_array(reserves[id])
 	var kind:="river" if river else ""
 	if garrison: kind="forest_garrison" if forest else ("dock_garrison" if river else "garrison")

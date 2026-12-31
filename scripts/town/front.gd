@@ -169,16 +169,22 @@ func log_event(words: String) -> void:
 func on_person(kind: String,info: Dictionary,id: String) -> void:
 	if kind=="bonked" and deployed(id): state.sites[id].today+=1
 
+func _offensive(id:String) -> bool:
+	return id=="port" and co.home.civic.has("estate") and main.estate.major(int(co.home.civic.estate.get("night",0)))
+
+func hold_seconds(id:String) -> float:
+	return 25. if _offensive(id) else float(rules.hold_seconds[id])
+
 func update_flag(site: Dictionary) -> void:
 	var rec: Dictionary=state.sites[site.id]
 	var held: bool=rec.occupied or (site.id=="ridge" and not co.s.signed)
-	var fraction:=clampf(float(rec.hold)/float(rules.hold_seconds[site.id]),0.,1.)
+	var fraction:=clampf(float(rec.hold)/hold_seconds(site.id),0.,1.)
 	var color: String="bc4135" if held else ("ffbc48" if fraction>0 else "188566")
 	if site.get("color","")!=color or site.flag.material_override!=Art.mat(color):
 		site.flag.material_override=Art.mat(color)
 		site.color=color
 	site.flag.position.y=5.25-3.8*fraction
-	site.sign.text="OCCUPIED   •   Raise the flag" if rec.occupied else ("Flag falling   %ds"%ceili(float(rules.hold_seconds[site.id])-rec.hold) if fraction>0 else "")
+	site.sign.text="OCCUPIED   •   Raise the flag" if rec.occupied else ("Flag falling   %ds"%ceili(hold_seconds(site.id)-rec.hold) if fraction>0 else "")
 	site.depot_label.text="Depot disabled   •   L to repair" if rec.damage>=rules.depot_hp else ("Depot damaged" if rec.damage>0 else "")
 	if site.id=="ridge" and rec.occupied: co.scene.signboard.text="SAN PLÁTANO   /   GENERAL’S OUTPOST"
 
@@ -214,7 +220,12 @@ func check_flag(id: String,enemy_here: bool,dt: float) -> void:
 	if site.town.rally!=target:
 		site.town.rally=target
 		for p in site.town.home_guards(): p.task={}
-	if not danger or (not player.dead and (co.here-VL.RL.CENTER).distance_to(site.plaza)<rules.flag_radius) or site.town.home_guards().any(func(p):return p.bonked<=0):
+	# During a major offensive a guard posted to a distant tower or
+	# coastal gun cannot simultaneously defend the flag.
+	var local_only:=_offensive(id)
+	var guarded:bool=danger and site.town.home_guards().any(func(p):
+		return p.bonked<=0 and (not local_only or p.pos.distance_to(site.plaza)<rules.flag_radius))
+	if not danger or guarded or (not player.dead and (co.here-VL.RL.CENTER).distance_to(site.plaza)<rules.flag_radius):
 		if rec.hold>0:
 			rec.hold=0.
 			update_flag(site)
@@ -224,15 +235,17 @@ func check_flag(id: String,enemy_here: bool,dt: float) -> void:
 		log_event(site.title+" flag falling! Reach the plaza or revive a guard.")
 	rec.hold+=dt
 	update_flag(site)
-	if rec.hold>=rules.hold_seconds[id]: fall(id)
+	if rec.hold>=hold_seconds(id): fall(id)
 
 func alert() -> String:
 	for id in sites:
 		var r: Dictionary=state.sites[id]
-		if r.hold>0: return "%s   •   Flag falls in %ds! Reach the plaza or revive a guard"%[sites[id].title,ceili(rules.hold_seconds[id]-r.hold)]
+		if r.hold>0 and _offensive(id): return "Flag falls in %ds! Get within %d m of the plaza"%[ceili(hold_seconds(id)-r.hold),rules.flag_radius]
+		if r.hold>0: return "%s   •   Flag falls in %ds! Reach the plaza or revive a guard"%[sites[id].title,ceili(hold_seconds(id)-r.hold)]
 	if raid.retake: return "Reclaim San Plátano   •   Clear the garrison and raise the flag"
 	if co.home.civic.has("estate"):
 		if raid.retreating: return "Plaza lost   •   Soldiers withdrawing"
+		if main.estate.siege.pending(): return "%d left   •   %s"%[raid.remaining("port"),main.estate.siege.summary()]
 		return "%s   •   %d left   •   Hold the flag"%[main.estate.route(int(co.home.civic.estate.night)),raid.remaining("port")]
 	var info:=PackedStringArray()
 	for id in raid.targets:

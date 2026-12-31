@@ -903,7 +903,13 @@ func load_settlement(quiet := false) -> void:
 	if data.is_empty():
 		hud.toast("No save found")
 		return
-	if standalone: estate.visits.cleanup()
+	if standalone:
+		estate.visits.cleanup()
+		if town_world.town.civic.has("estate"): estate.siege.finish()
+		if campaign.turrets.gun: campaign.turrets.leave()
+		for shell in get_tree().get_nodes_in_group("defense_shells"):
+			shell.set_physics_process(false)
+			shell.queue_free()
 	_loaded_save = true
 	management.chart.restore(data.get("chart", []))
 	build_mode.clear_hover()

@@ -28,7 +28,7 @@ static func defense(grid: Node, town: RefCounted = null, north:=false) -> int:
 				var key="%d,%d"%[roundi(piece.global_position.x*2.),roundi(piece.global_position.z*2.)]
 				if town.home_guards().any(func(p):return p.state!="bonked" and (p.get("station","")==key or p.get("turret")==piece)): gives+=2
 			if gives > 0: gives += extra
-			total += float(gives) * clampf(piece.health / maxf(piece.max_health, 1.0), 0.0, 1.0)
+			total += float(gives) * (piece.efficiency() if town and town.civic.has("estate") else clampf(piece.health / maxf(piece.max_health, 1.0), 0.0, 1.0))
 	if town:
 		total += guard_points(town)
 	return ceili(total)

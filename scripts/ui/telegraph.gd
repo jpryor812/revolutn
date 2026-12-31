@@ -96,6 +96,13 @@ func warn(cycle:Node,details:String):
 	_process(0.)
 
 func _process(delta):
+	# The journal and wire history already hold these reports. Resume the
+	# printed notice at dawn without covering an incoming shell or a fuse.
+	var fighting=news and game and game.get("standalone") and game.town_world.raid.active
+	if fighting and headline.text!="PLAZA OVERRUN":
+		modulate.a=0.
+		return
+	modulate.a=1.
 	if news or not get_tree().paused: elapsed+=delta
 	if not news:
 		var remaining:=maxi(0,ceili(deadline-day.clock.minute))

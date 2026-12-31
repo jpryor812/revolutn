@@ -297,6 +297,9 @@ func select_at(at: Vector2) -> void:
 	var piece = build.buildable_from(hit.collider)
 	var local: Vector2 = Vector2(hit.position.x,hit.position.z)-VL.RL.CENTER
 	if piece and piece.player_built:
+		if main.standalone and main.estate.damage.damaged(piece):
+			panel.open("Defense")
+			return
 		var detail:String=piece.def.get("benefit","Built structure   •   %d / %d condition"%[piece.health,piece.max_health])
 		if piece.def.base_id=="cottage":
 			var occupants:Array=[]

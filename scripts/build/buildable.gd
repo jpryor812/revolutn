@@ -8,7 +8,18 @@ var def: Dictionary = {}
 var slot := "free"
 var key = null
 var level := 0
-var health := 100.0
+## The standalone grid opts in after setup. Imported objects and exploration
+## use the original behavior, including removal on destruction.
+var track_damage:=false
+var _damage_tier:=-1
+var health := 100.0:
+	set(value):
+		health=value
+		if track_damage and is_inside_tree():
+			var tier=0 if health<=0 else (6 if health>=max_health else 1+roundi(4.*efficiency()))
+			if tier!=_damage_tier or value<max_health:
+				preload("res://scripts/build/battle_scars.gd").update(self,tier,_damage_tier)
+				_damage_tier=tier
 var max_health := 100.0
 var player_built := true
 var rotation_steps := 0
@@ -21,6 +32,24 @@ var rounds := 0
 var barrel := 1
 var rotor:Node3D
 var head: Node3D
+
+func efficiency() -> float:
+	if health<=0: return 0.
+	if not track_damage or health>max_health*.75: return 1.
+	if health>max_health*.5: return .75
+	if health>max_health*.25: return .5
+	return 0.
+
+func repair_cost() -> Dictionary:
+	var bill={}
+	var paid:Dictionary=get_meta("receipt",{}).get("cost",def.cost)
+	# Partial repairs replace half of the lost materials. At zero HP only
+	# the foundation survives and rebuilding needs three quarters.
+	var fraction=.75 if health<=0 else .5*damage_fraction()
+	for id in ["wood","stone","scrap_metal"]:
+		if paid.get(id,0)>0: bill[id]=ceili(int(paid[id])*fraction)
+	if not bill: bill.wood=1
+	return bill
 
 func is_turret() -> bool:
 	return String(def.get("base_id","")) in ["hand_peel","mortar","auto_peel"]
@@ -50,9 +79,14 @@ func take_damage(amount: float, _point: Vector3 = Vector3.ZERO, _normal: Vector3
 			show_turret()
 			get_tree().call_group("build_mode", "turret_broke", self)
 		return
+	var before=efficiency()
 	health = maxf(health - amount, 0.0)
+	# Bullets can hit walls directly, bypassing area damage. Refresh home
+	# shelter and service values on a change in output or a new ruin.
+	if track_damage and (before!=efficiency() or health<=0.):
+		get_parent().call_deferred("recompute_shelter")
 	if health <= 0.0:
-		if repairable() and slot=="furniture":
+		if track_damage or (repairable() and slot=="furniture"):
 			get_tree().call_group("build_mode","turret_broke",self)
 		else:
 			get_tree().call_group("build_mode", "destroy_piece", self, info)
@@ -152,9 +186,14 @@ func _add_box_collider(center: Vector3, size: Vector3) -> void:
 func display_name() -> String:
 	return String(def.get("name", "Object"))
 
-## Player-built pieces refund their full cost; world objects give their salvage.
+## Undamaged pieces return the full receipt. Ruins cannot refund their rebuild cost.
 func scrap_yield() -> Dictionary:
-	return def.get("cost", {}) if player_built else def.get("salvage", {})
+	if not player_built: return def.get("salvage", {})
+	var cost:Dictionary=get_meta("receipt",{}).get("cost",def.get("cost",{}))
+	if not track_damage or health>=max_health: return cost
+	var recovered:={}
+	for id in cost: recovered[id]=floori(int(cost[id])*health/max_health)
+	return recovered
 
 ## Hides a scrapped world object and removes its collision (it stays loaded for save/load).
 func set_retired(on: bool) -> void:

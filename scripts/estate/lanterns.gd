@@ -53,8 +53,9 @@ func update(main,daylight):
 		hot = main.town_world.town.threat
 	elif main.day.warned:
 		hot = main.day.approach(main.day.clock.day)
+	var routes=main.estate.fronts(main.day.clock.day) if hot!="" and main.town_world.town.civic.has("estate") else [hot]
 	for lamp in lamps:
-		var alert = lamp.route==hot or (lamp.route=="flag" and main.company.front.state.sites.port.hold>0.)
+		var alert = lamp.route in routes or (lamp.route=="flag" and main.company.front.state.sites.port.hold>0.)
 		var hue = RED if alert else AMBER
 		lamp.glass.albedo_color = hue if alert else Color("ffedcb")
 		lamp.glass.emission = hue

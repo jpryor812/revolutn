@@ -31,7 +31,7 @@ static func visitors(t,id:="rum",level:=0):
 	if t.civic.get("charter",false):
 		var nearby=int(t.civic.get("known_customers",0))
 		var demand=t.present().size()+t.Freight.customers(t)+(nearby+int(t.day%2==0))/2
-		return mini(UNITS*(4+level),demand)
+		return floori(mini(UNITS*(4+level),demand)*t.civic.get("shop_rates",{}).get(id,1.))
 	var partners=2*int(t.civic.get("partners",0))
 	var row=t.civic.get("shop_sales",{}).get(id,{})
 	var luck=int(row.get("luck",0)) if row.get("day",0)==t.day else SPREAD/2

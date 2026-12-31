@@ -281,7 +281,7 @@ static func compare(panel,request):
 			title=def.name
 			cost=def.price
 			var facilities=sim.civic.get("facilities",{}).duplicate()
-			facilities[id]=true
+			facilities[id]=float(facilities.get(id,0))+1.
 			sim.set_facilities(facilities)
 			if id=="research_bench": keep.append("Research / day")
 			elif id=="compost": extras.append(["Use 4 spoiled crates","—","Feed 8 trees"])
