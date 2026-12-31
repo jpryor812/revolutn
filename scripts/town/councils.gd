@@ -82,7 +82,7 @@ static func settle(g,v):
 	var tally="%s won with %d votes at %d%%."%[g.firm(best),score(v,best),v.vote.offers[best]]
 	if best!=0 and v.vote.offers[0]>0:
 		tally+=" You had %d."%score(v,0)
-		tally+=" The incumbent wins ties." if score(v,best)==score(v,0) else (" Open M → Partners to fund local works." if g.t.civic.has("estate") else " Fund local works at the flag to build support.")
+		tally+=" The incumbent wins ties." if score(v,best)==score(v,0) else (" Open Republic → Villages to fund local works." if g.t.civic.has("estate") else " Fund local works at the flag to build support.")
 	v.rate=int(v.vote.offers[best])
 	v.erase("vote")
 	if best!=old:

@@ -419,13 +419,13 @@ static func manifest(t,f):
 	return rows
 
 const Freight=preload("res://scripts/town/freight.gd")
-static func export_steps(g,t):
+static func export_steps(g,t,in_build:=false):
 	var rows=[]
 	var step=Freight.instruction(t)
 	if not step: return [section("Export route ready","Warehouse → dock",go(g,"Shipping"))]
 	rows.append({"band":"First export   /   "+step,"alert":true})
 	if not t.storage_limit():
-		rows.append({"buttons":[build(g,"warehouse"),go(g,"Production")]})
+		rows.append({"buttons":[build(g,"warehouse")] if in_build else [build(g,"warehouse"),go(g,"Production")]})
 		var needed=[]
 		for key in Catalog.get_def("warehouse").cost:
 			var n=maxi(0,Catalog.get_def("warehouse").cost[key]-(t.stock.count(key) if t.stock else 0))
@@ -458,7 +458,7 @@ static func logistics(g,t):
 		if t.civic.get("freight_ammo",0)>0:
 			rows.append(section("Mountain deliveries","Ready at the yard",action("Collect %d rounds"%t.civic.freight_ammo,Freight.District.claim_ammo.bind(g,t))))
 	if not sites:
-		rows.append({"say":"Open M → Scouts to find a council, then M → Partners to earn a route." if t.civic.has("estate") else "Finish the fishing village rescue to open your first partner route."})
+		rows.append({"say":"Press M to find a council, then open Republic → Villages to earn a route." if t.civic.has("estate") else "Finish the fishing village rescue to open your first partner route."})
 		if not modern and not Freight.routes(t): return rows
 	var data=[]
 	for key in sites:

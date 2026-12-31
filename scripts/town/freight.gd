@@ -118,7 +118,9 @@ static func staffed_routes(t):
 	return forecast
 
 static func instruction(t):
-	if not t.storage_limit(): return "Build a small warehouse • B → Utilities or L → Operations → Production"
+	if not t.storage_limit():
+		if t.civic.has("estate"): return "Build a small warehouse • Settlement → Build"
+		return "Build a small warehouse • B → Utilities or L → Operations → Production"
 	if not has_home_driver(t):
 		if not home_cart(t): return "Buy a donkey cart • L → Operations → Production → Vehicles" if t.civic.has("estate") else "Buy a donkey cart • L → Operations → Logistics • Warehouse → Dock"
 		if t.civic.has("estate"): return "Hire a farmer for the cart • Settlement → Hiring"

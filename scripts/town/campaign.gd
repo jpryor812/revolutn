@@ -579,10 +579,10 @@ func sheet(title: String,items: Array) -> Dictionary:
 func guide() -> void:
 	if main.standalone:
 		main.story.card.open(func():return sheet("Village Defense",[
-			{"say":"Planning is untimed. Open the ledger with L, daily decisions with M or the next task with T. Visit any page or skip to End Day when ready."},
+			{"say":"Red dots mark open decisions. Press T to jump to the next one and L for the ledger. Choose End Day when ready."},
 			{"say":"Build a warehouse with B, then buy a donkey cart and sign an order in Commerce. Each farmer level shortens the six-hour tree cycle by ten minutes, even while driving."},
-			{"say":"Assign scouts in Settlement → Hiring. Each can find one village or specialist per day. Send them from M → Scouts. Help a council under Partners or pitch a specialist with K."},
-			{"say":"Check M → Watch before ending the day. The economy runs, then you defend the flag in third person. After the raid the books close and a new turn begins."},
+			{"say":"Assign scouts in Settlement → Hiring. Press M to choose what each scout searches for. The first specialist takes one day and the first village takes two. Later searches take 10 days minus half a day per level."},
+			{"say":"Check Settlement → Defense before ending the day. The economy runs, then you defend the flag in third person. After the raid the books close and a new turn begins."},
 			{"say":"Tab switches views. F5 saves, F9 loads and F8 restores the morning checkpoint."},
 			{"text":"Business journal","do":open_book}]))
 		return
@@ -719,7 +719,7 @@ func read_orders(stage:int) -> void:
 	if main.standalone:
 		o=["Take the plaza flag. Approach from the %s."%main.estate.route(main.day.garrison_day()).to_lower(), main.estate.forecast()]
 	var page=preload("res://scripts/ui/letter.gd").new().setup(["Captain,",o[0],"Do not disappoint me again."],"Gen. Bombardón",
-		o[1]+(". Check M → Watch." if main.standalone else ". The countdown starts after payment." if main.day.prologue() else ". The countdown is top right."),main.story.card.close)
+		o[1]+(". Check Settlement → Defense." if main.standalone else ". The countdown starts after payment." if main.day.prologue() else ". The countdown is top right."),main.story.card.close)
 	main.story.card.open(func() -> Dictionary: return {"title":"Army orders","screen":page,"keys":page.key,"close":"Get ready"},page.queue_free)
 
 func valuables() -> int:

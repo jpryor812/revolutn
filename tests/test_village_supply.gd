@@ -33,12 +33,12 @@ func play():
 	check(t.assign(t.with_job("shipper")[0].id,"scout"),"Assign resident as a scout")
 	game.open_desk("Scouts")
 	check(click_label("Find specialist"),"Dispatch from the desk")
-	check(day.clock.minute==start and main.company.competition.open(main.company.competition.s.heroes[0]),"Scout reports without advancing the day")
+	check(day.clock.minute==start and not main.company.competition.open(main.company.competition.s.heroes[0]),"Assignment alone does not advance scouting")
 	# Exercise the first production period separately from the combat test.
 	game.Turn.progress(game,600)
 	check(t.plants().size()==16,"Farmers restored sixteen trees (actual %d)"%t.plants().size())
 	check(t.storage_used()==0 and t.crates_grown()==2,"Only two seed crates picked without storage (%d grown, %d held)"%[t.crates_grown(),t.storage_used()])
-	game.open_desk()
+	panel.open("Build")
 	main.management.set_speed(0)
 	check(click_label("Buy 7 wood"),"Buy starter warehouse materials")
 	check(click_label("Build Small warehouse") and main.management.building,"Build shortcut")
@@ -50,7 +50,7 @@ func play():
 	mode.place()
 	for i in 5: await process_frame
 	main.management.set_build(false)
-	game.open_desk()
+	panel.open("Production")
 	check(t.storage_limit()==80 and not t.Freight.has_home_driver(t),"Storage built and still no deliveries")
 	check(click_label("Buy donkey cart") and t.Freight.home_cart(t),"Cart purchase")
 	var growth=t.grow_minutes()
@@ -63,7 +63,8 @@ func play():
 	for k in 4: roster.erase("extra"+str(k))
 	for lv in [1,2,3]:
 		check(t.job_output(t.with_job("farmer")[0],"farmer",lv)=="-%d min"%(lv*10),"Hiring shows minutes for farmer level %d"%lv)
-	check(click_label("Shipping") and click_label("Sign and load"),"First contract")
+	panel.open("Shipping")
+	check(click_label("Sign and load"),"First contract")
 	if not t.trade.contracts:
 		quit(1)
 		return

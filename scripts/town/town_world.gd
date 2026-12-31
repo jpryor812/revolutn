@@ -139,6 +139,37 @@ func _first_scan() -> void:
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	nav.scan_now()
+	if main.standalone: _woodland_sites()
+
+func _woodland_sites() -> void:
+	# Choose real trunks on the wooded slopes, clear of the grove and road.
+	var trunks=[]
+	for obstacle in _terrain.obstacles:
+		if not is_equal_approx(float(obstacle[1]),1.2): continue
+		var trunk:Vector2=obstacle[0]-RL.CENTER
+		if absf(trunk.x)>38 or absf(trunk.x)<22 or trunk.y> -24 or trunk.y< -83: continue
+		trunks.append(trunk)
+	trunks.sort_custom(func(a,b):return a.distance_squared_to(Vector2(-35,-49))<b.distance_squared_to(Vector2(-35,-49)))
+	for trunk in trunks:
+		if town.woodland.logger.size()>=16: break
+		_add_worksite("logger",trunk,1.35,1)
+	# The same coordinates and sizes used to place the real outcrops.
+	for spec in preload("res://scripts/world/ranch_pass.gd").CLAIM:
+		var rock:=Vector2(spec[0],spec[1])-RL.CENTER
+		if absf(rock.x)<17: continue
+		_add_worksite("miner",rock,spec[2]+.9,4)
+
+func _add_worksite(role:String,resource:Vector2,radius:float,limit:int) -> void:
+	var inward:Vector2=resource.direction_to(VL.PLAZA)
+	var sites:Array=town.woodland[role]
+	for angle in [0.,1.,-1.,2.,-2.,PI]:
+		var foot:Vector2=(resource+inward.rotated(angle)*radius).round()
+		if not nav.is_open(foot) or sites.any(func(s):return s[0].distance_to(foot)<1.3): continue
+		var path:PackedVector2Array=nav.path(VL.PLAZA,foot)
+		if path.is_empty() or path[-1].distance_to(foot)>.5: continue
+		sites.append([foot,resource])
+		limit-=1
+		if limit==0: break
 
 ## After loading: put everybody and everything where the rules say, at once.
 func sync() -> void:

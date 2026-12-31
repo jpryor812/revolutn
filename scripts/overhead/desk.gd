@@ -252,7 +252,7 @@ func refresh() -> void:
 		if not office.build.target.is_empty() and office.build.target.reason != "":
 			text += "   ·   " + office.build.target.reason
 	if Time.get_ticks_msec() < office.expires and office.note != "": text = office.note
-	if text == "": text = "M   Village desk" if office.main.standalone else "Explore on foot to uncover the map"
+	if text == "": text = "M   Scouts" if office.main.standalone else "Explore on foot to uncover the map"
 	if office.main.day.first_due >= 0 and not office.main.day.raided:
 		text = "Soldiers here in %d game min   /   " % ceili(office.main.day.first_due+office.main.day.FIRST_WALK-office.main.day.clock.minute) + text
 	status.text = ("PAUSED     /     " if office.speed == 0 and not journal_bars else "") + text

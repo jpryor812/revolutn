@@ -327,7 +327,7 @@ func hold(id: String,p: Dictionary) -> void:
 		p.post=-1
 		if id=="ridge" and co.s.manager==t.people.find(p): co.s.manager=-1
 		status(id,p,"held")
-	log_event(p.name+" held by the General"+(" • M → Watch" if co.home.civic.has("estate") else " • L for rescue"))
+	log_event(p.name+" held by the General"+(" • Settlement → Defense" if co.home.civic.has("estate") else " • L for rescue"))
 
 func _process(_dt:float) -> void:
 	if not main or not main.exploring or state.is_empty() or lost or raid.active or co.card.is_open: return
@@ -335,7 +335,7 @@ func _process(_dt:float) -> void:
 	if missing.is_empty(): return
 	if co.home.civic.has("estate"):
 		for row in missing: row.unread=false
-		co.note("Captured • "+", ".join(missing.map(func(row):return row.name))+" • M → Watch for recovery")
+		co.note("Captured • "+", ".join(missing.map(func(row):return row.name))+" • Settlement → Defense for recovery")
 		return
 	var items=[]
 	for row in missing:

@@ -28,7 +28,7 @@ func play():
 	var clock = game.clock
 	var raid = main.town_world.raid
 	t.assign(t.with_job("shipper")[0].id,"scout")
-	game.send("Village")
+	game.assign_search(t.with_job("scout")[0].id,"Village")
 	var load_key = InputEventKey.new()
 	load_key.pressed = true
 	load_key.physical_keycode = KEY_F8
@@ -36,23 +36,24 @@ func play():
 	check(not game.state.scout and not game.can_send() and t.money==900 and not main.management.active,"F8 from management reverses an unsaved scouting order")
 	check(not t.civic.get("bay","") and t.civic.partners==0 and t.civic.dividend_pct==0,"No automatic fishing partner or export charge")
 	t.book(5000,"finds","Cover payroll for the calendar test")
-	t.assign(t.with_job("shipper")[0].id,"scout")
-	for day in range(1,8):
-		check(not game.state.get("reviewed",[]) and game.planning(),"Fresh decisions each morning")
+	var scouts=t.with_job("shipper")
+	for p in scouts: t.assign(p.id,"scout")
+	check(game.assign_search(scouts[0].id,"Specialist") and game.assign_search(scouts[1].id,"Village"),"Two concurrent searches")
+	for day in range(1,10):
+		check(game.planning() and clock.day==day,"Fresh decisions each morning")
 		main.day.toggle_sim()
-		check(main.management.panel.page=="Build","T opens the first daily decision")
+		check(main.management.panel.page=="Build","T opens the first outstanding action")
 		main.day.toggle_sim()
-		check(main.management.panel.page=="Hiring","Skip to hiring without building")
-		var kind = "Village" if day%2 else "Specialist"
-		var available = game.options(kind).size()
-		game.send(kind)
-		check(clock.day==day and not game.state.scout and game.options(kind).size()<available,"Scout returns on day %d"%day)
-		if day==1:
-			var v = league.s.villages[0]
+		check(main.management.panel.page!="Build" and main.management.panel.page!="Missions","T skips ahead to another action")
+		if day<=3:
+			check(league.s.heroes.any(func(h):return h.found>=0 and h.get("by",-1)==0)==(day>=2),"First specialist on Day 2")
+			check(league.s.villages[0].seen[0]==(day>=3),"First village on Day 3")
+		if day==3:
+			var v=league.s.villages[0]
 			v.gift="intel"
 			game.pledge(v)
-		if day==2:
-			check(game.warning_minutes()>=180 and league.force_size()==10 and t.civic.dividend_pct>0,"A working pact adds early warning, export share and a harder next pledge")
+		if day==4:
+			check(game.warning_minutes()>=180 and league.force_size()==10 and t.civic.dividend_pct>0,"Pact adds early warning and a harder next pledge")
 		var before=Time.get_ticks_msec()
 		game.end_day()
 		print("Day ",day," resolved to raid in ",Time.get_ticks_msec()-before," ms")
@@ -75,7 +76,7 @@ func play():
 		for i in 3: await process_frame
 		check(t.paid_day==day and game.state.closed==day and game.state.streak==day,"Close and credit night %d exactly once"%day)
 	check(league.s.villages.any(func(v):return v.has("last_visit")),"Rival envoys negotiate without a player expedition")
-	check(game.state.history.size()==7 and not main.expedition.camps and not main.campaign.bay.prepared,"Seven nights at home with no outside missions")
+	check(game.state.history.size()==7 and not main.expedition.camps and not main.campaign.bay.prepared,"Seven recent nights at home with no outside missions")
 	var partner=league.s.villages[0]
 	check(partner.trouble!="" and not t.Freight.active(t).has(partner.site),"Partner problems suspend freight")
 	if partner.trouble:
@@ -83,14 +84,14 @@ func play():
 		check(t.Freight.active(t).has(partner.site),"Remote help restarts shipments")
 	game.open_desk("Accounts")
 	main.management.set_speed(0)
-	for section in ["Scouts","Watch","Partners","Today"]:
-		game.desk.show(section)
+	for section in ["Scouts","Watch","Partners"]:
+		game.open_desk(section)
 		main.management.panel.refresh()
 	for page in ["Hiring","Trade","Lab","Fleet","Markets","Tasks in progress","Settlement","Ledger","Revolution"]:
 		main.management.panel.open(page)
 	main.management.leave(true)
 	main.save_settlement()
 	main.load_settlement()
-	check(clock.day==8 and game.state.streak==7 and game.state.closed==7 and game.can_send(),"The next week is playable after reload")
+	check(clock.day==10 and game.state.streak==9 and game.state.closed==9 and game.state.searches.size()==2,"The next week is playable after reload")
 	print("VILLAGE CALENDAR FAILURES ",errors)
 	quit(errors)

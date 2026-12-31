@@ -803,7 +803,7 @@ func find_village(v:Dictionary,i:int) -> void:
 	co.main.campaign.community.gain(xp)
 	if co.main.standalone:
 		v.tasks=[]
-		print_news("Scouts located "+v.name+(". Partnered with "+firm(v.owner)+"." if v.owner>0 else ". Review their request at the village desk."),true)
+		print_news("Scouts located "+v.name+(". Partnered with "+firm(v.owner)+"." if v.owner>0 else ". Review their request under Republic → Villages."),true)
 		return
 	preload("res://scripts/ui/postcard.gd").new().reveal(co.main,v,xp,first)
 	if v.owner==-1: draw_tasks(v)

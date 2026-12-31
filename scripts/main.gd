@@ -146,7 +146,7 @@ func _ready() -> void:
 				overview.fov = 60
 				overview.position = Vector3(v[0], v[1], v[2])
 				overview.look_at(Vector3(v[3], v[4], v[5]))
-	print("VILLAGE DEFENSE ready | Enter to take command | M for the village desk" if standalone else "VILLAGE ready | Enter: explore | Tab: manage | F: photo mode | N: dusk")
+	print("VILLAGE DEFENSE ready | Enter to take command | M for scouts" if standalone else "VILLAGE ready | Enter: explore | Tab: manage | F: photo mode | N: dusk")
 
 func _build_camera() -> void:
 	overview = Camera3D.new()
@@ -313,7 +313,7 @@ func _build_interface() -> void:
 			_enter_settlement())
 		bottom.position.y -= 60
 		bottom.add_child(resume)
-	hint_label = _label("ENTER   Buy the field     /     M   Village desk" if standalone else "ENTER   Step ashore     /     TAB   Manage in game", 12)
+	hint_label = _label("ENTER   Buy the field     /     M   Scouts" if standalone else "ENTER   Step ashore     /     TAB   Manage in game", 12)
 	bottom.add_child(hint_label)
 	var corner := VBoxContainer.new()
 	corner.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -401,7 +401,7 @@ func _pause_card() -> Dictionary:
 				story.card.close()
 				load_settlement()},
 			{"rule":true},
-			{"say":"M opens the village desk. L opens the ledger. T opens the next decision. End Day starts a live defense every night." if standalone else "Tab opens your office. Select workers, land and buildings on the map. Explore on foot to lift the clouds."},
+			{"say":"M opens Scouts. L opens the ledger. T opens the next decision. End Day starts a live defense every night." if standalone else "Tab opens your office. Select workers, land and buildings on the map. Explore on foot to lift the clouds."},
 			{"say":"WASD pans the map. Q and E turn it. Scroll to zoom. Take as long as you like to plan. Tab returns to third person." if standalone else "WASD pans the map. Q and E turn it. Scroll to zoom. Space pauses. 0 runs at half speed. Keys 1, 2 and 3 run at 1×, 2× and 4×. T simulates to the next event at 16×. Tap again to stop."}],
 		"close":"Back to the village"}
 

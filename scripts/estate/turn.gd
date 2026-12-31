@@ -1,67 +1,81 @@
 extends RefCounted
 ## Decisions have no timer. The same economy, daylight, raid and midnight
 ## signals as the continuous campaign run only at the two turn boundaries.
-const TASKS={
-	"Build":["Build and stock up","Build"],
-	"Hiring":["Organize jobs","Hiring"],
-	"Production":["Review the supply chain","Production"],
-	"Shipping":["Review contracts","Shipping"],
-	"Bids":["Competitive bids","Sealed bids"],
-	"Scouts":["Send scouts","Scouts"],
-	"Partners":["Help villages","Partners"],
-	"Recruiting":["Recruit specialists","Specialists"],
-	"Research":["Choose research","Lab"],
-	"Defense":["Prepare defenses","Defense"]
-}
-
-static func tasks(game):
-	var result=[]
+# These keys are the actual journal pages. Both T and the red dots use
+# this list. Review-only prompts clear on opening. Live decisions stay
+# highlighted until resolved and can be skipped without ending the day.
+static func actions(game):
+	var pending={}
+	if not game.planning(): return pending
 	var t=game.t
-	for key in TASKS:
-		match key:
-			"Bids":
-				if not t.civic.get("auctions",[]): continue
-			"Partners":
-				if not game.league.s.villages.any(func(v):return v.seen[0]): continue
-			"Recruiting":
-				if not game.league.s.heroes.any(game.league.open): continue
-			"Scouts":
-				if not game.options("Village") and not game.options("Specialist"): continue
-		result.append(key)
-	return result
-
-static func next(game):
+	var c=t.civic
+	var league=game.league
+	var community=game.m.campaign.community
 	var seen=game.state.get("reviewed",[])
-	for key in tasks(game):
-		if key not in seen: return key
+	if not t.storage_limit(): pending.Build="Build a warehouse"
+	if t.present().any(func(p):return not p.hired or p.job=="idle"):
+		pending.Hiring="Assign available residents"
+	elif not t.with_job("scout") and "Hiring" not in seen and (game.options("Village") or game.options("Specialist")):
+		pending.Hiring="Assign a scout"
+	if game.can_send(): pending.Scouts="Choose a search for each free scout"
+	if community.shortages(): pending.Settlement="Resolve shortages"
+	if t.storage_limit() and not t.Freight.has_home_driver(t):
+		if t.Freight.home_cart(t):
+			pending.Hiring="Assign a farmer to enable cart deliveries"
+		else:
+			pending.Production="Connect the warehouse to the dock"
+	elif t.storage_limit() and t.storage_free()==0 and "Production" not in seen:
+		pending.Production="Review full storage"
+	if c.get("routes",{}).values().any(func(r):return r.has("threat") or (r.driver=="" and not t.Freight.automatic(t,r))):
+		pending.Logistics="Review freight routes"
+	if t.trade.offers: pending.Shipping="Review export offers"
+	if c.get("auctions",[]).any(func(o):return o.passed_by!=0 and not o.bid_cents):
+		pending["Sealed bids"]="Submit competitive bids"
+	elif "Sealed bids" not in seen and c.get("bid_history",[]):
+		var last=c.bid_history.front()
+		if last.day==t.day-1 and last.results.any(func(row):return row.mine>0):
+			pending["Sealed bids"]="Review yesterday’s bid results"
+	if c.get("proposal",{}) and not c.proposal.seen: pending.Trade="Review a trade proposal"
+	for v in league.s.villages:
+		if not v.seen[0]: continue
+		if (v.owner==-1 and game.possible(v)) or (v.owner==0 and v.trouble) or (v.owner>0 and "Villages" not in seen):
+			pending.Villages="Review partner requests"
+			break
+	if community.arrival(): pending.Specialists="Review a new arrival"
+	elif league.to_do() or league.s.heroes.any(func(h):return league.open(h) and h.bids[0]<=0):
+		pending.Specialists="Pitch or make an offer"
+	if c.get("seed_packages",{}).values().has(true) or ("Lab" not in seen and t.facility("research_bench")):
+		pending.Lab="Review research"
+	if community.points()>0: pending.Skills="Spend skill points"
+	if not league.won and ("Defense" not in seen or game.m.company.front.state.held):
+		pending.Defense=game.forecast()
+	return pending
+
+static func next(game,pending):
+	var seen=game.state.get("reviewed",[])
+	for page in pending:
+		if page not in seen: return page
+	# Rotate unresolved decisions, even if a menu was opened manually.
+	for page in seen:
+		if page in pending: return page
 	return ""
 
 static func visited(game,page):
 	if not game.planning(): return
 	if not game.state.has("reviewed"): game.state.reviewed=[]
-	for key in TASKS:
-		if TASKS[key][1]==page and key not in game.state.reviewed:
-			game.state.reviewed.append(key)
+	game.state.reviewed.erase(page)
+	game.state.reviewed.append(page)
 
-static func review(game,key):
-	if not game.planning(): return
-	if key=="":
-		game.open_desk()
+static func advance(game):
+	if not game.planning() or game.m.management.building: return
+	var page=next(game,actions(game))
+	if page=="":
+		game.m.campaign.journal_map()
+		game.m.management.message("All caught up. End Day when ready.")
 		return
-	var page=TASKS[key][1]
-	if page in ["Scouts","Partners"]: game.open_desk(page)
-	else: game.m.campaign.open_tab(page)
+	if page=="Skills": visited(game,page)
+	game.m.campaign.open_tab(page)
 	game.m.management.desk.refresh()
-
-static func planning_rows(game):
-	var seen=game.state.get("reviewed",[])
-	var buttons=[]
-	for key in tasks(game):
-		var title=TASKS[key][0]
-		buttons.append({"text":("✓  " if key in seen else "")+title,"on":key in seen,"do":review.bind(game,key)})
-	return [{"band":"Daily decisions   •   %d reviewed"%seen.size()},
-		{"buttons":buttons},
-		{"say":"T opens the next decision. Revisit any page or end the day when ready. Checkmarks record reviews only.","size":12}]
 
 # Step worker paths and cargo together. At 23:59 DayCycle settles the books
 # before midnight, and TownWorld.rollover owns the last minute of that day.

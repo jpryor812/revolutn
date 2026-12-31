@@ -10,15 +10,15 @@ const GREEN=Color("175446")
 const RED=Paper.LABEL_RED
 const CAPITALS=Color("fff7e2")
 const PAGES={
-	"Company":["Ledger","Tasks in progress"],
-	"Operations":["Production"],
+	"Company":["Ledger","Accounts","Tasks in progress"],
+	"Operations":["Production","Logistics"],
 	"Research lab":["Lab"],
-	"Commerce":["Shipping","Fleet"],
+	"Commerce":["Shipping","Sealed bids","Fleet"],
 	"Settlement":["Hiring","Settlement","Build","Defense"],
-	"Republic":["Villages","Specialists","Competition","Revolution"]}
-const TITLES={"Settlement":"Needs","Specialists":"Recruiting"}
+	"Republic":["Scouts","Villages","Specialists","Trade","Competition","Revolution"]}
+const TITLES={"Tasks in progress":"Shifts & history","Sealed bids":"Bids","Trade":"Trade","Settlement":"Needs","Specialists":"Recruiting"}
 const DEEP={"Office":"Company","Missions":"Company","Trade":"Republic","Logistics":"Operations","Field":"Operations","Sealed bids":"Commerce","Manifest":"Commerce","Markets":"Commerce"}
-const CUSTOM=["Ledger","Production","Shipping","Villages","Missions","Build","Defense","Specialists"]
+const CUSTOM=["Ledger","Production","Shipping","Villages","Scouts","Accounts","Build","Defense","Specialists"]
 const IMPROVEMENTS={"farm":"Plant trees","Hiring":"Add farmers","packing":"Packing floor","small_warehouse":"Increase storage","Logistics":"Vehicles","Fleet":"Fleet & chart","Shipping":"Contracts"}
 var expanded=""
 var job_detail=""
@@ -43,7 +43,7 @@ func board(_act,panel,g):
 	view.sidebar=panel
 	view.journal=self
 	return view
-const JOBS={"scout":["Scout","Reports"],"farmer":["Farm","Growth"],"shipper":["Sales","Price"],"guard":["Guard","Aim / def."],"logger":["Timber","Per load"],"miner":["Miner","Per load"],"botanist":["Botany","Research"],"recruiter":["Recruit","Arrival"]}
+const JOBS={"scout":["Scout","Search"],"farmer":["Farm","Growth"],"shipper":["Sales","Price"],"guard":["Guard","Aim / def."],"logger":["Timber","Per load"],"miner":["Miner","Per load"],"botanist":["Botany","Research"],"recruiter":["Recruit","Arrival"]}
 
 func job_header(panel,grid,t,job):
 	var info=JOBS.get(job,[t.JOB_NAMES[job],"Visits"])
@@ -63,7 +63,8 @@ func rows(panel,g,t):
 	var desk=game.desk
 	var items=[]
 	match panel.page:
-		"Missions": return desk.rows()
+		"Scouts": desk.scouts(items,g.main,t,game.league,game.state)
+		"Accounts": desk.accounts(items,g.main,t,game.state)
 		"Specialists":
 			var league=game.league
 			var cm=g.community
@@ -84,18 +85,18 @@ func rows(panel,g,t):
 				var id=league.s.heroes.find(h)
 				items.append(P.section(h.name+"   •   "+league.profession(h),"%d pitches left today   •   "%league.pitches_left(h)+league.ui.left_text(h),P.action("Open offer",league.ui.show.bind("Offer",id))))
 		"Villages":
-			items.append({"buttons":[P.action("Send a scout",game.open_desk.bind("Scouts")),P.action("Partner reports",game.open_desk.bind("Partners")),P.go(g,"Trade")]})
+			items.append({"buttons":[P.action("Send a scout",game.open_desk.bind("Scouts")),P.go(g,"Trade")]})
 			desk.partners(items,g.main,t,game.league,game.state)
-			desk.scouts(items,g.main,t,game.league,game.state)
 		"Defense":
 			desk.watch(items,g.main,t,game.state)
 			items.append({"buttons":[P.go(g,"Build"),P.go(g,"Hiring")]})
 		"Build":
+			if not t.storage_limit() and build_page!="Materials": items.append_array(P.export_steps(g,t,true))
 			items.append({"custom":board.bind(panel,g),"category":build_page,"cash":t.money,
 				"levels":g.community.levels(),"stock":Board.STOCK.keys().map(func(k):return t.stock.count(k)),
 				"buildings":g.main.build_grid.all_pieces().size(),"rank":g.community.rank("Builder")})
 		"Ledger":
-			items.append({"buttons":[P.action("Daily tasks   M",game.open_desk),P.action("Accounts",game.open_desk.bind("Accounts")),P.go(g,"Office")]})
+			items.append({"buttons":[P.action("Accounts",game.open_desk.bind("Accounts")),P.go(g,"Office")]})
 			# Opening the morning ledger also warms the shared inventory forecast.
 			if game.state.history:
 				items.append({"line":game.state.history[0][0],"value":"Cash change   "+Paper.dollars(game.state.net)})
@@ -103,6 +104,7 @@ func rows(panel,g,t):
 			items.append_array(panel.CharterOffice.rows(panel))
 		"Production","Shipping":
 			var port=panel.page=="Shipping"
+			if not port and t.Freight.instruction(t): items.append_array(P.export_steps(g,t))
 			var forecast=Supply.forecast(panel)
 			var r=metrics(t)
 			if port:
@@ -127,6 +129,7 @@ func rows(panel,g,t):
 				for kind in IMPROVEMENTS:
 					items.append({"improvement":kind,"active":kind==expanded})
 					if expanded==kind: improve(items,kind,panel,g,t)
+				desk.supply(items,g.main,t)
 			else:
 				items.append({"buttons":[P.go(g,"Manifest"),P.go(g,"Markets"),P.go(g,"Logistics")]})
 				items.append_array(panel.dashboard(g,t))

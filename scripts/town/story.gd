@@ -336,7 +336,7 @@ func _job_tip(p: Dictionary, job: String) -> String:
 		if job in Town.Shops.LIST:
 			return "Serves %d customers a day at most, 8 am–8 pm. Each crate supplies 30 units at $%.2f each before variety bonuses."%[(4+grade)*30,Town.Shops.unit_cents(town,job)*.01]
 		match job:
-			"scout": return "Locate one village or specialist today. Choose a target in M → Scouts. A dispatched scout stays in that role until tomorrow."
+			"scout": return "Choose a village or specialist search with M. Level %d saves %.1f days from the 10-day search."%[grade,grade*.5]
 			"farmer": return "Level %d shortens every tree’s cycle by %d minutes. "%[grade,grade*Town.Economy.MINUTES_PER_LEVEL]+("Drivers keep this bonus. " if town.civic.has("estate") else "")+town.growth_label()
 			"shipper": return "Adds %d%% to the price and quantity of new private offers after seven full days of export duty."%grade
 			"botanist": return "Needs a research bench. Each level above one cuts three days from base research time."
@@ -400,7 +400,7 @@ func talk_person(id: String) -> void:
 		return out)
 
 func _doing(p: Dictionary) -> String:
-	if p.job=="scout" and p.state=="idle": return "Reported today" if town.scouted_today(p) else "Ready to scout"
+	if p.job=="scout" and p.state=="idle": return "Searching for a "+main.estate.search(p).kind.to_lower() if main.estate.search(p) else "Choose a target with M"
 	if p.state == "chopping": return "Digging ore" if p.job == "miner" else "Cutting timber"
 	return {"idle": "waiting for a job", "walking": "on the way", "tending": "minding a plant", "planting": "planting", "harvesting": "cutting a bunch",
 		"lifting": "picking up a crate", "loading": "taking crates from the storehouse", "stowing": "putting crates down", "driving": "on the road",

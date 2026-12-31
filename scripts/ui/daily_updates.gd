@@ -159,6 +159,9 @@ func _on_x() -> void:
 	else: show_todo()
 
 func show_todo() -> void:
+	if main.standalone:
+		close()
+		return
 	todo = true
 	if _report: _report.todo = true
 	fold(false)
@@ -207,10 +210,8 @@ func suggestions() -> Array:
 	var co: Node = main.company
 	var d: Node = main.day
 	# When the soldiers come.
-	if main.standalone:
-		out.append(_task(main.estate.forecast(), "Missions"))
-		if main.estate.can_send(): out.append(_task("Dispatch scouts from M → Scouts.", "Missions"))
-	elif main.story.has("raid_1"):
+	if main.standalone: return out
+	if main.story.has("raid_1"):
 		if d.imminent(): out.append(_task("Soldiers are on the march now. Get home and take cover with your guards.", "Missions"))
 		elif d.countdown()!="": out.append(_task(d.countdown()+" • Troops march at 11 pm. Prepare the plaza.", "Missions"))
 		else: out.append(_task("Search the fallen soldiers: their orders say when the next attack comes."))
@@ -283,7 +284,7 @@ func _draw_list() -> void:
 	if folded:
 		reset_size()
 		return
-	_next.text = "Close" if todo else "Today's tasks"
+	_next.text = "Close" if todo or main.standalone else "Today's tasks"
 	_scroll.scroll_vertical = 0
 	if todo:
 		_last_tasks = suggestions()

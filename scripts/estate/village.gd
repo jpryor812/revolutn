@@ -63,6 +63,18 @@ func begin():
 	m.survivor.velocity = Vector3.ZERO
 	m.survivor.orbit.rotation.y = 0.
 	m.campaign.restore()
+	# The opening management view is paused. Begin the first shift at
+	# the work sites, then let normal navigation handle all return trips.
+	for p in t.with_job("logger")+t.with_job("miner"):
+		var task=t.forest_task(p)
+		if task.is_empty(): continue
+		p.pos=task.to
+		p.task=task
+		p.state=task.kind
+		p.facing=p.pos.direction_to(task.face)
+		p.path=PackedVector2Array()
+		p.moving=false
+	m.town_world.sync()
 	survey()
 	clock.running=false
 	m.save_morning()
@@ -89,7 +101,7 @@ func open_ledger():
 	if t.civic.get("auctions",[]): panel.AuctionBook.rows(panel)
 
 func next_task():
-	Turn.review(self,Turn.next(self))
+	Turn.advance(self)
 
 func end_day():
 	Turn.end(self)
@@ -103,7 +115,6 @@ func restored():
 		if m.day.last_garrison==clock.day:
 			resolving=true
 			Turn.close.call_deferred(self,clock.day)
-	desk.page = "Today"
 	survey()
 
 func survey():
@@ -111,14 +122,8 @@ func survey():
 		for z in range(-88,145,40):
 			m.management.chart.visit(VL.at(Vector2(x,z)))
 
-func open_desk(page := "Today"):
-	if m.story.card.is_open: m.story.card.close()
-	if not m.management.active: m.management.enter()
-	if not m.management.active: return
-	m.management.set_speed(0)
-	desk.show(page)
-	m.management.panel.open("Missions")
-	m.management.desk.refresh()
+func open_desk(page := "Scouts"):
+	m.campaign.open_tab({"Partners":"Villages","Watch":"Defense"}.get(page,page))
 
 func _physics_process(_dt):
 	if not m or not m.exploring: return
@@ -135,11 +140,11 @@ func hint():
 	if step != "": return step
 	if not t.civic.get("first_signed",false) and not t.trade.contracts: return "L → Commerce → Shipping   •   Sign your first export order"
 	if can_send(): return "M → Scouts   •   Choose a village or a specialist"
-	if m.company.front.state.held: return "M → Watch   •   Review captives and relief"
+	if m.company.front.state.held: return "Settlement → Defense   •   Review captives and relief"
 	if not m.campaign.community.shortages().is_empty(): return "L → Settlement → Needs   •   Address shortages before a worker leaves"
 	if t.trade.open_contracts().is_empty() and t.trade.offers: return "L → Commerce → Shipping   •   Review orders today"
-	if league.won: return "Free play   •   L for the ledger   /   M for partners"
-	return "M   Village desk    •    B   Build    •    T   Next task"
+	if league.won: return "Free play   •   L for the ledger   /   M for scouts"
+	return "M   Scouts    •    B   Build    •    T   Next task"
 
 func objective():
 	if m.day.warned:
@@ -248,6 +253,7 @@ func after_raid(report):
 func new_day(day):
 	if not t.civic.has("estate"): return
 	state.reviewed=[]
+	resolve_searches(day)
 	state.net = t.money-state.start_cash
 	state.closed = day-1
 	state.start_cash = t.money
@@ -284,21 +290,63 @@ func options(kind):
 	return league.s.heroes.filter(func(h):return h.found<0 and h.owner<0)
 
 func ready_scouts():
-	return t.with_job("scout").filter(func(p):return p.arrives<=t.day and p.state not in ["bonked","driving"] and not t.scouted_today(p))
+	return t.with_job("scout").filter(func(p):return available(p) and not search(p))
+
+func available(p):
+	return p.hired and p.job=="scout" and p.arrives<=t.day and p.state not in ["bonked","driving"] and not p.has("away") and not t.scouted_today(p)
+
+func search(p):
+	return state.get("searches",{}).get(p.id,{})
 
 func can_send():
 	return planning() and not m.day.warned and not ready_scouts().is_empty() and (not options("Village").is_empty() or not options("Specialist").is_empty())
 
-func send(kind):
-	if kind not in ["Village","Specialist"] or not can_send() or not options(kind): return false
-	var scout=ready_scouts()[0]
-	if state.has("reviewed"):
-		state.reviewed.erase("Partners" if kind=="Village" else "Recruiting")
-	if not state.has("scout_days"): state.scout_days={}
-	state.scout_days[scout.id]=t.day
-	state.sent = t.day
-	report(kind,scout.name)
+func assign_search(id,kind):
+	var p=t.person(id)
+	if not planning() or p.is_empty() or not available(p): return false
+	if not state.has("searches"): state.searches={}
+	if kind=="":
+		state.searches.erase(id)
+		return true
+	if kind not in ["Village","Specialist"] or not options(kind): return false
+	if search(p).get("kind","")!=kind:
+		state.searches[id]={"kind":kind,"worked":0}
 	return true
+
+# Only the first expedition of each kind gets the introductory duration.
+# Half-day units keep fractional progress through daily turns and saves.
+func initial(kind):
+	if kind=="Village": return not league.s.villages.any(func(v):return v.seen[0])
+	return not league.s.get("heroes_found",0) and not league.s.heroes.any(func(h):return h.get("by",-1)==0 and h.found>=0)
+
+func duration(p,kind):
+	if initial(kind):
+		for scout in t.with_job("scout"):
+			if search(scout).get("kind","")==kind and available(scout):
+				if scout.id==p.id: return 2 if kind=="Specialist" else 4
+				break
+	return t.scout_half_days(t.level(p,"scout"))
+
+func resolve_searches(day):
+	if state.get("searched_day",0)>=day: return
+	state.searched_day=day
+	var reports=[]
+	for p in t.with_job("scout"):
+		var job=search(p)
+		if not job or not available(p): continue
+		if not options(job.kind):
+			state.searches.erase(p.id)
+			continue
+		job.worked+=2
+		var needed=duration(p,job.kind)
+		if job.worked<needed: continue
+		job.worked-=needed
+		report(job.kind,p.name)
+		reports.append(state.news)
+		if not options(job.kind): state.searches.erase(p.id)
+	if reports:
+		state.news="\n".join(reports)
+		state.report_day=day
 
 func report(kind,scout_name):
 	var choices=options(kind)
@@ -309,7 +357,7 @@ func report(kind,scout_name):
 	elif kind=="Village":
 		var v = choices[0]
 		league.find_village(v,0)
-		state.news = scout_name+" found "+v.name+"   •   "+league.benefit_text(v)+"   •   M → Partners"
+		state.news = scout_name+" found "+v.name+"   •   "+league.benefit_text(v)+"   •   Republic → Villages"
 	else:
 		var h = choices[0]
 		league.discover(h,0)

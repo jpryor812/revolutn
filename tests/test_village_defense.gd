@@ -27,15 +27,16 @@ func play():
 	check(t.plants().size()==14 and t.storage_limit()==0 and t.stock.count("wood")==5 and t.stock.count("scrap_metal")==5 and t.stock.count("stone")==5,"Starting stock")
 	check(main.survivor.has_weapon("38_revolver") and main.survivor.mag+main.survivor.reserve>=60,"Revolver ready")
 	check(t.civic.shipping and not main.campaign.bay.busy() and not main.campaign.bay.prepared and league.active and not main.expedition.camps,"No fishing errand or expedition")
-	for tab in ["Scouts","Partners","Watch","Accounts","Today"]:
-		game.desk.show(tab)
+	for tab in ["Scouts","Partners","Watch","Accounts"]:
+		game.open_desk(tab)
 		panel.refresh()
 		check(panel.body.get_child_count()>1,tab)
 	main.management.leave(true)
 	for i in 15: await physics_frame
 	check(not game.clock.running and t.crates_grown()==0,"No autonomous economy on foot")
 	t.assign(t.with_job("shipper")[0].id,"scout")
-	check(game.send("Village") and not game.send("Specialist") and t.money==900,"One discovery on payroll")
+	game.report("Village","Test scout")
+	check(t.money==900,"Council available on payroll")
 	check(league.s.villages[0].seen[0],"Scout finds a council")
 	game.pledge(league.s.villages[0])
 	check(game.state.pact==0,"Pledge reserved")
@@ -66,7 +67,7 @@ func play():
 	main.save_settlement()
 	main.load_settlement()
 	check(game.state.streak==1 and league.s.villages[0].owner==0,"Reload preserves night log and partner")
-	game.send("Specialist")
+	game.report("Specialist","Test scout")
 	main.save_settlement()
 	main.load_settlement()
 	check(league.s.heroes[0].found>=0 and league.open(league.s.heroes[0]),"A saved scouting trip enters the live recruiting market")
@@ -76,7 +77,7 @@ func play():
 	game.recruit(v,0)
 	check(t.present().size()==worker_count+1,"Invite a volunteer once")
 	game.open_desk()
-	for title in ["Shipping","Sealed bids","Lab","Specialists","Logistics","Production","Settlement","Competition","Revolution","Missions"]:
+	for title in ["Shipping","Sealed bids","Lab","Specialists","Logistics","Production","Settlement","Competition","Revolution","Scouts"]:
 		panel.open(title)
 		check(panel.body.get_child_count()>0,title)
 	game.end_day()

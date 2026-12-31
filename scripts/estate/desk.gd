@@ -4,45 +4,9 @@ const P = preload("res://scripts/overhead/production.gd")
 const Councils = preload("res://scripts/town/councils.gd")
 const Pipeline = preload("res://scripts/estate/pipeline.gd")
 var game
-var page = "Today"
 
-func show(tab):
-	page = tab
-	game.Turn.visited(game,tab)
-	game.m.management.panel.scroll.scroll_vertical = 0
-
-func rows():
-	var m = game.m
-	var t = game.t
-	var league = game.league
-	var s = game.state
-	var nav = []
-	for tab in ["Today","Scouts","Partners","Watch","Accounts"]:
-		nav.append(P.action(tab,show.bind(tab),tab==page))
-	var items = [{"buttons":nav}]
-	match page:
-		"Today": today(items,m,t,s)
-		"Scouts": scouts(items,m,t,league,s)
-		"Partners": partners(items,m,t,league,s)
-		"Watch": watch(items,m,t,s)
-		"Accounts": accounts(items,m,t,s)
-	return items
-
-func today(items,m,t,s):
-	var g = m.campaign
-	var night = m.town_world.raid.active or m.day.warned
-	items.append({"band":"DAY %d    /    %s"%[t.day,"Defense" if night else "Planning"]})
-	items.append({"line":"Available cash   •   $%d"%t.money,"value":"Payroll due   $%d"%(t.wages_due()+game.league.due())})
-	if s.closed:
-		items.append({"line":"Day %d   •   Cash change"%s.closed,"value":"$%+d"%s.net})
-	elif t.plants().size()<16:
-		items.append({"say":"Field purchased for $100. Farmers will replant the two empty plots."})
-	else:
-		items.append({"say":"Grove restored   •   16 trees produce 64 crates per day before farmer bonuses."})
-	items.append_array(game.Turn.planning_rows(game))
-	items.append({"buttons":[P.action("Next Task   T",game.next_task,true,not game.planning()),P.action("On foot   Tab",m.management.leave),P.action("End Day",game.end_day,false,not game.planning())]})
-	items.append({"band":"NIGHT WATCH    /    "+game.forecast(),"alert":night})
-	items.append({"row":"Protect the flag with %d guards. End Day runs the supply chain and starts the raid."%t.with_job("guard").size(),"buttons":[P.action("Prepare defenses",show.bind("Watch")),P.action("Scout reports" if s.sent==t.day else "Send a scout",show.bind("Scouts")),P.action("Research lab",g.open_tab.bind("Lab"))]})
+func supply(items,m,t):
+	var g=m.campaign
 	items.append({"band":"SUPPLY CHAIN    /    %d open orders"%t.trade.open_contracts().size()})
 	var assigned = t.Freight.staffed_routes(t).filter(t.Freight.domestic).size()
 	var fleet = t.trade.boats()
@@ -55,13 +19,6 @@ func today(items,m,t,s):
 		["FLEET","%d at sea"%t.trade.voyages.size(),fleet==0,"Manifest   •   Check voyages and receipts.",P.go(g,"Manifest")]]
 	items.append({"custom":pipeline.bind(stops),"stages":stops})
 	items.append({"say":"%.1f crates/day before storage and transport limits   •   Select a stage to manage it."%t.daily_potential(),"size":12})
-	if t.Freight.instruction(t)!="":
-		items.append_array(P.export_steps(g,t))
-	else:
-		items.append({"say":game.hint()})
-		items.append({"buttons":[P.go(g,"Shipping"),P.action("Competitive bids",g.open_tab.bind("Sealed bids")),P.go(g,"Ledger")]})
-	items.append({"say":"M   Village desk     /     L   Journal     /     T   Next Task","size":12})
-	if s.history: items.append({"line":s.history[0][0],"value":s.history[0][1]})
 
 func pipeline(activate,stops):
 	return Pipeline.new().setup(activate,stops)
@@ -88,22 +45,35 @@ func accounts(items,m,t,s):
 
 func scouts(items,m,t,league,s):
 	var crew=t.with_job("scout")
-	var ready=game.ready_scouts()
-	items.append({"band":"SCOUT OFFICE    /    %d assigned   •   %d ready"%[crew.size(),ready.size()]})
-	items.append({"say":"Each scout finds one village or specialist per day. Reports arrive immediately. Normal daily wages cover the trip."})
-	items.append({"buttons":[P.action("Hire scouts",m.campaign.open_tab.bind("Hiring"))]})
+	items.append({"band":"SCOUTS    /    %d assigned"%crew.size()})
+	items.append({"say":"Choose a continuing search for each scout. Both take 10 days minus half a day per level. Reports arrive in the morning."})
+	if game.initial("Specialist") or game.initial("Village"):
+		var early=[]
+		if game.initial("Specialist"): early.append("First specialist   •   1 day")
+		if game.initial("Village"): early.append("First village   •   2 days")
+		items.append({"say":"     /     ".join(early),"color":Color("175446")})
+	items.append({"buttons":[P.action("Assign residents",m.campaign.open_tab.bind("Hiring"))]})
 	if s.news: items.append({"say":s.news})
-	if crew.is_empty():
-		items.append({"say":"Select Scout in a resident’s row under Settlement → Hiring. No radio tower needed."})
-	elif not ready:
-		items.append({"say":"No scouts available. Assign another resident or return tomorrow."})
-	else:
-		items.append({"line":"Next scout","value":ready[0].name})
-	for kind in ["Village","Specialist"]:
-		var count = game.options(kind).size()
-		items.append({"row":("Find a new supply partner" if kind=="Village" else "Meet a candidate and pitch your company")+"   •   %d left"%count,"buttons":[P.action("Find "+kind.to_lower(),game.send.bind(kind),false,count==0 or not game.can_send())]})
+	if crew.is_empty(): items.append({"say":"Choose Scout in a resident’s row in Hiring, then choose their target here."})
+	for p in crew:
+		var job=game.search(p)
+		var lv=t.level(p,"scout")
+		var active=game.available(p)
+		var status="Choose a target" if active else "Unavailable"
+		if job:
+			var left=maxi(1,game.duration(p,job.kind)-int(job.worked))
+			status="%s   •   %s left   •   Day %d"%[job.kind,"1 day" if left==2 else "%.1f days"%(left*.5),t.day+ceili(left*.5)] if active else job.kind+"   •   Paused"
+		items.append({"band":"%s    /    L%d    •    −%s"%[p.name,lv,"1 day" if lv==2 else "%.1f days"%(lv*.5)]})
+		items.append({"line":"Regular search   •   "+t.job_output(p,"scout"),"value":status})
+		var choices=[]
+		for kind in ["Specialist","Village"]:
+			var count=game.options(kind).size()
+			choices.append(P.action("Find "+kind.to_lower()+" (%d)"%count,game.assign_search.bind(p.id,kind),job.get("kind","")==kind,not active or count==0 or not game.planning()))
+		if job: choices.append(P.action("Stop",game.assign_search.bind(p.id,""),false,not active or not game.planning()))
+		items.append({"buttons":choices})
+	if crew: items.append({"say":"Changing targets or jobs resets that search. A completed search repeats while contacts remain.","size":12})
 	items.append({"band":"OPEN NEGOTIATIONS"})
-	items.append({"buttons":[P.action("Partners",game.open_desk.bind("Partners")),P.go(m.campaign,"Specialists"),P.go(m.campaign,"Competition")]})
+	items.append({"buttons":[P.go(m.campaign,"Villages"),P.go(m.campaign,"Specialists"),P.go(m.campaign,"Competition")]})
 	for h in league.s.heroes:
 		if league.open(h):
 			items.append({"line":h.name+"   •   "+h.role,"value":"Closes Day %d"%floori(league.closes(h)/1440.)})

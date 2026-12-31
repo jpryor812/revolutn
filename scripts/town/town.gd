@@ -534,6 +534,9 @@ func kept_to(p: Dictionary) -> String:
 func valid_job(job:String) -> bool:
 	return job in JOBS or (job=="scout" and civic.has("estate"))
 
+static func scout_half_days(lv:int) -> int:
+	return maxi(2,20-lv)
+
 func scouted_today(p:Dictionary) -> bool:
 	return civic.has("estate") and civic.estate.get("scout_days",{}).get(p.id,-1)==day
 
@@ -573,6 +576,7 @@ func assign(id: String, job: String, post := -1, forced:=false) -> bool:
 	if job=="idle": p.erase("shift")
 	elif fresh and not forced and day*1440+minute-float(p.get("shift",-2000))>=1440:
 		p.shift=day*1440+minute
+	if fresh and p.job=="scout" and civic.has("estate"): civic.estate.get("searches",{}).erase(p.id)
 	p.job = job
 	p.erase("station")
 	if job == "guard" and fresh: _arm(p)
@@ -793,7 +797,7 @@ func job_output(p:Dictionary,job:String,lv:=0) -> String:
 		"shipper": return "+%d%% avg"%lv
 		"guard": return "%d%% aim  •  +%d"%[roundi(100.*minf(1.,.2+.05*(lv+specialist("Mercenary")-1))),1+(lv-1)/2]
 		"logger","miner": return "Every "+span((float(data().work.lumber_minutes)-float(data().work.lumber_faster)*(lv-1))/(1.+.01*productivity()))
-		"scout": return "1 report"
+		"scout": return "%.1f days"%(scout_half_days(lv)*.5)
 		"recruiter": return "−%d hours"%(8*(lv-1))
 		"botanist": return "−%d days"%(3*(lv-1))
 	return ""
@@ -1600,6 +1604,17 @@ func _drive(dt: float) -> void:
 ## Runs the town for `dt` real seconds while `clock_minutes` pass on the clock (0 while the
 ## clock is held: people keep working, plants and the day wait).
 const TIMBER := [Vector2(-27,-15), Vector2(-22,-21), Vector2(17,-23)]
+# Local standing point and resource for each worker. TownWorld picks
+# accessible sites beside the actual trunks and rock faces on this map.
+var woodland:={"logger":[],"miner":[]}
+
+func forest_task(p:Dictionary) -> Dictionary:
+	var sites:Array=woodland[p.job]
+	if sites.is_empty(): return {}
+	var index:=with_job(p.job).find(p)
+	var spot:Array=sites[posmod(index,sites.size())]
+	return _go(p,spot[0],"chopping",3.,spot[1]-spot[0])
+
 func logging_spot(p: Dictionary) -> Vector2:
 	return TIMBER[people.find(p)%TIMBER.size()]
 
@@ -1637,7 +1652,10 @@ func tick(dt: float, clock_minutes: float) -> void:
 	# Keep the current path intact for the next turn or the live defense.
 	if civic.has("estate") and clock_minutes<=0. and not alarm:
 		for p in people:
-			if p.moving: p.moving=false
+			# Movement on foot never credits timber, ore or training.
+			if p.job in woodland and p.hired and not p.has("away") and p.arrives<=day and p.state not in ["bonked","driving"] and p.carrying.is_empty() and (not p.task or p.task.kind=="chopping"):
+				_work(p,dt)
+			elif p.moving: p.moving=false
 			# Helping someone up with E sets the recovery timer to 0.01.
 			# Apply that interaction immediately without advancing work.
 			if p.state=="bonked" and p.bonked<=.05 and not p.has("away"): _work(p,dt)
@@ -1785,6 +1803,8 @@ func _next_task(p: Dictionary) -> Dictionary:
 		return _hide(p)
 	if not p.carrying.is_empty():
 		return _deliver(p)
+	if civic.has("estate") and p.job in woodland:
+		return forest_task(p)
 	if p.job in Shops.LIST and civic.get("shops",{}).has(p.job):
 		var spot=civic.shops[p.job]
 		return _go(p,Vector2(spot[0],spot[1])+Vector2(0,-1.6),"resting",2.)

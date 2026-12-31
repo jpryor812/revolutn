@@ -172,7 +172,7 @@ func button(parent,words,action,selected=false,locked=false,tip="",preview=[]):
 
 func _resize_tabs():
 	var pages=groups[group_of(page)]
-	navigation.columns=pages.size() if size.x>=530 else 2
+	navigation.columns=mini(pages.size(),3) if estate_journal and pages.size()>4 else (pages.size() if size.x>=530 else 2)
 	navigation.visible=not estate_journal or pages.size()>1
 	for tab in sections.values(): tab.add_theme_font_size_override("font_size",13 if size.x>=580 else 11)
 
@@ -216,6 +216,7 @@ func restore_focus(version,button_index,caption,x,y):
 	scroll.scroll_vertical=y
 
 func open(title,history:=false):
+	if estate_journal and title=="Missions": title="Scouts"
 	if title=="Overview": title="Ledger"
 	if title=="Happiness" or (title=="Defense" and not estate_journal): title="Settlement"
 	if title=="Skills":
@@ -237,7 +238,7 @@ func open(title,history:=false):
 	show()
 	scroll.scroll_vertical=0
 	scroll.scroll_horizontal=0
-	if title in TABS or title in ["Defense","Build","Villages"]: office.main.campaign.switch_tab(title)
+	if title in TABS or title in ["Defense","Build","Villages","Scouts","Accounts"]: office.main.campaign.switch_tab(title)
 	refresh()
 
 ## Rebuild the page where it stands, after something new went up.
@@ -404,6 +405,7 @@ func roster(items,t):
 			var levels=[]
 			for grade in range(1,Town.MAX_LEVEL+1): levels.append(["L%d"%grade,t.job_output(sample,role,grade),Town.wage_text(Town.wage_at(grade))])
 			items.append(Production.table([Town.JOB_NAMES[role],"Effect","Daily wage"],levels))
+		if t.with_job("scout"): items.append(Production.action("Choose scout targets   M",open.bind("Scouts")))
 		items.append({"say":"Choose a job to assign it. Green shows the current job. Select it again to idle. Send scouts from M → Scouts.","size":12,"color":GREEN})
 	else:
 		items.append_array(office.main.campaign.community.caller_rows())
@@ -422,7 +424,7 @@ func roster(items,t):
 		items.append({"heading":"San Plátano","note":"%d of %d jobs filled   •   $%d per worker a day"%[co.north.hired().size(),int(co.s.offer.jobs),int(co.s.offer.wage)]})
 		items.append({"north_grid":people})
 	if estate_journal:
-		items.append({"say":"★ Talent   •   Select a guard’s name to choose a post. Drivers keep their growth bonuses. Scouts who reported today can switch jobs tomorrow.","size":12})
+		items.append({"say":"★ Talent   •   Select a guard’s name to choose a post. Drivers keep their growth bonuses. Choose a search for each scout with M.","size":12})
 		items.append(Production.action("Open scout office",office.main.estate.open_desk.bind("Scouts")))
 	else:
 		items.append({"say":"★ Talent   •   Green = current job   •   Select again to idle. Select a guard’s name to choose a post. Shifts last 24 hours with 15 minutes for changes. Sales bonuses start after that window.","size":12})
@@ -468,7 +470,7 @@ func select_worker(id):
 
 ## What each job is for, under its title on the hiring chart.
 const MEANS={
-	"scout":"Find one village or specialist per day.",
+	"scout":"Search time drops by half a day per level.",
 	"farmer":"Fruit comes sooner. Farmers add up.",
 	"shipper":"New contracts pay more. They add up.",
 	"guard":"Throws that hit, and village defense.",
@@ -517,7 +519,7 @@ func staff_grid(i):
 			l.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	for p in i.people:
 		var role=Town.JOB_NAMES[p.job] if p.hired else "Available"
-		if t.scouted_today(p): role="Scout • sent"
+		if estate_journal and p.job=="scout": role=office.main.estate.search(p).get("kind","Scout")
 		elif t.shift_left(p)>0: role+=" • "+Town.span(t.shift_left(p))
 		if t.civic.get("drivers",{}).has(p.id): role="Farmer • cart" if estate_journal and t.Freight.automatic(t,t.Freight.routes(t)[t.civic.drivers[p.id]]) else "Driving "+t.civic.drivers[p.id]
 		if estate_journal: role=role.replace(" hours"," h").replace(" min","m")
@@ -1581,7 +1583,31 @@ func extra_page(title):
 		for line in league.s.news.slice(0,8): items.append({"say":line})
 	return items
 
+var marked_actions={}
+func action_badges(pending):
+	marked_actions=pending
+	var groups_due={}
+	for title in tabs:
+		var due=title in pending
+		if due and title!="Skills": groups_due[group_of(title)]=true
+		var caption=estate_journal.TITLES.get(title,CAPTIONS.get(title,title))
+		tabs[title].text=("Skills   U" if title=="Skills" else "     "+caption)+("  ●" if due else "")
+		tabs[title].tooltip_text=pending.get(title,"")
+		mark_action(tabs[title],due,page==title)
+	for group in sections:
+		sections[group].text=group+("  ●" if group in groups_due else "")
+		mark_action(sections[group],group in groups_due,group==group_of(page))
+
+func mark_action(tab,due,selected):
+	if selected:
+		tab.add_theme_stylebox_override("normal",Paper.sheet(Color("992e26") if due else GREEN,Color("b19c73"),1,6,3))
+	tab.add_theme_color_override("font_color",CREAM if selected else (Paper.LABEL_RED if due else Paper.INK))
+
 func update_badges():
+	if estate_journal:
+		var game=office.main.estate
+		action_badges(game.Turn.actions(game))
+		return
 	var t=office.town
 	var c=t.civic
 	var com=office.main.campaign.community
@@ -1617,12 +1643,6 @@ func update_badges():
 		alerts.Competition=league.s.news.slice(0,1)
 		for v in league.s.villages:
 			if v.seen[0] and (v.owner==-1 or v.get("trouble","")!=""): alerts.Missions.append(str(v.name,v.get("paid",false),v.get("trouble","")))
-	if estate_journal:
-		alerts.Villages=alerts.Missions
-		alerts.Shipping.append_array(alerts["Sealed bids"])
-		if c.get("bid_history",[]) and c.bid_history.front().results.any(func(row):return row.mine):
-			alerts.Shipping.append("results-%d"%c.bid_history.front().day)
-		alerts.Production.append_array(alerts.Logistics)
 	if not c.has("read_tabs"): c.read_tabs={}
 	var marked={}
 	for title in tabs:

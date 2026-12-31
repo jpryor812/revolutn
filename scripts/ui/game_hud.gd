@@ -366,7 +366,7 @@ func set_build_mode(on: bool, pieces: Array, selected: int) -> void:
 		hint_label.text = "← → piece   ·   ↑ ↓ / Wheel row   ·   M material   ·   Q/E rotate · R scrap · V move · C copy · Z undo · G snap · J roofs · Pg↑↓ floor · F6/7 design"
 	else:
 		if get_parent().get("standalone"):
-			hint_label.text = "M village desk   ·   Tab manage   ·   E use   ·   K specialists   ·   L journal   ·   H eat   ·   B build   ·   P inventory   ·   T next task   ·   Esc menu"
+			hint_label.text = "M scouts   ·   Tab manage   ·   E use   ·   K specialists   ·   L journal   ·   H eat   ·   B build   ·   P inventory   ·   T next task   ·   Esc menu"
 			return
 		hint_label.text = "Tab manage   ·   E use   ·   K specialists   ·   M map   ·   Y home   ·   G donkey   ·   L journal   ·   H eat   ·   Z sleep   ·   B build   ·   P inventory   ·   T simulate   ·   Esc menu"
 

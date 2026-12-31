@@ -72,7 +72,7 @@ func setup(controller):
 	payment_button=link(footer,"Shipping",office.panel.open.bind("Shipping"))
 	race_button=link(footer,"Milestones",office.panel.open.bind("Competition"))
 	deadline_button=link(footer,"Path to the palace",office.panel.open.bind("Revolution"))
-	link(footer,"Village   M",office.main._open_map)
+	link(footer,"Scouts   M",office.main._open_map)
 	link(footer,"Build   B",func(): office.set_build(not office.building))
 	link(footer,"Journal   L",office.toggle_panel)
 	footer.add_child(hint)
@@ -108,11 +108,16 @@ func refresh():
 	var books=t.summary()
 	conditions.text="Today   •   Sales $%d    Expenses $%d    Profit %s"%[books.earned,books.running+books.invested,Paper.dollars(books.earned-books.running-books.invested)]
 	var available=game.planning() and not office.building
-	var next=game.Turn.next(game) if available else ""
+	var pending=game.Turn.actions(game) if available else {}
+	# Changes in a card (for example, a pitch) can close a decision
+	# without rebuilding the underlying journal page.
+	if available and office.panel.visible and office.panel.marked_actions!=pending:
+		office.panel.action_badges(pending)
+	var next=game.Turn.next(game,pending)
 	end_button.disabled=not available
-	advance.disabled=not available
-	advance.text="Review Day   T" if available and next=="" else "Next Task   T"
-	advance.tooltip_text=game.Turn.TASKS[next][0] if next else "Open daily decisions"
+	advance.disabled=not available or next==""
+	advance.text="All caught up" if available and next=="" else "Next Task   T"
+	advance.tooltip_text=pending.get(next,"End Day when ready")
 	hint.text="Finish placement to resume planning" if office.building else (game.forecast() if game.t.civic.has("estate") else "")
 	var active=t.trade.open_contracts().size()
 	payment_button.text="Shipping   •   "+("%d orders"%active if active else "Find buyers")

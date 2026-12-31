@@ -29,7 +29,11 @@ func play():
 	t=main.town_world.town
 	panel=main.management.panel
 	var game=main.estate
-	game.open_desk()
+	var task_key=InputEventKey.new()
+	task_key.pressed=true
+	task_key.physical_keycode=KEY_T
+	main.management._input(task_key)
+	check(panel.page=="Build" and panel.sections.Settlement.text.contains("●") and panel.tabs.Build.text.contains("●"),"T opens the flagged warehouse action")
 	main.management.set_speed(0)
 	check(click_label("Buy 7 wood"),"Buy starter warehouse materials")
 	check(click_label("Build Small warehouse") and main.management.building,"Build shortcut")
@@ -41,10 +45,13 @@ func play():
 	mode.place()
 	for i in 5: await process_frame
 	main.management.set_build(false)
-	game.open_desk()
+	panel.open("Production")
+	check(not panel.tabs.Build.text.contains("●") and panel.tabs.Production.text.contains("●"),"The flag moves from warehouse to cart")
 	check(t.storage_limit()==80 and not t.Freight.has_home_driver(t),"Storage built and still no deliveries")
 	check(click_label("Buy donkey cart") and t.Freight.home_cart(t),"Cart purchase")
-	check(click_label("Shipping") and click_label("Sign and load"),"First contract")
+	check(not panel.tabs.Production.text.contains("●"),"Cart purchase clears the transport flag")
+	panel.open("Shipping")
+	check(click_label("Sign and load"),"First contract")
 	if not t.trade.contracts:
 		quit(1)
 		return
