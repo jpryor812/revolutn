@@ -21,7 +21,8 @@ func play():
 	var game = main.estate
 	var panel = main.management.panel
 	var league = game.league
-	check(main.management.active and paused and panel.visible and panel.page=="Missions","Opens on the paused village desk")
+	check(main.management.active and paused and panel.visible and panel.page=="Ledger","Opens on the ledger")
+	game.open_desk()
 	check(t.money==900 and t.hired().size()==12 and t.wages_due()==96,"Starting cash and payroll")
 	check(t.plants().size()==14 and t.storage_limit()==0 and t.stock.count("wood")==5 and t.stock.count("scrap_metal")==5 and t.stock.count("stone")==5,"Starting stock")
 	check(main.survivor.has_weapon("38_revolver") and main.survivor.mag+main.survivor.reserve>=60,"Revolver ready")
@@ -32,42 +33,42 @@ func play():
 		check(panel.body.get_child_count()>1,tab)
 	main.management.leave(true)
 	for i in 15: await physics_frame
-	game.send("Village")
-	game.send("Specialist")
-	check(t.money==875,"Scout charged once")
-	main.day.clock.advance(240)
+	check(not game.clock.running and t.crates_grown()==0,"No autonomous economy on foot")
+	t.assign(t.with_job("shipper")[0].id,"scout")
+	check(game.send("Village") and not game.send("Specialist") and t.money==900,"One discovery on payroll")
 	check(league.s.villages[0].seen[0],"Scout finds a council")
 	game.pledge(league.s.villages[0])
 	check(game.state.pact==0,"Pledge reserved")
-	main.day.clock.skip_to(22)
-	check(main.day.warned and not main.town_world.raid.active,"One hour warning")
-	main.day.toggle_sim()
-	check(main.day.simulating(),"T can end preparations early")
-	main.day.clock.skip_to(23)
+	game.end_day()
 	check(not main.day.simulating() and Engine.time_scale==1.,"Combat begins at normal speed")
 	var raid=main.town_world.raid
-	check(raid.active and not raid.river and not raid.opening and raid.sent==8,"Pledge raises the first road defense to eight")
+	check(raid.active and not raid.river and not raid.opening and raid.sent==10 and raid.soldiers.all(func(s):return s.kind=="rifle"),"Ten regulars on the road")
+	var saved_at_knockout=false
 	for i in 180:
 		if not raid.active: break
 		for s in raid.soldiers.duplicate():
 			if is_instance_valid(s.who) and s.who.is_alive(): s.who.take_damage(10000.)
+		if raid.standing()==0 and not saved_at_knockout:
+			saved_at_knockout=true
+			main.save_settlement()
+			main.load_settlement()
 		await physics_frame
+	check(saved_at_knockout,"Reloaded between last knockout and defense result")
 	check(not raid.active and game.state.streak==1,"Win counted once")
+	check(main.management.active and panel.page=="Ledger" and main._last_light_minute==game.DAWN,"Morning ledger opens in daylight")
 	var v=league.s.villages[0]
 	check(v.owner==0 and t.Freight.active(t).has(v.site),"Defense secures a working estate")
 	game.open_desk("Partners")
 	panel.refresh()
 	main.management.leave(true)
-	main.day.clock.advance(61)
+	for i in 3: await process_frame
 	check(main.day.clock.day==2 and t.paid_day==1 and game.state.closed==1,"Midnight books")
 	main.save_settlement()
 	main.load_settlement()
 	check(game.state.streak==1 and league.s.villages[0].owner==0,"Reload preserves night log and partner")
-	main.day.clock.skip_to(6)
 	game.send("Specialist")
 	main.save_settlement()
 	main.load_settlement()
-	main.day.clock.advance(240)
 	check(league.s.heroes[0].found>=0 and league.open(league.s.heroes[0]),"A saved scouting trip enters the live recruiting market")
 	var worker_count = t.present().size()
 	v=league.s.villages[0]
@@ -78,25 +79,19 @@ func play():
 	for title in ["Shipping","Sealed bids","Lab","Specialists","Logistics","Production","Settlement","Competition","Revolution","Missions"]:
 		panel.open(title)
 		check(panel.body.get_child_count()>0,title)
-	main.day.clock.skip_to(22)
-	check(not main.management.active and main.survivor.active,"Warning returns control on foot")
-	main.day.clock.skip_to(23)
+	game.end_day()
+	check(not main.management.active and main.survivor.active and raid.sent==12 and raid.soldiers.all(func(s):return s.kind=="rifle"),"End Day launches twelve regulars")
 	check(raid.active and raid.river and raid.garrison,"Second night comes from the dock")
 	main.save_settlement()
 	main.load_settlement()
 	check(raid.active and raid.river and game.state.night==2,"Live dock defense survives reload")
 	main.company.front.fall("port")
 	check(game.state.failed and raid.retreating,"Flag loss withdraws soldiers")
-	main.day.clock.advance(65)
+	raid.combat_minutes+=raid.TROOP_OFF+1
 	for i in 40: await physics_frame
-	check(main.day.clock.day==3 and main.day.garrison_day()==3 and game.strength(3)>game.strength(2),"Major third night scheduled after defeat")
-	# Trigger the actual third assault after the loss, including the role mix.
-	for i in 120:
-		if not raid.active: break
-		main.day.clock.advance(1.)
-		await physics_frame
+	check(main.day.clock.day==3 and main.day.garrison_day()==3 and game.strength(3)==12,"Third night scheduled after defeat")
 	check(not raid.active and game.state.streak==0 and game.state.history.size()==2,"Defeat recorded and regrouped")
-	main.day.clock.skip_to(23)
+	game.end_day()
 	check(raid.active and not raid.river and raid.soldiers.any(func(row):return row.kind=="fast"),"Fast infantry arrives in third assault")
 	# A thief escapes without taking the plaza. Both the local watch and
 	# company milestones must count this as a defense, with the loss recorded.
@@ -105,8 +100,25 @@ func play():
 	raid.retreat()
 	for i in 180:
 		if not raid.active: break
-		main.day.clock.advance(1.)
+		raid.combat_minutes+=1.
 		await physics_frame
 	check(not raid.active and game.state.streak==1 and league.s.defended==victories+1 and game.state.history[0][1].contains("Crates lost  1"),"Escaping soldiers cost cargo, not the flag")
+	# Older continuous saves could reach midnight with a fight underway.
+	game.end_day()
+	game.clock.advance(65.)
+	main.save_settlement()
+	main.load_settlement()
+	check(raid.active and game.state.night==4 and game.clock.day==5 and t.paid_day==4,"Loaded legacy raid after payroll")
+	raid.retreat()
+	raid.combat_minutes+=raid.TROOP_OFF+1
+	for i in 40: await physics_frame
+	check(game.planning() and game.clock.day==5 and game.clock.minute==game.DAWN and t.paid_day==4 and game.state.history.size()==4,"Legacy raid returns to planning without a second settlement")
+	var old_rack=game.VL.STOREHOUSE
+	var doorway=old_rack+Vector2(15,7)
+	check(raid._rocket_target(old_rack).is_empty(),"An empty yard is not a rocket target")
+	t.set_facilities({"warehouse":2})
+	t.storage_sites=[doorway+Vector2(11,0),doorway]
+	for i in 8: t._new_crate("store",old_rack)
+	check(raid._rocket_target(doorway).get("pos")==doorway and raid._pick(doorway).get("pos")==doorway,"Soldiers target the nearest built warehouse instead of the old rack")
 	print("VILLAGE DEFENSE FAILURES ",errors)
 	quit(errors)

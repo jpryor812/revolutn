@@ -59,6 +59,8 @@ func setup(controller: CanvasLayer) -> void:
 	status.add_theme_font_override("font",Paper.typed())
 	status.add_theme_font_size_override("font_size",15)
 	if journal_bars:
+		status.max_lines_visible=3
+		status.size.x=471
 		status.add_theme_stylebox_override("normal",Paper.sheet(journal_bars.GREEN,journal_bars.GOLD,2,12))
 		status.add_theme_color_override("font_color",journal_bars.CREAM)
 		status.add_theme_font_override("font",ThemeDB.fallback_font)
@@ -253,13 +255,19 @@ func refresh() -> void:
 	if text == "": text = "M   Village desk" if office.main.standalone else "Explore on foot to uncover the map"
 	if office.main.day.first_due >= 0 and not office.main.day.raided:
 		text = "Soldiers here in %d game min   /   " % ceili(office.main.day.first_due+office.main.day.FIRST_WALK-office.main.day.clock.minute) + text
-	status.text = ("PAUSED     /     " if office.speed == 0 else "") + text
+	status.text = ("PAUSED     /     " if office.speed == 0 and not journal_bars else "") + text
 	var room:float=size.x-office.panel.size.x if office.panel.visible and not office.panel.wide() else size.x
 	var wide:float=status.get_theme_font("font").get_string_size(status.text,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+40
 	# Only wrap what doesn't fit: a label that wraps while it has no width yet grows as tall as the screen.
-	status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART if wide>room-32 or journal_bars else TextServer.AUTOWRAP_OFF
-	status.size=Vector2(minf(room-32,wide),0)
-	status.position=Vector2(size.x-room+(room-status.size.x)*.5,76)
+	if journal_bars:
+		status.size.x=minf(room-32,471)
+		status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		status.size.y=0
+		status.position=Vector2(size.x-status.size.x-14,226 if journal_bars.rivals.visible else 74)
+	else:
+		status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART if wide>room-32 else TextServer.AUTOWRAP_OFF
+		status.size=Vector2(minf(room-32,wide),0)
+		status.position=Vector2(size.x-room+(room-status.size.x)*.5,76)
 	Hud.dress_reminder(pitches, co.competition.to_do(), office.main._open_heroes)
 	pitches.position=Vector2(size.x-room+16,size.y-118)
 	var covered:bool=office.panel.visible and office.panel.wide()
@@ -267,8 +275,6 @@ func refresh() -> void:
 	clocks.visible=not covered and not office.building
 	if office.building or covered: pitches.hide()
 	if journal_bars:
-		status.size=Vector2(minf(room-32,471),0)
-		status.position=Vector2(size.x-status.size.x-14,226 if journal_bars.rivals.visible else 74)
 		clocks.position=Vector2(size.x-clocks.size.x-14,status.position.y+status.size.y+6)
 	# Centred over the part of the map you can see.
 	var left: float = office.panel.size.x if office.panel.visible and not office.panel.wide() else 0.
@@ -304,7 +310,7 @@ func _draw() -> void:
 	hot_pin = ""
 	if office == null or office.flight > 0 or office.building: return
 	var camera: Camera3D = office.camera
-	if office.panel.visible and office.panel.page=="Shipping":
+	if office.panel.visible and office.panel.page=="Shipping" and office.has_landmark("Warehouse"):
 		var a=office.location("Warehouse")
 		var b=office.location("Port")
 		if office.chart.known(a) and office.chart.known(b):
@@ -319,6 +325,7 @@ func _draw() -> void:
 			points.append(camera.unproject_position(at))
 		if points.size()>1: draw_polyline(points,Color("ffdf75c0"),2.,true)
 	for key in office.landmarks:
+		if not office.has_landmark(key): continue
 		pin(office.location(key),key,key if key!="Field" or not town.plot_owned else "Field  ·  %d" % town.plants().size(),INK)
 	var co: Node=office.main.company
 	if co and co.s.discovered:

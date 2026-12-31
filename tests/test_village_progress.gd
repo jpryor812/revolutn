@@ -63,7 +63,7 @@ func play():
 	t.minute=clock.minute
 	race.tick()
 	check(race.state.attempt.wave and not main.expedition.camps,"Final watch takes place at home")
-	clock.advance(60)
+	game.end_day()
 	var raid=main.town_world.raid
 	check(raid.active and raid.soldiers.any(func(a):return a.kind=="heavy"),"Final assault uses the village garrison")
 	for i in 300:
@@ -71,10 +71,7 @@ func play():
 		for row in raid.soldiers:
 			if is_instance_valid(row.who) and row.who.is_alive(): row.who.take_damage(10000.)
 		await physics_frame
-	check(not raid.active and race.state.attempt.gate,"Holding home satisfies the final defense")
-	clock.day=int(deadline/1440)
-	clock.minute=deadline%1440
-	race.tick()
+	check(not raid.active and game.state.streak==1 and league.now()>=deadline,"Holding home completes the final night")
 	check(league.won and race.state.winner==0,"Victory without an expedition")
 	print("VILLAGE PROGRESS FAILURES ",errors)
 	quit(errors)

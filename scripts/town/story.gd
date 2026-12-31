@@ -74,11 +74,11 @@ func _on_trade_news(kind: String, _info: Dictionary) -> void:
 	if kind=="bid_results" and town.civic.get("shipping",false) and town.civic.get("bid_history",[])[0].results.any(func(o):return o.mine>0):
 		wire.notice("COMPETITIVE BIDS   /   DAY %d"%_info.day,"%d awards for your company. Review the results in L → Commerce → Competitive bids."%_info.wins)
 	if kind=="urgent":
-		wire.notice("URGENT   /   "+_info.city.to_upper(),"%s   •   Sail at midnight. Sign by %s in L → Shipping."%[town.trade.sum_text(_info),preload("res://scripts/ui/paper.gd").when(_info.expires)])
+		wire.notice("URGENT   /   "+_info.city.to_upper(),"%s   •   Sign today in Shipping."%town.trade.sum_text(_info) if main.standalone else "%s   •   Sail at midnight. Sign by %s in L → Shipping."%[town.trade.sum_text(_info),preload("res://scripts/ui/paper.gd").when(_info.expires)])
 	if kind != "accepted" or town.civic.get("first_signed", false): return
 	town.civic.first_signed = true
 	if main.standalone:
-		say("Signed • Follow the cargo in L → Commerce → Manifest. Payments settle at 11:59 pm.",6.)
+		say("Signed • Check Shipping for departure and payment days.",6.)
 		return
 	if town.civic.has("bay"):
 		town.civic.guidance=0.
@@ -121,7 +121,7 @@ func _process(dt: float) -> void:
 		beats["welcomed"] = true
 		say("THE REPUBLIC OF PLATANERA, 1910\nYou have $%d, a moustache and a plan. The moustache is the stronger of the three." % town.money, 8.0)
 	sync_fatigue()
-	if player.tired and not town.civic.get("warned_tired",false):
+	if not main.standalone and player.tired and not town.civic.get("warned_tired",false):
 		town.civic["warned_tired"] = true
 		say("You’re tired. Press Z at the plaza or beside a bed. Rest to restore sprint stamina.",7)
 	if player.dead:
@@ -130,11 +130,13 @@ func _process(dt: float) -> void:
 		if _down >= WAKE_AFTER: wake_player()
 
 func hold_reason() -> String:
+	if main.standalone: return ""
 	return ("Exhausted" if player.exhausted else "Tired")+"  •  Z to sleep at the plaza or a bed" if player.tired else ""
 
 var sleeping:=false
 
 func sleep_problem() -> String:
+	if main.standalone: return "Rest follows tonight’s defense."
 	if world.raid.active or main.day.first_due >= 0 and not main.day.raided: return "Defend the village first"
 	if main.day.imminent(): return "Collectors approaching"
 	var at: Vector3 = player.global_position
@@ -318,6 +320,9 @@ func _shop_row(p: Dictionary) -> Array:
 
 func _job_buttons(p: Dictionary, jobs: Array = ["farmer", "shipper", "guard", "logger", "miner", "botanist", "recruiter"]) -> Array:
 	var out := []
+	if town.civic.has("estate") and "farmer" in jobs:
+		jobs=jobs.duplicate()
+		jobs.insert(1,"scout")
 	for job in jobs:
 		var why: String = "" if p.hired and p.job == job else _blocked(p, job)
 		out.append({"job":job,"text": "%s %d" % [Town.JOB_NAMES[job],town.level(p,job)], "on": p.hired and p.job == job, "off": why != "", "do": _set_job.bind(String(p.id), job), "width": 128.0 if job in ["logger","shipper"] else 104.0,
@@ -331,6 +336,7 @@ func _job_tip(p: Dictionary, job: String) -> String:
 		if job in Town.Shops.LIST:
 			return "Serves %d customers a day at most, 8 am–8 pm. Each crate supplies 30 units at $%.2f each before variety bonuses."%[(4+grade)*30,Town.Shops.unit_cents(town,job)*.01]
 		match job:
+			"scout": return "Locate one village or specialist today. Choose a target in M → Scouts. A dispatched scout stays in that role until tomorrow."
 			"farmer": return "Level %d shortens every tree’s cycle by %d minutes. "%[grade,grade*Town.Economy.MINUTES_PER_LEVEL]+("Drivers keep this bonus. " if town.civic.has("estate") else "")+town.growth_label()
 			"shipper": return "Adds %d%% to the price and quantity of new private offers after seven full days of export duty."%grade
 			"botanist": return "Needs a research bench. Each level above one cuts three days from base research time."
@@ -374,7 +380,7 @@ func talk_person(id: String) -> void:
 		return
 	card.open(func() -> Dictionary:
 		var p: Dictionary = town.person(id)
-		var out := {"width":820.0,"title": p.name, "who": ("%s  ·  %s" % [Town.JOB_NAMES[p.job], _doing(p)]).to_upper() if p.hired else "LOOKING FOR WORK  ·  $8 A DAY PLUS $4 PER LEVEL", "corner": _money(town.money),
+		var out := {"width":820.0,"title": p.name, "who": ("%s  ·  %s" % [Town.JOB_NAMES[p.job], _doing(p)]).to_upper() if p.hired else "LOOKING FOR WORK  ·  $4 A DAY PLUS $2 PER LEVEL", "corner": _money(town.money),
 			"text": p.about + ("" if String(p.get("gun","")) == "" else "\nCarries a %s." % GUNS[p.gun]) + "\n\n\"" + (p.thanks if p.hired else p.line) + "\""}
 		if not town.plot_owned:
 			out.items = [{"say": "Buy the field first: Doña Remedios is in the plaza."}]
@@ -389,11 +395,12 @@ func talk_person(id: String) -> void:
 				if town.learned(23) and p.job!="idle" and town.level(p,p.job)<town.MAX_LEVEL:
 					var due=town.civic.get("promotion_day",0)
 					out.items.append({"text":"Promote • +1 "+town.JOB_NAMES[p.job],"off":"Available Day %d"%due if due>town.day else "","do":promote.bind(p)})
-				out.items.append({"text": "Let %s go" % String(p.name).split(" ")[0], "note": "No refund on today's pay. Future wages stop.", "quiet": true, "do": func(): town.dismiss(id)})
+				out.items.append({"text": "Let %s go" % String(p.name).split(" ")[0], "note": "No refund on today's pay. Future wages stop.", "quiet": true, "off": town.lock_reason(p), "do": func(): town.dismiss(id)})
 		out.close = "Carry on"
 		return out)
 
 func _doing(p: Dictionary) -> String:
+	if p.job=="scout" and p.state=="idle": return "Reported today" if town.scouted_today(p) else "Ready to scout"
 	if p.state == "chopping": return "Digging ore" if p.job == "miner" else "Cutting timber"
 	return {"idle": "waiting for a job", "walking": "on the way", "tending": "minding a plant", "planting": "planting", "harvesting": "cutting a bunch",
 		"lifting": "picking up a crate", "loading": "taking crates from the storehouse", "stowing": "putting crates down", "driving": "on the road",
@@ -516,7 +523,10 @@ func open_storehouse() -> void:
 		return
 	card.open(func() -> Dictionary:
 		var n: int = town.count("store")
-		return {"title": "The storehouse", "who": "%d / %d CRATES  ·  %s" % [n,town.storage_limit(), _store_age()], "corner": _money(town.money),
+		var stock="%d / %d CRATES" % [n,town.storage_limit()]
+		if main.standalone:
+			stock="%d / %d USED  ·  %d INSIDE" % [town.storage_used(),town.storage_limit(),n]
+		return {"title": "The storehouse", "who": stock+"  ·  "+_store_age(), "corner": _money(town.money),
 			"items": [
 				_sucker_items()[0],
 				_shipping_item(),
@@ -675,7 +685,7 @@ func _on_happened(kind: String, info: Dictionary) -> void:
 		"timber":
 			main.hud.toast("%s delivered %s" % [info.who, "%d stone and %d metal" % [town.data().work.mine_stone, town.data().work.mine_metal] if info.get("job","")=="miner" else "%d wood" % town.data().work.lumber_yield])
 		"low_cash":
-			tell("That leaves $%d for $%d due at 11:59 pm. Three missed paydays pause partner harvests and a worker may quit. Click again to spend anyway." % [info.left, info.bill], 7.0)
+			tell("That leaves $%d for $%d due at day close. Three missed paydays pause partner harvests and a worker may quit. Click again to spend anyway." % [info.left, info.bill], 7.0)
 		"walked_out":
 			tell("%s quit for good. You were $%d short on wages." % [info.name, info.missing], 10.0)
 		"unarmed":

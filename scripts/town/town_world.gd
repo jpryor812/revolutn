@@ -236,7 +236,7 @@ func _in_the_road() -> bool:
 func _on_happened(kind: String, info: Dictionary) -> void:
 	match kind:
 		"stored", "loaded":
-			var at := VL.at(VL.STOREHOUSE if kind == "stored" else town.cart_pos())
+			var at := _store_at() if kind == "stored" else VL.at(town.cart_pos())
 			Sfx.play(self, "thud", at + Vector3.UP, -9.0, 0.12, 30.0)
 		"harvested", "planted":
 			Sfx.play(self, "pluck", VL.at(town.plots[int(info.plot)].pos) + Vector3.UP, -9.0, 0.15, 26.0)
@@ -359,7 +359,7 @@ func _draw_crates() -> void:
 					c["y_at"] = c.pos
 				spots.append(Transform3D(Basis(Vector3.UP, float(c.id)), Vector3(VL.at(c.pos).x, c.y, VL.at(c.pos).z)))
 			"store":
-				if n.store<floor_art.bays.size()+24 and n.store!=receiving:
+				if n.store<floor_art.display_slots() and n.store!=receiving:
 					var pose=floor_art.stow(n.store)
 					stored.append(pose)
 					if player and player.global_position.distance_squared_to(pose.origin)<64. and tags<6:
@@ -401,6 +401,8 @@ func _draw_crates() -> void:
 	_fill(_crate_set, spots)
 
 func _store_at() -> Vector3:
+	if main.standalone and town.storage_sites:
+		return _on_ground(town.storage_sites[0])
 	if not has_meta("store"):
 		set_meta("store", _on_ground(VL.STOREHOUSE))
 	return get_meta("store")

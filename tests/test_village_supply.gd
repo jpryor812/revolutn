@@ -29,13 +29,13 @@ func play():
 	panel=main.management.panel
 	var day=main.day
 	var game=main.estate
-	check(day.clock.minute==360 and paused,"Day begins paused at six")
-	check(click_label("Send a scout") and click_label("Find specialist"),"Dispatch from the desk")
-	check(click_label("Advance to report") and day.simulating() and not paused,"Start simulation while paused")
-	for i in 700:
-		if not day.simulating():break
-		await process_frame
-	check(not day.simulating() and absf(day.clock.minute-600)<3 and main.company.competition.open(main.company.competition.s.heroes[0]),"Simulation stops for scout report")
+	var start=day.clock.minute
+	check(t.assign(t.with_job("shipper")[0].id,"scout"),"Assign resident as a scout")
+	game.open_desk("Scouts")
+	check(click_label("Find specialist"),"Dispatch from the desk")
+	check(day.clock.minute==start and main.company.competition.open(main.company.competition.s.heroes[0]),"Scout reports without advancing the day")
+	# Exercise the first production period separately from the combat test.
+	game.Turn.progress(game,600)
 	check(t.plants().size()==16,"Farmers restored sixteen trees (actual %d)"%t.plants().size())
 	check(t.storage_used()==0 and t.crates_grown()==2,"Only two seed crates picked without storage (%d grown, %d held)"%[t.crates_grown(),t.storage_used()])
 	game.open_desk()

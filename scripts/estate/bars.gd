@@ -1,5 +1,5 @@
 extends Control
-## Management chrome from the overhead journal. The village clock is continuous.
+## Management chrome from the overhead journal. Planning has no clock.
 const Paper=preload("res://scripts/ui/paper.gd")
 const Firms=preload("res://scripts/town/rival_ledger.gd")
 const Trade=preload("res://scripts/town/company_trade.gd")
@@ -17,9 +17,8 @@ var stats=Label.new()
 var needs=[]
 var conditions=Label.new()
 var rivals=VBoxContainer.new()
-var pause
+var end_button
 var advance
-var speed=[]
 var race_button
 var payment_button
 var deadline_button
@@ -62,11 +61,9 @@ func setup(controller):
 	conditions.add_theme_font_size_override("font_size",13)
 	conditions.add_theme_color_override("font_color",GREEN)
 	conditions.clip_text=true
-	advance=link(header,"Advance   T",func(): office.main.day.toggle_sim(),true)
-	advance.custom_minimum_size.x=156
-	advance.clip_text=true
-	pause=link(header,"Resume",func(): office.set_speed(1 if office.speed==0 else 0))
-	pause.custom_minimum_size.x=81
+	advance=link(header,"Next Task   T",func(): office.main.estate.next_task(),true)
+	end_button=link(header,"End Day",func(): office.main.estate.end_day())
+	end_button.tooltip_text="Run production and shipping, then defend the flag in third person."
 	link(header,"Save",office.main.save_settlement)
 	link(header,"Load",restore)
 	var footer=HBoxContainer.new()
@@ -83,8 +80,6 @@ func setup(controller):
 	hint.add_theme_font_size_override("font_size",14)
 	hint.add_theme_color_override("font_color",CREAM)
 	hint.clip_text=true
-	for n in [.5,1,2,4]:
-		speed.append(link(footer,"½×" if n==.5 else "%d×"%n,office.set_speed.bind(n)))
 	add_child(rivals)
 	edge(rivals,[1,0,1,0],[-310,70,-12,222])
 	for i in 3: rivals.add_child(badge(i))
@@ -106,18 +101,19 @@ func refresh():
 		var cell=needs[k][1]
 		cell.text="%s %d"%[needs[k][0],rows[k][1]]+("/%d"%rows[k][2] if rows[k][2]>0 else "")
 		cell.add_theme_color_override("font_color",GREEN if rows[k][1]>=rows[k][2] else Paper.LABEL_RED)
-	var state="Paused" if office.speed==0 else str(office.speed)+"×"
-	clock.text="%s   •   %s"%[m.day.clock.label(),state]
+	clock.text="Day %d   •   %s"%[t.day,"Defense" if m.town_world.raid.active else "Planning"]
 	stats.text="$%d    Wood %d    Stone %d    Metal %d    •    %s"%[t.money,t.stock.count("wood"),t.stock.count("stone"),t.stock.count("scrap_metal"),cm.badge_text().get_slice("\n",0)]
 	stats.tooltip_text=stats.text
 	stats.mouse_filter=MOUSE_FILTER_PASS
 	var books=t.summary()
 	conditions.text="Today   •   Sales $%d    Expenses $%d    Profit %s"%[books.earned,books.running+books.invested,Paper.dollars(books.earned-books.running-books.invested)]
-	pause.text="Resume" if office.speed==0 else "Pause"
-	advance.text="Stop" if m.day.waiting else game.fast_target().name+"   T"
-	advance.disabled=m.town_world.raid.active or office.building
-	for i in speed.size(): office.panel.paint(speed[i],office.speed==[.5,1,2,4][i])
-	hint.text="Esc   Close journal" if office.panel.visible else "WASD   Pan     Q/E   Turn     Scroll   Zoom"
+	var available=game.planning() and not office.building
+	var next=game.Turn.next(game) if available else ""
+	end_button.disabled=not available
+	advance.disabled=not available
+	advance.text="Review Day   T" if available and next=="" else "Next Task   T"
+	advance.tooltip_text=game.Turn.TASKS[next][0] if next else "Open daily decisions"
+	hint.text="Finish placement to resume planning" if office.building else (game.forecast() if game.t.civic.has("estate") else "")
 	var active=t.trade.open_contracts().size()
 	payment_button.text="Shipping   •   "+("%d orders"%active if active else "Find buyers")
 	rivals.visible=league.active and not office.building and not m.town_world.raid.active

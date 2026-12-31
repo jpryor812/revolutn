@@ -54,6 +54,9 @@ func unsafe_to_sim() -> bool:
 	return false
 
 func toggle_sim() -> void:
+	if home_defense():
+		world.main.estate.next_task()
+		return
 	if waiting:
 		stop_waiting()
 		return
@@ -298,6 +301,7 @@ func can_wait() -> bool:
 		and Vector2(player.global_position.x - home.x, player.global_position.z - home.z).length() <= HOME_RADIUS
 
 func start_waiting() -> bool:
+	if home_defense(): return false
 	if not can_wait():
 		return false
 	var next := next_event()

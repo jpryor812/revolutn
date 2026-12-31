@@ -322,7 +322,7 @@ static func overview(g,t):
 	rows.append(section("Loading","%d fleet spaces   •   %d at pier"%[f.capacity,t.count("ship")],action("View manifest",g.open_tab.bind("Manifest"))))
 	if status.due and not tr.charter():
 		rows.append({"band":"%d crates due on this sailing will miss the boat"%status.due,"alert":true})
-	if t.civic.get("fleet_due",0)>0: rows.append({"band":"Unpaid fleet costs   •   $%d due at 11:59 pm"%t.civic.fleet_due,"alert":true})
+	if t.civic.get("fleet_due",0)>0: rows.append({"band":("Unpaid fleet costs   •   $%d due at day close" if t.civic.has("estate") else "Unpaid fleet costs   •   $%d due at 11:59 pm")%t.civic.fleet_due,"alert":true})
 	rows.append(section("Harvest priority","Choose where spare crates go first"))
 	var selected="plant" if t.replanting() else t.civic.get("routing","shops")
 	var buttons=[]

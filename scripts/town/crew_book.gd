@@ -79,6 +79,10 @@ func staffing_totals(jobs:Array) -> Array:
 				for b in people: pts+=t.level(b,"botanist")
 				output="%d points"%pts if t.facility("research_bench") or t.civic.get("legacy_lab",false) else "Needs bench"
 				tip="Research points each morning for the banana lab (L → Lab)."
+			"scout":
+				var ready=story.main.estate.ready_scouts().size()
+				output="%d ready"%ready
+				tip="Each scout can locate one village or specialist each day."
 			"recruiter":
 				var gap:int=story.main.campaign.community.gap()
 				output="Every %d h"%gap if gap>0 else "—"
@@ -216,6 +220,7 @@ func job_block(p:Dictionary,job:String) -> String:
 ## Every job on one chart. Shops join it once they're built.
 func job_list() -> Array:
 	var jobs:=["farmer","shipper","guard","logger","miner","botanist","recruiter"]
+	if t.civic.has("estate"): jobs.insert(1,"scout")
 	for id in Town.Shops.LIST:
 		if id in t.civic.get("shops",{}) or not t.with_job(id).is_empty(): jobs.append(id)
 	return jobs
@@ -410,7 +415,7 @@ func payroll(box:VBoxContainer) -> void:
 	metric(strip,"Total cash change",P.dollars(books.net))
 	var pay:=panel(box,LIGHT,14)
 	label(pay,"How wages work",19,GREEN,true)
-	label(pay,"Pay day one on hiring, then at 11:59 pm daily. Each worker earns $4 plus $2 per job level. Idle workers cost $6. Select a name to release them. After three missed paydays, partner harvests pause and a worker may leave. Clear arrears to recover.",16,P.INK,false,true)
+	label(pay,"Pay day one on hiring, then at day close. Each worker earns $4 plus $2 per job level. Idle workers cost $6. Select a name to release them. After three missed paydays, partner harvests pause and a worker may leave. Clear arrears to recover.",16,P.INK,false,true)
 	var cap:int=quota()*trade.spot_price()
 	var cost:=daily()
 	label(pay,"Can today's crew pay for itself?",19,GREEN,true)

@@ -35,7 +35,7 @@ func _read(nearby:bool):
 	var routes=w.town.civic.get("routes",{})
 	for key in routes:
 		var count=int(routes[key].get("delivered",0))
-		if nearby:
+		if nearby and not (w.town.civic.has("estate") and w.town.Freight.domestic(routes[key])):
 			pending=mini(3,pending+maxi(0,count-int(last.get(key,0))))
 		last[key]=count
 	for key in last.keys():
@@ -56,11 +56,13 @@ func _dress():
 	tool.free()
 
 func _start():
+	if w.main.standalone and not w.town.storage_sites: return false
 	var store=w._store_at()
 	# The apron begins beyond the end of a full wagon and its buffers.
 	var start=Paths.YARD-VL.RL.CENTER+Vector2(3.8,0)
 	# Load through the open front, not through the steel side brace.
-	var finish=VL.RL.to_local(store.x,store.z)-Vector2(.755,1.04)
+	var finish=VL.RL.to_local(store.x,store.z)
+	if not w.main.standalone: finish-=Vector2(.755,1.04)
 	var a=Vector2(w.nav._open_near(start))
 	var b=Vector2(w.nav._open_near(finish))
 	if a.distance_to(start)>2 or b.distance_to(finish)>2: return false

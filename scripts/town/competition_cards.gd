@@ -94,6 +94,7 @@ func line(title:String,value:String) -> Dictionary:
 	return {"line":title,"value":value}
 
 func when(at:float) -> String:
+	if game.t.civic.has("estate"): return "Day %d"%floori(at/game.DAY)
 	return "Day %d, %s"%[floori(at/game.DAY),game.co.clock.format_time(fposmod(at,game.DAY))]
 
 ## K opens Specialists, M opens the Map. Up/down picks a row and Enter uses it. On one
@@ -223,7 +224,7 @@ func table(act:Callable,list:Array) -> Control:
 			var arrow:=_cell(ui,r,"▲" if by>0 else ("▼" if by<0 else "▬"),COLS[6],20,P.LABEL_GREEN if by>0 else (P.LABEL_RED if by<0 else FLAT),true,true)
 			arrow.tooltip_text="Compared with this morning" if h.has("was") else "Your first day with them"
 			arrow.mouse_filter=Control.MOUSE_FILTER_PASS
-		elif h.owner==-1: _cell(ui,r,"Answer at\n11:59 pm",COLS[5]+COLS[6]+6,14,P.INK,true,true)
+		elif h.owner==-1: _cell(ui,r,"Answer at\nday close" if game.t.civic.has("estate") else "Answer at\n11:59 pm",COLS[5]+COLS[6]+6,14,P.INK,true,true)
 		elif h.get("unsigned",false): _cell(ui,r,"No signing",COLS[5]+COLS[6]+6,14,P.PENCIL,false,true)
 		else: _cell(ui,r,"%.2f pts won"%game.score(h,h.owner) if h.has("final_scores") else "Signed",COLS[5]+COLS[6]+6,14,P.PENCIL,false,true)
 		for job in Rules.JOBS:
@@ -271,9 +272,9 @@ func change(h:Dictionary) -> int:
 	return int(h.was)-game.standing(h) if h.has("was") and int(h.bids[0])>0 else 0
 
 func left_text(h:Dictionary) -> String:
-	if game.deciding(h): return "answers at 11:59 pm"
+	if game.deciding(h): return "answers at day close" if game.t.civic.has("estate") else "answers at 11:59 pm"
 	var turn:int=game.round_for(h)
-	return "day %d of %d"%[turn+1,Rules.RACE_DAYS] if turn<Rules.RACE_DAYS-1 else "last day, until 11:59 pm"
+	return "day %d of %d"%[turn+1,Rules.RACE_DAYS] if turn<Rules.RACE_DAYS-1 else ("last day" if game.t.civic.has("estate") else "last day, until 11:59 pm")
 
 func nick(h:Dictionary) -> String:
 	var names:Array=game.ROLES[h.role]
@@ -558,7 +559,7 @@ func dossier(act:Callable,h:Dictionary) -> Control:
 		else: ui.label(box,"Final points unavailable for this earlier signing.",15,P.PENCIL)
 		return box
 	if game.deciding(h):
-		ui.label(box,"The race is over. %s answers at 11:59 pm."%String(h.name).get_slice(" ",0),19,P.LABEL_GREEN,true)
+		ui.label(box,("The race is over. %s answers at day close." if game.t.civic.has("estate") else "The race is over. %s answers at 11:59 pm.")%String(h.name).get_slice(" ",0),19,P.LABEL_GREEN,true)
 		_ranking(ui,box,h)
 		_owed(ui,box,h)
 		return box
@@ -594,7 +595,7 @@ func _ranking(ui:Crew,box:Control,h:Dictionary) -> void:
 ## Where everybody stands, and what your points are made of.
 func overview_tab(ui:Crew,box:Control,h:Dictionary) -> void:
 	var turn:int=game.round_for(h)
-	ui.label(box,"Day %d of %d   •   Closes Day %d, 11:59 pm   •   %s answers %s"%[turn+1,Rules.RACE_DAYS,game.closes(h)/game.DAY,String(h.name).get_slice(" ",0),when(game.answers(h))],16,P.INK,true)
+	ui.label(box,("Day %d of %d   •   Closes Day %d   •   %s answers %s" if game.t.civic.has("estate") else "Day %d of %d   •   Closes Day %d, 11:59 pm   •   %s answers %s")%[turn+1,Rules.RACE_DAYS,game.closes(h)/game.DAY,String(h.name).get_slice(" ",0),when(game.answers(h))],16,P.INK,true)
 	var halves:=ui.line(box,12)
 	var left:=ui.column(4)
 	var right:=ui.column(4)

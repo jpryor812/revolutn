@@ -230,7 +230,12 @@ func options(at: Vector2) -> Array:
 			var side: Vector2 = town.cart_pos() + along * clampf((at - town.cart_pos()).dot(along), -1.4, 3.2)
 			add.call("cart", "The cart  (%d of %d aboard)" % [town.count("cart"), town.cart_room()], side, 2.8, 0.0, story.open_cart, -0.9 if town.count("cart") > 0 else 0.0)
 	elif town.plot_owned:
-		if town.civic.get("charter",false):
+		if main.standalone:
+			for rig in world.traffic.rigs.values():
+				if rig.spec[0]!="small" or not rig.units or not rig.units[0].visible: continue
+				var pos=rig.units[0].global_position
+				add.call("cart","Donkey cart • Manage freight",VL.RL.to_local(pos.x,pos.z),4.1,0.0,main.campaign.open_tab.bind("Logistics"))
+		elif town.civic.get("charter",false):
 			add.call("cart","Freight • Vehicles and drivers",VL.CART_YARD,3.6,0.0,main.campaign.open_tab.bind("Logistics"))
 		else: add.call("cart", "Build the horse cart", VL.CART_YARD, 3.6, 0.0, story.open_cart)
 	for c in town.crates_at("loose"):
@@ -242,11 +247,15 @@ func options(at: Vector2) -> Array:
 		var top: int = int(waiting[-1].id)
 		add.call("pier", "Take a crate back  (%d staged for export)" % waiting.size(), world.SHIPPED, 2.6, 0.0, story.pick_up.bind(top), -1.2)
 		if not out.is_empty() and out[-1].key == "pier": out[-1]["alt"] = _open_alt(top)
-	if town.count("store") > 0 or town.plot_owned:
-		var pickup=VL.STOREHOUSE
+	if (town.count("store") > 0 or town.plot_owned) and (not main.standalone or town.storage_sites):
+		var pickup=town.storage_sites[0] if main.standalone else VL.STOREHOUSE
 		for site in town.storage_sites:
 			if at.distance_to(site)<at.distance_to(pickup): pickup=site
-		add.call("store", "Storage  (%d / %d)" % [town.count("store"),town.storage_limit()], pickup, 3.4, 0.0, story.open_storehouse, 0.4)
+		var inside=town.count("store")
+		var label="Storage  (%d / %d)" % [inside,town.storage_limit()]
+		if main.standalone:
+			label="Storage  (%d / %d used • %d inside)" % [town.storage_used(),town.storage_limit(),inside]
+		add.call("store", label, pickup, 3.4, 0.0, story.open_storehouse, 0.4)
 		if town.count("store") > 0 and not out.is_empty() and out[-1].key == "store": out[-1]["alt"] = _open_alt(int(town.crates_at("store")[-1].id))
 	if town.plot_owned and VL.FIELD.grow(2.0).has_point(at):
 		_field(at, add)

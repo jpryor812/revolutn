@@ -1,6 +1,7 @@
 extends RefCounted
 ## Journal rows share the commerce panel's navigation, focus, and paper style.
 ## Drafts belong to the open journal. Only submitted prices reach the save.
+const Supply=preload("res://scripts/overhead/supply_book.gd")
 const House=preload("res://scripts/town/auction_house.gd")
 const Preview=preload("res://scripts/overhead/investment_preview.gd")
 const GOLD=Color("855113")
@@ -10,10 +11,6 @@ const RED=Color("9c3022")
 
 static func price(cents) -> String:
 	return "$%.2f"%(cents/100.)
-
-static func date(minute:float) -> String:
-	var m=roundi(minute)
-	return "Day %d, %02d:%02d"%[m/1440+1,(m/60)%24,m%60]
 
 static func _tab(panel,label:String,key:String,value,selected:=false,locked:=false) -> Dictionary:
 	return {"text":label,"do":panel.set_meta.bind(key,value),"on":selected,"off":locked}
@@ -32,9 +29,22 @@ static func statistics(history:Array, index:int) -> Array:
 		table.append([House.FIRMS[i],str(wins[i]),"%.1f%%"%(discounts[i]/wins[i]) if wins[i] else "—"])
 	return table
 
+static func losses(history:Array) -> Array:
+	var rows=[]
+	if history.is_empty(): return rows
+	var batch=history.front()
+	for result in batch.results:
+		if not result.mine or result.winner==0: continue
+		if not rows: rows.append({"band":"Unsuccessful bids   /   Day %d"%batch.day,"alert":true})
+		var verdict=result.reason if result.reason else "No award"
+		if result.winner>0: verdict="%s won at %s"%[House.FIRMS[int(result.winner)],price(result.winning)]
+		rows.append({"line":"#%d   %s   •   %d crates"%[result.id,result.city,result.crates],"value":verdict,"color":RED})
+		rows.append({"say":"Your bid %s   •   %s   •   Closed"%[price(result.mine),result.strain],"size":12})
+	return rows
+
 static func _history(panel, rows:Array, history:Array) -> void:
 	if history.is_empty():
-		rows.append({"say":"No bids have closed yet. Results appear here at 11:59 pm."})
+		rows.append({"say":"No bids have closed yet. Results appear after the daily close."})
 		return
 	var index=clampi(panel.get_meta("bid_round",0),0,history.size()-1)
 	var batch=history[index]
@@ -69,7 +79,15 @@ static func outlook(t, orders:Array) -> Dictionary:
 		var job=o.duplicate(true)
 		if sim.trade.award(job): pending_ids.append(job.id)
 		else: rejected.append(job.id)
-	var plan=sim.trade.capacity_plan()
+	# Demand checks use the disposable town. Route allocations use the
+	# live town's state-keyed forecast cache so revisiting a quote is cheap.
+	var accepted=orders.filter(func(o):return o.id in pending_ids)
+	# With a single order the bid amount cannot influence its own departure.
+	# Reuse that voyage while editing the price, and calculate the payout
+	# below from the actual quote. Multi-order forecasts still use real prices.
+	if accepted.size()==1 and t.trade.open_contracts().is_empty() and accepted[0].has("max_cents"):
+		accepted[0]=House.contract(accepted[0],int(accepted[0].max_cents))
+	var plan=t.trade.project(0,accepted).plan
 	var missed=0
 	var other=0
 	for key in plan:
@@ -87,7 +105,7 @@ static func _warning(rows:Array, result:Dictionary, count:int) -> void:
 	rows.append({"say":line+"   •   "+(", ".join(issues) if issues else "All shipments covered at projected rates."),
 		"color":RED if issues else BLUE})
 
-static func _editor(panel,rows:Array,o:Dictionary,draft:Dictionary,pending:Array) -> void:
+static func _editor(panel,rows:Array,o:Dictionary,draft:Dictionary,result:Dictionary,count:int) -> void:
 	var t=panel.office.town
 	var id=int(o.id)
 	var cents=int(draft.cents)
@@ -102,12 +120,7 @@ static func _editor(panel,rows:Array,o:Dictionary,draft:Dictionary,pending:Array
 		edits.append(_tab(panel,("−" if delta<0 else "+")+price(absi(delta)),"bid_draft",{"id":id,"cents":next},false,cents==next))
 	edits.append(_tab(panel,"Max","bid_draft",{"id":id,"cents":o.max_cents},false,cents==o.max_cents))
 	rows.append({"buttons":edits})
-	var orders=pending.filter(func(job):return job.id!=id)
-	orders.append(House.contract(o,cents))
-	var order_ids=t.civic.auctions.map(func(lot):return int(lot.id))
-	orders.sort_custom(func(a,b):return order_ids.find(a.id)<order_ids.find(b.id))
-	var result=outlook(t,orders)
-	_warning(rows,result,orders.size())
+	_warning(rows,result,count)
 	var fit=result.plan.get(id,{})
 	if id in result.rejected:
 		rows.append({"say":"Shared demand is already committed. Check the market before bidding.","color":RED})
@@ -116,7 +129,7 @@ static func _editor(panel,rows:Array,o:Dictionary,draft:Dictionary,pending:Array
 		if t.trade.convoy(o,int(o.crates)).is_empty(): text="Need a convoy with %d spaces   •   %s"%[o.crates,t.trade.requirement(o)]
 		rows.append({"say":text+"   •   Check Fleet and Production.","color":RED})
 	elif fit.get("eta",0)>0:
-		rows.append({"say":"Expected sailing %s   •   Payment %s"%[date(fit.first),date(fit.eta)],"color":GREEN})
+		rows.append({"say":"Expected sailing %s   •   Payment %s"%[t.trade.sailing_date(fit.first),t.trade.sailing_date(fit.eta)],"color":GREEN})
 	rows.append({"say":"If the full load is missed, the penalty is $%d. A winning bid cannot be cancelled."%ceili(cents*o.crates/1000.),"size":13,"color":GOLD})
 	rows.append({"buttons":[{"text":("Update bid   " if o.bid_cents else "Submit bid   ")+price(cents),"on":true,
 		"do":_submit.bind(panel,id,cents)},_tab(panel,"Close quote","bid_draft",{})]})
@@ -132,29 +145,43 @@ static func rows(panel) -> Array:
 		_history(panel,output,history)
 		return output
 	var pending=House.pending(t)
-	output.append({"band":"Competitive bids   /   %d submitted   •   Close %s"%[pending.size(),date(t.day*1440.-1.)]})
-	output.append({"say":"Lowest price wins. Ties are drawn at close. Edit or withdraw in $0.05 steps until 11:59 pm. All wins bind, even beyond your planning limit. Missing cargo costs 10% of its agreed value."})
+	output.append({"band":"Competitive bids   /   %d submitted   •   Close %s"%[pending.size(),t.trade.sailing_date(t.day*1440.-1.)]})
+	output.append({"say":"Lowest price wins. Ties are drawn at close. Edit or withdraw in $0.05 steps before the daily close. All wins bind, even beyond your planning limit. Missing cargo costs 10% of its agreed value."})
 	if history: output.append({"say":"Last close   •   %d wins. Open Bid history to compare prices."%history.front().wins,"color":GREEN})
+	output.append_array(losses(history))
 	if panel.get_meta("bid_notice_day",-1)==t.day: output.append({"say":panel.get_meta("bid_notice"),"color":BLUE})
 	if not t.civic.get("shipping",false):
 		output.append({"say":"Restore the grove to open the dock and start bidding."})
 		return output
 	var lots=t.civic.get("auctions",[])
 	if not lots:
-		output.append({"say":"The first passed orders arrive tomorrow. Check Shipping for your private buyers."})
+		output.append({"say":"No competitive offers today. Check Shipping for your private buyers."})
 		return output
 	var draft=panel.get_meta("bid_draft",{})
 	if draft and not lots.any(func(o):return o.id==draft.id): draft={}
-	if pending and not draft: _warning(output,outlook(t,pending),pending.size())
+	var submitted=outlook(t,pending) if pending else {}
+	if pending and not draft: _warning(output,submitted,pending.size())
+	var sequence=lots.map(func(lot):return int(lot.id))
 	var expanded=panel.get_meta("bid_show_all",false)
 	for o in lots.slice(0,lots.size() if expanded else 8):
 		var id=int(o.id)
 		output.append({"band":"#%d   /   %s   •   %d × %s   •   Max %s"%[id,o.city,o.crates,o.strain,price(o.max_cents)]})
 		output.append({"line":"%s   •   Passed by %s"%[o.buyer,House.FIRMS[int(o.passed_by)]],
 			"value":"Your bid "+price(o.bid_cents) if o.bid_cents else ("Ineligible" if not o.passed_by else "No bid"),"color":BLUE if o.bid_cents else GOLD})
-		output.append({"say":"%s   •   Sail by %s   •   Paid by %s"%[t.trade.requirement(o),date(t.trade.last_sailing(o)),date(o.due)],"size":13})
-		if not o.passed_by: continue
-		if draft.get("id",0)==id: _editor(panel,output,o,draft,pending)
+		output.append({"say":"%s   •   Sail by %s   •   Paid by %s"%[t.trade.requirement(o),t.trade.sailing_date(t.trade.last_sailing(o)),t.trade.sailing_date(o.due)],"size":13})
+		var editing=draft.get("id",0)==id
+		var cents=int(draft.cents if editing else (o.bid_cents if o.bid_cents else o.max_cents))
+		var job=House.contract(o,cents)
+		if not o.passed_by:
+			output.append(Supply.calendar(t,job,{"reason":"","eta":0},"Passed to rivals   •   No shipment or payout for you"))
+			continue
+		var orders=pending.filter(func(other):return other.id!=id)
+		orders.append(job)
+		orders.sort_custom(func(a,b):return sequence.find(a.id)<sequence.find(b.id))
+		var result=submitted if o.bid_cents and not editing else outlook(t,orders)
+		var fit=result.plan.get(id,{"reason":"Demand already filled","eta":0})
+		output.append(Supply.calendar(t,job,fit,"If awarded at %s per crate"%price(cents)))
+		if editing: _editor(panel,output,o,draft,result,orders.size())
 		else:
 			var quote={"id":id,"cents":o.bid_cents if o.bid_cents else o.max_cents}
 			var actions=[_tab(panel,"Edit bid" if o.bid_cents else "Review & bid","bid_draft",quote)]

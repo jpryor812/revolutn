@@ -1,4 +1,5 @@
 extends RefCounted
+const DAYS=7
 ## Shared operations and shipping view. All projections are disposable.
 const Production=preload("res://scripts/overhead/production.gd")
 const Freight=preload("res://scripts/town/freight.gd")
@@ -58,17 +59,17 @@ static func forecast(panel):
 	var pending=Auction.pending(t)
 	var offset=panel.outlook_start
 	var include_bids=panel.include_bids and not pending.is_empty()
-	var projection=t.trade.project(offset+6,pending if include_bids else [])
+	var projection=t.trade.project(offset+DAYS,pending if include_bids else [])
 	var controls=[]
 	if pending:
 		controls.append(Production.action("Signed only",panel.change_projection.bind(false,offset),not include_bids))
 		controls.append(Production.action("If all my bids win",panel.change_projection.bind(true,offset),include_bids))
-	if offset: controls.append(Production.action("‹ Earlier",panel.change_projection.bind(include_bids,offset-6)))
-	if offset<24: controls.append(Production.action("Later ›",panel.change_projection.bind(include_bids,offset+6)))
+	if offset: controls.append(Production.action("‹ Earlier",panel.change_projection.bind(include_bids,offset-DAYS)))
+	if offset<4*DAYS: controls.append(Production.action("Later ›",panel.change_projection.bind(include_bids,offset+DAYS)))
 	var header=["Crates"]
 	var lines=[]
 	for spec in ROWS: lines.append([spec[0]])
-	for i in range(offset,offset+6):
+	for i in range(offset,offset+DAYS):
 		var day=projection.daily[i]
 		header.append("Day %d"%(t.day+i))
 		for j in ROWS.size():
@@ -82,17 +83,35 @@ static func forecast(panel):
 		{"buttons":controls},Production.table(header,lines),
 		{"say":"Today begins at the current stock count. Parentheses show unmet crates at the last safe sailing. Estimates assume current staffing and uninterrupted routes.","size":12}]
 
+static func calendar(t,o,plan,title="") -> Dictionary:
+	var ship=[]
+	var pay=[]
+	ship.resize(DAYS)
+	pay.resize(DAYS)
+	ship.fill(0)
+	pay.fill(0)
+	for sail in plan.get("ships",{}):
+		var k=floori(float(sail)/1440.)+1-t.day
+		if k>=0 and k<DAYS: ship[k]+=int(plan.ships[sail])
+	if o.has("departure") and floori(float(o.departure)/1440.)+1==t.day and ship[0]==0:
+		ship[0]=int(o.get("shipped",o.crates))
+	var good=plan.reason==""
+	if good and plan.eta>0:
+		var k=floori(float(plan.eta)/1440.)+1-t.day
+		if k>=0 and k<DAYS: pay[k]+=t.trade.total(o)-int(o.get("paid",0))
+	return {"days":true,"title":title,"sub":plan.reason,"ship":ship,"pay":pay,"good":good}
+
 static func manifest(t):
 	var tr=t.trade
 	var rows=[{"band":"Departures   /   %d of %d planned   •   %d waiting"%[tr.planned().size(),tr.slots(),tr.waiting().size()]}]
-	var plan=tr.project().plan
-	for o in tr.planned()+tr.waiting():
+	var plan=tr.project(DAYS).plan
+	for o in tr.open_contracts():
 		var fit=plan[o.id]
 		var queued=o in tr.waiting()
-		var action=Production.action("Load first",tr.set_loading.bind(o.id),tr.loading==o.id,queued)
+		var action=Production.action("At sea" if o.has("departure") else "Load first",tr.set_loading.bind(o.id),tr.loading==o.id,queued or o.has("departure"))
 		var status="Waiting for a slot" if queued else "%d crates"%o.crates
 		rows.append(Production.section("#%d   %s"%[o.id,o.city],status,action))
-		rows.append({"say":fit.reason if fit.reason else tr.terms(o,fit),"size":13})
+		rows.append(calendar(t,o,fit,tr.terms(o,fit)))
 	rows.append({"band":"Fleet   /   $%d daily upkeep"%tr.daily_cost(tr.now())})
 	var boats=[]
 	for i in tr.boats():
@@ -100,8 +119,8 @@ static func manifest(t):
 		var voyages=tr.voyages.filter(func(v):return v.hull==i)
 		var v=voyages[0] if voyages else {}
 		var stage=v.city if v else "Docked" if tr.in_service(i,tr.now()) else "Laid up"
-		boats.append(["#%d   %s"%[i+1,kind.capitalize()],stage,"%d / %d"%[v.get("good",0),tr.hold_size(kind)],Production.exact(v.arrive) if v else "—"])
+		boats.append(["#%d   %s"%[i+1,kind.capitalize()],stage,"%d / %d"%[v.get("good",0),tr.hold_size(kind)],tr.sailing_date(v.arrive) if v else "—"])
 	rows.append(Production.table(["Ship","Position","Load","Return"],boats))
-	for v in tr.receipts: rows.append({"line":"%s   /   %d by rail"%[v.city,v.good],"value":Production.exact(v.arrive)})
+	for v in tr.receipts: rows.append({"line":"%s   /   %d by rail"%[v.city,v.good],"value":tr.sailing_date(v.arrive)})
 	if not tr.open_contracts(): rows.append({"say":"No cargo committed. Open Shipping for private offers or Competitive bids for public buyers."})
 	return rows

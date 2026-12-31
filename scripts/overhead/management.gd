@@ -31,9 +31,7 @@ func toggle_panel():
 		panel.hide()
 		return
 	var target=main.campaign.section
-	if main.standalone and panel.page in ["Build","Villages","Defense"]:
-		target=panel.page
-	elif target not in panel.TABS or (main.standalone and target=="Missions"):
+	if main.standalone or target not in panel.TABS:
 		target="Ledger"
 	panel.open(target)
 
@@ -102,7 +100,7 @@ func enter() -> void:
 	camera.fov = start_fov
 	camera.current = true
 	panel.hide()
-	set_speed(1)
+	set_speed(0 if main.standalone else 1)
 	flight = FLIGHT
 	note = ""
 	desk.refresh()
@@ -150,7 +148,18 @@ func focus_at(at: Vector3) -> void:
 	center = at
 	distance = clampf(distance, 36, 66)
 
+func has_landmark(key: String) -> bool:
+	if main.standalone:
+		if key=="Warehouse": return not town.storage_sites.is_empty()
+		if key=="Cart": return world.traffic.first_cart()!=null
+	return true
+
 func location(key: String) -> Vector3:
+	if main.standalone:
+		if key=="Warehouse" and town.storage_sites: return world._store_at()
+		if key=="Cart":
+			var cart=world.traffic.first_cart()
+			if cart: return cart.global_position
 	if key == "Cart" and town.cart.built:
 		return world.cart_node.global_position
 	return VL.at(landmarks[key], main.world.terrain.ground_height)
@@ -209,6 +218,9 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if building and build.navigate(event.physical_keycode):
 			desk.choose(0)
+			get_viewport().set_input_as_handled()
+			return
+		if main.standalone and event.physical_keycode in [KEY_SPACE,KEY_0,KEY_1,KEY_2,KEY_3]:
 			get_viewport().set_input_as_handled()
 			return
 		match event.physical_keycode:
@@ -311,7 +323,12 @@ func select_at(at: Vector2) -> void:
 		inspect("Field",nearest.i)
 		return
 	for key in landmarks:
-		if local.distance_to(landmarks[key]) < 7.:
+		if not has_landmark(key): continue
+		var spot: Vector2=landmarks[key]
+		if main.standalone and key in ["Warehouse","Cart"]:
+			var site=location(key)
+			spot=VL.RL.to_local(site.x,site.z)
+		if local.distance_to(spot) < 7.:
 			inspect(key)
 			return
 	for hut in VL.HUTS:
@@ -350,7 +367,9 @@ func inspect(key: String, index := -1) -> void:
 	match key:
 		"Crew": panel.open("Hiring")
 		"Field": panel.field(index)
-		"Cart": main.story.open_cart()
+		"Cart":
+			if main.standalone: panel.open("Logistics")
+			else: main.story.open_cart()
 		"Warehouse": panel.open("Shipping")
 		"Workshop": message("Walk to the workbench and press E to craft.")
 		"Plaza": main.story.talk_elder()

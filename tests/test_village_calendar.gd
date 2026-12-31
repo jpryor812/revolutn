@@ -27,20 +27,25 @@ func play():
 	var league = game.league
 	var clock = game.clock
 	var raid = main.town_world.raid
+	t.assign(t.with_job("shipper")[0].id,"scout")
 	game.send("Village")
 	var load_key = InputEventKey.new()
 	load_key.pressed = true
 	load_key.physical_keycode = KEY_F8
 	main.management._input(load_key)
-	check(not game.state.scout and game.can_send() and t.money==900 and not main.management.active,"F8 from management reverses an unsaved scouting order")
+	check(not game.state.scout and not game.can_send() and t.money==900 and not main.management.active,"F8 from management reverses an unsaved scouting order")
 	check(not t.civic.get("bay","") and t.civic.partners==0 and t.civic.dividend_pct==0,"No automatic fishing partner or export charge")
 	t.book(5000,"finds","Cover payroll for the calendar test")
+	t.assign(t.with_job("shipper")[0].id,"scout")
 	for day in range(1,8):
-		clock.skip_to(6)
+		check(not game.state.get("reviewed",[]) and game.planning(),"Fresh decisions each morning")
+		main.day.toggle_sim()
+		check(main.management.panel.page=="Build","T opens the first daily decision")
+		main.day.toggle_sim()
+		check(main.management.panel.page=="Hiring","Skip to hiring without building")
 		var kind = "Village" if day%2 else "Specialist"
 		var available = game.options(kind).size()
 		game.send(kind)
-		clock.skip_to(11)
 		check(clock.day==day and not game.state.scout and game.options(kind).size()<available,"Scout returns on day %d"%day)
 		if day==1:
 			var v = league.s.villages[0]
@@ -48,12 +53,13 @@ func play():
 			game.pledge(v)
 		if day==2:
 			check(game.warning_minutes()>=180 and league.force_size()==10 and t.civic.dividend_pct>0,"A working pact adds early warning, export share and a harder next pledge")
-		clock.skip_to(22)
-		check(main.day.warned and not game.can_send(),"Watch closes scouting on day %d"%day)
+		var before=Time.get_ticks_msec()
+		game.end_day()
+		print("Day ",day," resolved to raid in ",Time.get_ticks_msec()-before," ms")
+		check(raid.active and not game.can_send(),"Watch closes scouting on day %d"%day)
 		game.lanterns.update(main,0.)
 		var red = game.lanterns.lamps.filter(func(lamp):return lamp.light.light_color==game.lanterns.RED)
 		check(red.size()==2 and red.all(func(lamp):return lamp.route==("road" if day%2 else "dock")),"Only the threatened approach lights red")
-		clock.skip_to(23)
 		check(raid.active and raid.river==(day%2==0),"Correct route on night %d"%day)
 		if day==4: check(raid.soldiers.any(func(row):return row.kind=="thief"),"A thief joins the dock attack")
 		for i in 360:
@@ -66,7 +72,6 @@ func play():
 			check(false,"Defense still active after knockouts")
 			quit(1)
 			return
-		clock.skip_to(24)
 		for i in 3: await process_frame
 		check(t.paid_day==day and game.state.closed==day and game.state.streak==day,"Close and credit night %d exactly once"%day)
 	check(league.s.villages.any(func(v):return v.has("last_visit")),"Rival envoys negotiate without a player expedition")

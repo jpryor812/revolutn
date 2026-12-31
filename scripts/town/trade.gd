@@ -678,14 +678,23 @@ func pay_day(c: Dictionary) -> int:
 ## "Ships Day 2 (midnight)   •   Paid Day 3". With a plan (capacity_plan) that works out, these are the days
 ## the crates will really go and the money really comes, as in the table under it and in the Ledger. The
 ## buyer's deadline is added only when it's later. Without one: "Ship by Day 3 (midnight)   •   Paid Day 4".
+func sailing_date(at:float) -> String:
+	if town.civic.has("estate"): return "Day %d"%(1+floori(at/1440.))
+	return preload("res://scripts/ui/paper.gd").when(at)
+
+# Private bids expire at an exclusive boundary. A midnight expiration means
+# the offer must be signed during the preceding planning turn.
+func sign_by(expires:float) -> String:
+	if town.civic.has("estate"): return "Day %d"%ceili(expires/1440.)
+	return sailing_date(expires)
+
 func terms(c: Dictionary, plan := {}) -> String:
 	if charter():
-		var paper=preload("res://scripts/ui/paper.gd")
 		if c.has("departure"):
-			return "Sailed %s • Return %s"%[paper.when(c.departure),paper.when(c.return_at)]
+			return "Sailed %s • Return %s"%[sailing_date(c.departure),sailing_date(c.return_at)]
 		if plan.get("eta",0)>0 and plan.get("left",1)==0:
-			return "Sail %s • Return %s"%[paper.when(plan.first),paper.when(plan.eta)]
-		return "Last sailing %s • Due %s"%[paper.when(last_sailing(c)),paper.when(Charter.due(self,c))]
+			return "Sail %s • Return %s"%[sailing_date(plan.first),sailing_date(plan.eta)]
+		return "Last sailing %s • Due %s"%[sailing_date(last_sailing(c)),sailing_date(Charter.due(self,c))]
 	if plan.get("reason", "-") == "" and float(plan.get("eta", 0)) > 0.0:
 		var days: Array = plan.ships.keys().map(func(sail): return floori(float(sail) / 1440.0) + 1)
 		days.sort()
@@ -1074,17 +1083,29 @@ func daily_yield(n: int) -> Array:
 			born += town.growth_period(q) if born<q.get("fed_until",0) else town.grow_minutes()
 	return out
 
-func project(days:=6,hypothetical:Array=[],hulls:=fleet(),deliveries:Array=[]) -> Dictionary:
+func project(days:=6,hypothetical:Array=[],hulls:=fleet(),deliveries:Array=[],route_export:=false) -> Dictionary:
 	# A cache hit must depend on state, not only on the time. A signature,
 	# reroute, crate opened or ship purchase can happen with time paused.
-	var version:=hash([now(),town.civic,town.crates,town.people,town.plots,town.storage_sites,town.reserve,
+	var state:Dictionary=town.civic.duplicate()
+	# Merely reading the journal must not invalidate every simulated order.
+	state.erase("read_tabs")
+	state.erase("journal_guide")
+	state.erase("briefing")
+	# Sealed offers affect the route simulation only when the caller adds
+	# them to hypothetical orders. Editing a bid keeps signed forecasts hot.
+	state.erase("auctions")
+	state.erase("bid_history")
+	if state.has("estate"):
+		state.estate=state.estate.duplicate()
+		state.estate.erase("reviewed")
+	var version:=hash([now(),state,town.crates,town.people,town.plots,town.storage_sites,town.reserve,
 		town.auto_cart,town.money,town.alarm,town.owed,town.cart,loading,contracts,voyages,receipts,owned,spot_today])
 	if version!=_projection_version:
 		_projection_cache.clear()
 		_projection_version=version
-	var key:=hash([days,hypothetical,hulls,deliveries])
+	var key:=hash([days,hypothetical,hulls,deliveries,route_export])
 	if not _projection_cache.has(key):
-		_projection_cache[key]=Forecast.run(self,days,hypothetical,hulls,deliveries)
+		_projection_cache[key]=Forecast.run(self,days,hypothetical,hulls,deliveries,route_export)
 	return _projection_cache[key].duplicate(true)
 
 func capacity_plan(candidate:Dictionary={}, hulls:Array=fleet(), report:Array=[], days:=0, manifest:Array=[], trial_deliveries:Array=[]) -> Dictionary:

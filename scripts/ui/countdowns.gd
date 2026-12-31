@@ -24,6 +24,10 @@ func bind_day(day:Node) -> void:
 
 ## rows: [{title, left (game minutes), why, red}]
 func show_rows(rows: Array,day:Node) -> void:
+	if day.home_defense():
+		sim.hide()
+		for row in _rows: row[0].hide()
+		return
 	var running:bool=day.simulating()
 	var target:Dictionary=day.event_target(rows)
 	var title:String=day.sim_target if running else target.name

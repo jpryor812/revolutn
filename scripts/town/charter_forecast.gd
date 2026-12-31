@@ -101,8 +101,9 @@ static func _reason(tr,o,row) -> String:
 		return "Need a dock cart and an available farmer" if tr.town.civic.has("estate") else "No driver • assign a farmer to a vehicle on the dock route"
 	return "Check available ships, drivers and dock access"
 
-static func run(source, days:int, trials:Array, hulls:Array, deliveries:Array) -> Dictionary:
+static func run(source, days:int, trials:Array, hulls:Array, deliveries:Array, route_export:=false) -> Dictionary:
 	var t=_clone(source.town,hulls)
+	if route_export: t.route_harvest(false)
 	var tr=t.trade
 	var plan:={}
 	var daily:=[]
@@ -145,7 +146,13 @@ static func run(source, days:int, trials:Array, hulls:Array, deliveries:Array) -
 	var received:={}
 	for o in orders: received[o.id]=_net_received(o)
 	var detailed:bool=not t.civic.get("shops",{}).is_empty() or not t.civic.get("routes",{}).is_empty() or not t.field_farmers().is_empty()
+	# With no warehouse or staged stock, no shipment can be assembled.
+	# Avoid simulating days of fruit production for each impossible offer.
+	if days==0 and t.storage_limit()==0 and not t.storage_used() and trial.is_empty(): horizon=start
+	# A quote only needs allocation and the return date, which are final at
+	# departure. Inventory forecasts still simulate every requested day.
 	while at<horizon:
+		if at>=(origin-1+days)*1440. and orders.all(func(o):return plan[o.id].left<=0 or at>tr.last_sailing(o)): break
 		preload("res://scripts/town/job_training.gd").advance(t,at-previous)
 		var day:=1+floori(at/1440.)
 		if day!=current_day:

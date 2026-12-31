@@ -11,6 +11,7 @@ var popup:PanelContainer
 var explanation=""
 var pending=0
 var as_of=0.
+var cached_preview={}
 
 func configure(panel,request):
 	journal=panel
@@ -40,7 +41,7 @@ func schedule():
 	if is_instance_valid(journal.comparing): journal.comparing.dismiss()
 	journal.comparing=self
 	var ticket=pending
-	await get_tree().create_timer(.20,true,false,true).timeout
+	await get_tree().create_timer(.40 if journal.estate_journal else .20,true,false,true).timeout
 	if ticket!=pending or not is_visible_in_tree(): return
 	show_comparison()
 
@@ -68,7 +69,7 @@ static func snapshot(t):
 	var sim=Town.new()
 	for field in ["day","minute","money","plot_owned","suckers","reserve","auto_cart","alarm","owed","paid_day","guns_needed","_next_crate"]:
 		sim.set(field,t.get(field))
-	for field in ["people","plots","crates","civic","towers","cart","ledger","crafted"]:
+	for field in ["people","plots","crates","civic","towers","cart","ledger","crafted","storage_sites"]:
 		sim.set(field,t.get(field).duplicate(true))
 	for field in ["rep","loading","spot_today","_sailed_day","_next_id","_offered_day"]:
 		sim.trade.set(field,t.trade.get(field))
@@ -77,11 +78,14 @@ static func snapshot(t):
 	return sim
 
 static func metrics(panel,t):
-	var f=Production.forecast(t)
+	# Hovering should never run two new supply simulations in the turn-based
+	# game. Compare direct changes here and keep voyage timing on the cards.
+	var planning=t.civic.has("estate")
+	var f={} if planning else Production.forecast(t)
 	var harvest=0
 	for q in t.minded_plants():
 		if t.person(q.minder).get("state","")!="bonked": harvest+=t.yield_next_day(q)
-	var profits=panel.ledger(t,f.plan).profit
+	var profits=[] if planning else panel.ledger(t,f.plan).profit
 	var daily=0.
 	for v in profits: daily+=v
 	var tr=t.trade
@@ -115,8 +119,8 @@ static func metrics(panel,t):
 		if minutes>0 and is_finite(minutes): daily_pickup+=floori(Freight.capacity(rig)*1440./minutes)
 	var paid=0
 	for o in tr.open_contracts():
-		if f.plan[o.id].left==0: paid+=tr.total(o)-o.get("paid",0)
-	return {
+		if planning or f.plan[o.id].left==0: paid+=tr.total(o)-o.get("paid",0)
+	var values={
 		"Home plots":t.capacity(),"Crates / harvest":t.yield_size(),"Reserve":t.reserve,
 		"Vehicle slots":slots,"Vehicle upkeep / day":upkeep,"Drivers":drivers,"Haul limit / day":daily_pickup,
 		"Order slots":tr.slots(),"Gross due on full orders":paid,
@@ -126,9 +130,16 @@ static func metrics(panel,t):
 		"Storage capacity":t.storage_limit(),"Export window":Production.duration(tr.export_age({})/t.storage_rate()),
 		"Storage life":Production.duration(tr.shelf_minutes()/t.storage_rate()),
 		"Fruit aging at sea":"%d%%"%roundi(tr.sea_ageing()*100),
-		"Fleet capacity":capacity,"Fleet / day":tr.daily_cost(tr.next_sailing()),
-		"Next shipment":f.ready[1],"Contract shortage":f.risk,
-		"Est. profit / day":snappedf(daily/profits.size(),.01)}
+		"Fleet capacity":capacity,"Fleet / day":tr.daily_cost(tr.next_sailing())}
+	if planning:
+		values.erase("New orders after 15m")
+		values["New order bonus"]=sales
+		values["Scouts"]=t.with_job("scout").size()
+	else:
+		values["Next shipment"]=f.ready[1]
+		values["Contract shortage"]=f.risk
+		values["Est. profit / day"]=snappedf(daily/profits.size(),.01)
+	return values
 
 static func compare(panel,request):
 	var sim=snapshot(panel.office.town)
@@ -292,27 +303,31 @@ static func compare(panel,request):
 	for key in before:
 		if key in keep or before[key]!=after[key]:
 			rows.append([key,before[key],after[key]])
-	var delta=after["Est. profit / day"]-before["Est. profit / day"]
+	var delta=after.get("Est. profit / day",0)-before.get("Est. profit / day",0)
 	var note=""
 	if cost>0 and delta>0 and kind!="cancel":
 		note="Cost recovered in about %.1f days only if the forecast gain repeats."%(cost/delta)
 	if kind=="shop": note="Example with a level 1 seller and sufficient stock, before wages and fines. The shop starts unstaffed."
 	if kind=="bid": note="Assumes the offered price wins. Stock and rival bids can change before close."
-	if kind=="sign" and after["Contract shortage"]>0: note="At risk. Forecast excludes full payment for short orders."
+	if kind=="sign" and after.get("Contract shortage",0)>0: note="At risk. Forecast excludes full payment for short orders."
 	if kind=="vehicle": note="Donkey carts use an available farmer automatically. All drivers keep their growth bonus." if sim.civic.has("estate") else "No trips until a farmer is assigned. Driver wages are already in payroll."
 	if kind=="expand": note="The plots start empty. Each new tree uses a seed crate."
 	if kind=="market": note="New buyers depend on shared demand. Future offers are excluded."
 	return {"title":title,"rows":rows,"cost":cost,"note":note}
 
 static func display(key,v):
-	if key=="New orders after 15m": return "+%d%%"%v
+	if key in ["New orders after 15m","New order bonus"]: return "+%d%%"%v
 	if key in ["Cash","Gross due on full orders","Vehicle upkeep / day","Staff wages / day","Fleet / day","Est. profit / day"]:
 		return ("−" if v<0 else "")+Town.wage_text(absf(v))
 	return str(v)
 
 func make_panel(original:String) -> PanelContainer:
 	if change.is_empty() or not is_instance_valid(journal): return null
-	var result=compare(journal,change)
+	# Standalone controls are recreated on any change to the plan. Hovering
+	# the same control again need not simulate the purchase a second time.
+	if cached_preview.is_empty() or not journal.estate_journal:
+		cached_preview=compare(journal,change)
+	var result=cached_preview
 	if result.is_empty(): return null
 	var panel=PanelContainer.new()
 	panel.add_theme_stylebox_override("panel",Paper.sheet(Color("fff8e6"),Color("175446"),2,12,5))
@@ -339,7 +354,7 @@ func make_panel(original:String) -> PanelContainer:
 			else: cell.size_flags_horizontal=SIZE_EXPAND_FILL
 			grid.add_child(cell)
 	stack.add_child(HSeparator.new())
-	for line in [original,result.note,"Daily profit averages today and four forecast days. Excludes upfront costs and future offers."]:
+	for line in [original,result.note,"See Shipping for shipments and payments." if journal.estate_journal else "Daily profit averages today and four forecast days. Excludes upfront costs and future offers."]:
 		if line=="" or line=="Compare before deciding": continue
 		var note=Paper.label(line,12,Color("655942"),ThemeDB.fallback_font,true)
 		note.custom_minimum_size.x=345

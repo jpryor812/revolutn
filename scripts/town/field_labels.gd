@@ -77,6 +77,9 @@ func paint() -> void:
 	for q in town.plants():
 		var at := VL.at(q.pos)
 		at.y = float(q.get("y",at.y)) + float(q.get("canopy",1.0)) + .32
+		if main.standalone:
+			if q.stage==3: marker(at,"Ripe",gold,"ripe")
+			continue
 		var left := ceili(town.minutes_left(q))
 		var label := "%d:%02d" % [left/60,left%60]
 		if main.survivor.global_position.distance_to(at)<12:
@@ -85,10 +88,10 @@ func paint() -> void:
 	for p in town.present():
 		if not game.world.bodies.has(p.id): continue
 		var at: Vector3 = game.world.bodies[p.id].global_position + Vector3.UP*2.5
-		if p.job in ["logger","miner"] and p.hired:
+		if not main.standalone and p.job in ["logger","miner"] and p.hired:
 			var minutes := ceili(town.lumber_left(p))
 			marker(at,("Wood " if p.job=="logger" else "Ore ")+"%d:%02d" % [minutes/60,minutes%60])
-		elif not p.task.is_empty() and not p.moving and p.state in ["planting","tending","harvesting","lifting","loading","stowing"]:
+		elif not main.standalone and not p.task.is_empty() and not p.moving and p.state in ["planting","tending","harvesting","lifting","loading","stowing"]:
 			marker(at,"%ds" % ceili(p.task.left))
 		elif game.request_for(p.id) != "" and not main.management.active:
 			marker(at,"!",gold)
@@ -98,6 +101,7 @@ func paint() -> void:
 	for key in keys:
 		if main.management.active:
 			marker(VL.at(town.towers[key].pos)+Vector3.UP*5.0, "Tower %d" % (keys.find(key)+1),gold)
+		if main.standalone: continue
 		var tree: Vector2 = town.towers[key].tree
 		var left := ceili(game.fruit_left(key))
 		marker(VL.at(tree)+Vector3.UP*3.5,"%d:%02d" % [left/60,left%60],Color.WHITE,"ripe" if left==0 else "")

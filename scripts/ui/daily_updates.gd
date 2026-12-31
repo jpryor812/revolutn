@@ -207,7 +207,10 @@ func suggestions() -> Array:
 	var co: Node = main.company
 	var d: Node = main.day
 	# When the soldiers come.
-	if main.story.has("raid_1"):
+	if main.standalone:
+		out.append(_task(main.estate.forecast(), "Missions"))
+		if main.estate.can_send(): out.append(_task("Dispatch scouts from M → Scouts.", "Missions"))
+	elif main.story.has("raid_1"):
 		if d.imminent(): out.append(_task("Soldiers are on the march now. Get home and take cover with your guards.", "Missions"))
 		elif d.countdown()!="": out.append(_task(d.countdown()+" • Troops march at 11 pm. Prepare the plaza.", "Missions"))
 		else: out.append(_task("Search the fallen soldiers: their orders say when the next attack comes."))
@@ -231,13 +234,13 @@ func suggestions() -> Array:
 			out.append(_task("%s needs a staffed research bench." % tree.target, "Lab"))
 	if c.get("shipping", false):
 		if c.get("auctions", []).any(func(o): return o.passed_by != 0 and o.bid_cents == 0):
-			out.append(_task("Open lots close at midnight.", "Sealed bids"))
+			out.append(_task("Submit competitive bids before ending the day." if main.standalone else "Open lots close at midnight.", "Sealed bids"))
 		if not t.trade.offers.is_empty(): out.append(_task("Review new export orders.", "Shipping"))
 		var era := int(c.get("office_era", 0)) + 1
 		if c.has("office_era") and Office.ready(g, era):
 			out.append(_task("Expand to %s for $%d." % [Office.NAMES[era], Office.TERMS[era][0]], "Office"))
 	if g.community.arrival(): out.append(_task("Welcome %s to town." % g.community.arrival(), "Hiring"))
-	if c.get("routes", {}).values().any(func(r): return r.driver == ""):
+	if c.get("routes", {}).values().any(func(r): return r.driver == "" and not (main.standalone and t.Freight.domestic(r))):
 		out.append(_task("Assign a driver to an idle route.", "Logistics"))
 	for group in g.community.structures.values():
 		if group.any(func(obj): return is_instance_valid(obj) and obj.health <= 0):
@@ -262,12 +265,12 @@ func suggestions() -> Array:
 	if idle > 0 and t.plot_owned: out.append(_task("%d resident%s without a job." % [idle, "" if idle == 1 else "s"], "Hiring"))
 	if g.community.points() > 0: out.append(_task("You have %d skill point%s to spend." % [g.community.points(), "" if g.community.points() == 1 else "s"], "Skills"))
 	# Exploring.
-	if co.s.get("invited", false) and co.competition.active:
+	if not main.standalone and co.s.get("invited", false) and co.competition.active:
 		var left: int = 0
 		for k in co.competition.POSTS.size():
 			if not co.competition.visited(k): left += 1
 		if left > 0: out.append(_task("%d outpost%s still unexplored up the north road. Specialists may be waiting. M opens the map." % [left, "" if left == 1 else "s"]))
-	if out.is_empty(): out.append(_task("All's well. Grow, ship and explore."))
+	if out.is_empty(): out.append(_task("Review your defenses and end the day." if main.standalone else "All's well. Grow, ship and explore."))
 	return out
 
 func _draw_list() -> void:

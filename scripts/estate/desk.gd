@@ -8,6 +8,7 @@ var page = "Today"
 
 func show(tab):
 	page = tab
+	game.Turn.visited(game,tab)
 	game.m.management.panel.scroll.scroll_vertical = 0
 
 func rows():
@@ -29,10 +30,8 @@ func rows():
 
 func today(items,m,t,s):
 	var g = m.campaign
-	var idle = m.management.speed==0
-	var speed = "Resume" if idle else "Pause"
 	var night = m.town_world.raid.active or m.day.warned
-	items.append({"band":"DAY %d    /    %s"%[t.day,"Planning paused" if idle else "Village operations"]})
+	items.append({"band":"DAY %d    /    %s"%[t.day,"Defense" if night else "Planning"]})
 	items.append({"line":"Available cash   •   $%d"%t.money,"value":"Payroll due   $%d"%(t.wages_due()+game.league.due())})
 	if s.closed:
 		items.append({"line":"Day %d   •   Cash change"%s.closed,"value":"$%+d"%s.net})
@@ -40,9 +39,10 @@ func today(items,m,t,s):
 		items.append({"say":"Field purchased for $100. Farmers will replant the two empty plots."})
 	else:
 		items.append({"say":"Grove restored   •   16 trees produce 64 crates per day before farmer bonuses."})
-	items.append({"buttons":[P.action(speed,m.management.set_speed.bind(1 if idle else 0)),P.action("Stop" if m.day.waiting else game.fast_target().name,m.day.toggle_sim,false,m.town_world.raid.active or m.management.building),P.action("On foot   Tab",m.management.leave)]})
+	items.append_array(game.Turn.planning_rows(game))
+	items.append({"buttons":[P.action("Next Task   T",game.next_task,true,not game.planning()),P.action("On foot   Tab",m.management.leave),P.action("End Day",game.end_day,false,not game.planning())]})
 	items.append({"band":"NIGHT WATCH    /    "+game.forecast(),"alert":night})
-	items.append({"row":"Protect the flag with %d guards. A larger force attacks every third night."%t.with_job("guard").size(),"buttons":[P.action("Prepare defenses",show.bind("Watch")),P.action("Scout reports" if s.sent==t.day else "Send a scout",show.bind("Scouts")),P.action("Research lab",g.open_tab.bind("Lab"))]})
+	items.append({"row":"Protect the flag with %d guards. End Day runs the supply chain and starts the raid."%t.with_job("guard").size(),"buttons":[P.action("Prepare defenses",show.bind("Watch")),P.action("Scout reports" if s.sent==t.day else "Send a scout",show.bind("Scouts")),P.action("Research lab",g.open_tab.bind("Lab"))]})
 	items.append({"band":"SUPPLY CHAIN    /    %d open orders"%t.trade.open_contracts().size()})
 	var assigned = t.Freight.staffed_routes(t).filter(t.Freight.domestic).size()
 	var fleet = t.trade.boats()
@@ -60,7 +60,7 @@ func today(items,m,t,s):
 	else:
 		items.append({"say":game.hint()})
 		items.append({"buttons":[P.go(g,"Shipping"),P.action("Competitive bids",g.open_tab.bind("Sealed bids")),P.go(g,"Ledger")]})
-	items.append({"say":"M   Village desk     /     L   Journal     /     Space   Pause     /     T   Advance","size":12})
+	items.append({"say":"M   Village desk     /     L   Journal     /     T   Next Task","size":12})
 	if s.history: items.append({"line":s.history[0][0],"value":s.history[0][1]})
 
 func pipeline(activate,stops):
@@ -68,7 +68,7 @@ func pipeline(activate,stops):
 
 func accounts(items,m,t,s):
 	var g = m.campaign
-	items.append({"band":"DAILY ACCOUNTS    /    Settlement at 11:59 pm"})
+	items.append({"band":"DAILY ACCOUNTS    /    Settled after defense"})
 	items.append({"say":"Running costs include wages, upkeep and materials. Cash change also includes construction, borrowing and other investments."})
 	var history = []
 	for d in range(t.day,maxi(0,t.day-7),-1):
@@ -87,34 +87,36 @@ func accounts(items,m,t,s):
 	items.append({"buttons":[P.go(g,"Competition"),P.go(g,"Revolution")]})
 
 func scouts(items,m,t,league,s):
-	var fee = game.PATROL_COST
-	items.append({"band":"SCOUT OFFICE    /    One trip per day"})
-	items.append({"say":"A local guide costs $%d and returns in %d hours. Send them early enough to return before the watch."%[fee,game.SCOUT_HOURS]})
-	if s.scout:
-		items.append({"line":s.news,"value":"Due "+league.ui.when(s.scout.due)})
-		items.append({"buttons":[P.action("Stop" if m.day.waiting else "Advance to report",m.day.toggle_sim)]})
+	var crew=t.with_job("scout")
+	var ready=game.ready_scouts()
+	items.append({"band":"SCOUT OFFICE    /    %d assigned   •   %d ready"%[crew.size(),ready.size()]})
+	items.append({"say":"Each scout finds one village or specialist per day. Reports arrive immediately. Normal daily wages cover the trip."})
+	items.append({"buttons":[P.action("Hire scouts",m.campaign.open_tab.bind("Hiring"))]})
+	if s.news: items.append({"say":s.news})
+	if crew.is_empty():
+		items.append({"say":"Select Scout in a resident’s row under Settlement → Hiring. No radio tower needed."})
+	elif not ready:
+		items.append({"say":"No scouts available. Assign another resident or return tomorrow."})
 	else:
-		if s.news: items.append({"say":s.news})
-		if s.sent==t.day: items.append({"say":"Your guide is resting. The next trip opens tomorrow."})
-		elif not game.can_send(): items.append({"say":"Too late to depart today." if t.money>=fee else "Need $%d for a guide."%fee})
-		for kind in ["Village","Specialist"]:
-			var count = game.options(kind).size()
-			items.append({"row":("Find a new supply partner" if kind=="Village" else "Meet a candidate and pitch your company")+"   •   %d left"%count,"buttons":[P.action("Find "+kind.to_lower()+"    $%d"%fee,game.send.bind(kind),false,not game.can_send() or count==0)]})
+		items.append({"line":"Next scout","value":ready[0].name})
+	for kind in ["Village","Specialist"]:
+		var count = game.options(kind).size()
+		items.append({"row":("Find a new supply partner" if kind=="Village" else "Meet a candidate and pitch your company")+"   •   %d left"%count,"buttons":[P.action("Find "+kind.to_lower(),game.send.bind(kind),false,count==0 or not game.can_send())]})
 	items.append({"band":"OPEN NEGOTIATIONS"})
-	items.append({"buttons":[P.action("Partners",show.bind("Partners")),P.go(m.campaign,"Specialists"),P.go(m.campaign,"Competition")]})
+	items.append({"buttons":[P.action("Partners",game.open_desk.bind("Partners")),P.go(m.campaign,"Specialists"),P.go(m.campaign,"Competition")]})
 	for h in league.s.heroes:
 		if league.open(h):
-			items.append({"line":h.name+"   •   "+h.role,"value":"Closes "+league.ui.when(league.closes(h))})
+			items.append({"line":h.name+"   •   "+h.role,"value":"Closes Day %d"%floori(league.closes(h)/1440.)})
 	for q in league.s.get("envoys",[]):
 		if q.outcome=="":
 			var v = league.s.villages[int(q.index)]
-			items.append({"line":league.firm(q.firm)+"   •   "+(v.name if v.seen[0] else "Unknown council"),"value":league.ui.when(q.leave)})
+			items.append({"line":league.firm(q.firm)+"   •   "+(v.name if v.seen[0] else "Unknown council"),"value":"Day %d"%floori(q.leave/1440.)})
 
 func partners(items,m,t,league,s):
 	var seen = league.s.villages.filter(func(v):return v.seen[0])
 	items.append({"band":"PARTNER NETWORK    /    %d contacts   •   %d%% of exports"%[seen.size(),t.civic.get("dividend_pct",0)]})
-	items.append({"say":"Supply one council before the warning, then defeat the attackers at home. A pact adds a farm to Logistics and pays the village a share of every export."})
-	items.append({"buttons":[P.action("Scouts",show.bind("Scouts")),P.go(m.campaign,"Logistics"),P.go(m.campaign,"Hiring")]})
+	items.append({"say":"Supply one council during planning, then defeat the attackers at home. A pact adds a farm to Logistics and pays the village a share of every export."})
+	items.append({"buttons":[P.action("Scouts",game.open_desk.bind("Scouts")),P.go(m.campaign,"Logistics"),P.go(m.campaign,"Hiring")]})
 	for v in seen:
 		var owner = "Independent" if v.owner<0 else league.firm(v.owner)
 		items.append({"band":v.name+"    /    "+owner})
@@ -127,7 +129,7 @@ func partners(items,m,t,league,s):
 			else:
 				var cost = "%d %s"%[job[2],"metal" if job[1]=="scrap_metal" else job[1]]
 				items.append({"row":job[0]+"   •   %d on hand   •   %d%% share"%[count,v.rate if v.rate else t.trade.partner_percent()],"buttons":[P.action("Send "+cost,game.pledge.bind(v),false,count<job[2] or not game.possible(v))]})
-				if not game.possible(v): items.append({"say":"One pledge before each watch. Return tomorrow."})
+				if not game.possible(v): items.append({"say":"One pledge per day. Return tomorrow."})
 			continue
 		var farm = t.civic.estates[v.site]
 		items.append({"line":"Loyalty %d   •   Your support %d"%[farm.loyalty,v.support[0]],"value":"%d trees   •   %d in stock"%[farm.trees,t.Freight.count(farm.stock)]})
@@ -146,7 +148,7 @@ func partners(items,m,t,league,s):
 			var offers = []
 			for pct in [4,6,8,10]:
 				offers.append(P.action("Offer %d%%"%pct,Councils.offer.bind(league,v,0,pct),false,v.has("vote") and v.vote.offers[0]>=pct))
-			items.append({"row":"Vote closes "+league.ui.when(v.vote.until) if v.has("vote") else "Challenge the incumbent with an export share","buttons":offers})
+			items.append({"row":"Vote closes Day %d"%floori(v.vote.until/1440.) if v.has("vote") else "Challenge the incumbent with an export share","buttons":offers})
 			if v.has("vote"):
 				for i in 4:
 					if v.vote.offers[i]>0: items.append({"line":league.firm(i),"value":"%d%%   •   %d votes"%[v.vote.offers[i],Councils.score(v,i)]})

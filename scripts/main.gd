@@ -321,7 +321,7 @@ func _build_interface() -> void:
 	corner.add_theme_constant_override("separation", 5)
 	root.add_child(corner)
 	corner.add_child(_label("DAY 1    /    THE BANANA FIELD", 14))
-	corner.add_child(_label("$1,000   /   First raid at 11 pm" if standalone else "$1,000 and a moustache.", 12, Color("dce6d5")))
+	corner.add_child(_label("$1,000   /   End Day starts the raid" if standalone else "$1,000 and a moustache.", 12, Color("dce6d5")))
 
 func _enter_settlement() -> void:
 	if not survivor or exploring:
@@ -357,7 +357,7 @@ func _update_frame_limit() -> void:
 	# Limit drawing independently of game time and the physics tick rate.
 	if DisplayServer.get_name()=="headless": return
 	var cap:int=GRAPHICS_FPS[graphics_profile]
-	if not exploring or get_tree().paused: cap=mini(cap,20)
+	if not exploring or (get_tree().paused and not (standalone and management and management.active)): cap=mini(cap,20)
 	Engine.max_fps=10 if background else cap
 
 func apply_graphics(index:int,remember:=true) -> void:
@@ -386,7 +386,8 @@ func _pause_card() -> Dictionary:
 	var choices:=[]
 	for i in GRAPHICS_NAMES.size():
 		choices.append({"text":"%s  %d FPS"%[GRAPHICS_NAMES[i],GRAPHICS_FPS[i]],"on":graphics_profile==i,"width":148.,"do":apply_graphics.bind(i)})
-	return {"title":"Banana Company", "who":day.clock.label()+"    /    PAUSED",
+	var period="Day %d   •   %s"%[day.clock.day,"Defense" if town_world.raid.active else "Planning"] if standalone else day.clock.label()
+	return {"title":"Banana Company", "who":period+"    /    PAUSED",
 		"text":objectives.text(),
 		"items":[
 			{"row":"Graphics","buttons":choices},
@@ -400,8 +401,8 @@ func _pause_card() -> Dictionary:
 				story.card.close()
 				load_settlement()},
 			{"rule":true},
-			{"say":"M opens the village desk. L opens the ledger. T advances to the next event. Expect a raid at 11 pm every night." if standalone else "Tab opens your office. Select workers, land and buildings on the map. Explore on foot to lift the clouds."},
-			{"say":"WASD pans the map. Q and E turn it. Scroll to zoom. Space pauses. 0 runs at half speed. Keys 1, 2 and 3 run at 1×, 2× and 4×. T simulates to the next event at 16×. Tap again to stop."}],
+			{"say":"M opens the village desk. L opens the ledger. T opens the next decision. End Day starts a live defense every night." if standalone else "Tab opens your office. Select workers, land and buildings on the map. Explore on foot to lift the clouds."},
+			{"say":"WASD pans the map. Q and E turn it. Scroll to zoom. Take as long as you like to plan. Tab returns to third person." if standalone else "WASD pans the map. Q and E turn it. Scroll to zoom. Space pauses. 0 runs at half speed. Keys 1, 2 and 3 run at 1×, 2× and 4×. T simulates to the next event at 16×. Tap again to stop."}],
 		"close":"Back to the village"}
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -434,7 +435,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_TAB:
 				_show_overview()
 			KEY_N:
-				_toggle_night()
+				if not standalone: _toggle_night()
 			KEY_K:
 				if exploring and not survivor.dead: _open_heroes()
 			KEY_M:
@@ -555,13 +556,13 @@ func _process(delta: float) -> void:
 	if building and day and day.waiting:
 		day.stop_waiting()
 	if day and day.clock:
-		day.clock.running = exploring and not "--no-day" in OS.get_cmdline_user_args()
+		day.clock.running = exploring and not standalone and not "--no-day" in OS.get_cmdline_user_args()
 		if exploring:
-			_apply_daylight(day.clock.daylight())
+			_apply_daylight((0. if town_world.raid.active else 1.) if standalone else day.clock.daylight())
 			if building:
 				hud.set_settlement_stats(SettlementStats.compute(build_grid, day, town_world.town,company))
 			_fast_forward()
-			hud.set_clock(day.clock.label()+("   ▶▶ 16×" if day.simulating() else "   ▶▶ 4×" if fast_forward else ""))
+			hud.set_clock("Day %d   •   %s"%[day.clock.day,"Defense" if town_world.raid.active else "Planning"] if standalone else day.clock.label()+("   ▶▶ 16×" if day.simulating() else "   ▶▶ 4×" if fast_forward else ""))
 			_show_purse()
 	if not capture_path.is_empty():
 		capture_frame += 1
@@ -570,6 +571,7 @@ func _process(delta: float) -> void:
 
 ## Hold F to run the world at 4x: not in a fight, a menu or the build menu.
 func _fast_forward() -> void:
+	if standalone: return
 	if day.waiting: return
 	var want: bool = Input.is_physical_key_pressed(KEY_F) and survivor.active and not survivor.dead \
 		and not story.card.is_open and not inventory_screen.is_open and not (build_mode and build_mode.enabled) \
@@ -737,6 +739,9 @@ func _come_ashore() -> void:
 	survivor.orbit.rotation.y = 0.0
 
 func _wait_for_horde() -> void:
+	if standalone:
+		estate.next_task()
+		return
 	if day.waiting:
 		day.stop_waiting()
 	elif day and not day.start_waiting():

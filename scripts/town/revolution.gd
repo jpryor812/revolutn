@@ -552,7 +552,7 @@ func campaign():
 		if a.who==0 and home_defense():
 			out.append({"say":"Keep wages paid. Deliver an export and defeat the final assault at home."})
 			out.append({"line":"Completed export","value":"Done" if a.exports else "L → Shipping"})
-			out.append({"line":"Final defense","value":"Held" if a.gate else "Day %d at 11 pm"%int((a.end-1380)/DAY)})
+			out.append({"line":"Final defense","value":"Held" if a.gate else "Night %d"%int((a.end-1380)/DAY)})
 		elif a.who==0:
 			out.append({"say":"Keep wages paid. Land a completed export during the campaign and capture the northern palace gate in the last 24 hours. The $100,000 is spent even if you fail."})
 			out.append({"line":"Completed export","value":"Done" if a.exports else "L → Shipping"})

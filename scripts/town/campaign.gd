@@ -577,8 +577,17 @@ func sheet(title: String,items: Array) -> Dictionary:
 	return {"title":title,"who":"%s   /   %s" % [c.company,c.name],"corner":"$%d  •  %d happy" % [town.money,town.happiness()],"width":780.0,"items":items,"close":"Return"}
 
 func guide() -> void:
+	if main.standalone:
+		main.story.card.open(func():return sheet("Village Defense",[
+			{"say":"Planning is untimed. Open the ledger with L, daily decisions with M or the next task with T. Visit any page or skip to End Day when ready."},
+			{"say":"Build a warehouse with B, then buy a donkey cart and sign an order in Commerce. Each farmer level shortens the six-hour tree cycle by ten minutes, even while driving."},
+			{"say":"Assign scouts in Settlement → Hiring. Each can find one village or specialist per day. Send them from M → Scouts. Help a council under Partners or pitch a specialist with K."},
+			{"say":"Check M → Watch before ending the day. The economy runs, then you defend the flag in third person. After the raid the books close and a new turn begins."},
+			{"say":"Tab switches views. F5 saves, F9 loads and F8 restores the morning checkpoint."},
+			{"text":"Business journal","do":open_book}]))
+		return
 	main.story.card.open(func(): return sheet("Field guide",[
-		{"say":"M opens your village desk. Send a scout, request a partnership or prepare the watch. Protect the plaza at 11 pm each night." if main.standalone else "Tab opens the live map. L toggles the journal. Space pauses or resumes. Press 0 for half speed. Walk into the clouds on foot to chart new land. T speeds time toward the next event."},
+		{"say":"Tab opens the live map. L toggles the journal. Space pauses or resumes. Press 0 for half speed. Walk into the clouds on foot to chart new land. T speeds time toward the next event."},
 		{"say":"Trees produce a crate every six hours. Each active farmer level cuts ten minutes, down to two hours. White timers show hours and minutes left. Green checks mean ripe. Farmers bring crates to your warehouse. A vehicle and driver are required to reach the dock."},
 		{"say":"Hold E by a vacant mound with a crate, reserve one in L, or store it in a warehouse for export. A farmer plants reserved crates automatically. Saplings follow the same timer. Level 3 farmers can cross two crates to grow Sun Gold."},
 		{"say":"L → Hiring hires farmers, who harvest fruit or drive a dock route. Salespeople raise prices. A larger office opens new ports. Pay the first day on hire, then $4 plus $2 per job level at 11:59 pm. L → Shipping shows what will sell."},
@@ -707,8 +716,10 @@ func read_orders(stage:int) -> void:
 		o=["Send the garrison to retake the village on Day %d, at 11 pm."%due,"Garrison • Day %d at 11 pm"%due]
 	if main.day.prologue():
 		o=["After their first export payment, send a garrison at 11 pm every third night. Approach by road or by water.","The next raid waits for your first successful export"]
+	if main.standalone:
+		o=["Take the plaza flag. Approach from the %s."%main.estate.route(main.day.garrison_day()).to_lower(), main.estate.forecast()]
 	var page=preload("res://scripts/ui/letter.gd").new().setup(["Captain,",o[0],"Do not disappoint me again."],"Gen. Bombardón",
-		o[1]+(". The countdown starts after payment." if main.day.prologue() else ". The countdown is top right."),main.story.card.close)
+		o[1]+(". Check M → Watch." if main.standalone else ". The countdown starts after payment." if main.day.prologue() else ". The countdown is top right."),main.story.card.close)
 	main.story.card.open(func() -> Dictionary: return {"title":"Army orders","screen":page,"keys":page.key,"close":"Get ready"},page.queue_free)
 
 func valuables() -> int:
@@ -777,6 +788,7 @@ func graduated() -> bool:
 	return c.get("briefed",false) and town.trade.contracts.any(func(o):return o.state=="done") and (c.get("charter",false) or c.get("reinvested",false))
 
 func export_hint()->String:
+	if main.standalone: return main.estate.hint()
 	var seconds=float(c.get("guidance",0))
 	if seconds<30:return "Keep citizens from leaving • L → Settlement → Buildings shows shortages. B to build. Captain Hale sells materials."
 	if seconds<60:return "Short of cash or supplies? Follow the road inland and explore for materials and valuables."

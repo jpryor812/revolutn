@@ -10,26 +10,24 @@ cd ~/Downloads/revolutn && zsh "Play Banana Company.command"
 
 You can also double-click **Play Banana Company.command** in Finder. Both launchers look for Godot 4.7.2 in Downloads or Applications. In the editor, F5 starts Village Defense.
 
-Choose your founder, company and difficulty. **Take Command** buys the village for $100 out of $1,000. You start at 6 am with $900, 12 employees, five each of wood, metal and stone, a schooner and a loaded revolver. The game pauses on the village desk.
+Choose your founder, company and difficulty. **Take Command** buys the village for $100 out of $1,000. You start on **Company → Ledger** with $900, 12 employees, five each of wood, metal and stone, a schooner and a loaded revolver.
 
-Use **L** for the business journal and **M** for the village desk. In the journal, **Operations** shows daily capacity, the six-day forecast and improvement controls. **Settlement → Hiring** shows each farmer’s time reduction and the combined tree cycle. Click a job heading to see the effects and pay at each level.
+## Taking a turn
 
-## Your first day
+Planning is untimed, even on foot. **T / Next Task** steps through decisions you haven't reviewed. **M** opens the daily checklist, including scouts, partners and the night watch. A check means you visited the page. Revisit pages in any order, or skip the rest with **End Day**. **L** opens the ledger, **B** opens construction and **Tab** switches between management and third person.
 
-1. In **Today**, use **Buy 7 wood**, then **Build Small warehouse** and place it on open ground. Your farmers start with 14 trees and replant the two empty sites. Storage starts at zero. A small warehouse holds 80 crates.
-2. Buy the $300 donkey cart. An available farmer takes it from **Warehouse → Dock** when cargo is ready and returns to the grove afterward. Every farmer level, including the driver's, cuts 10 minutes from the six-hour tree cycle, down to a two-hour minimum. Click any stage of the diagram to manage it. In **Shipping**, sign the 20-crate Havana contract. Once the shipment returns, its $125 payment posts at the 11:59 pm close. Check **Accounts** for seven days of receipts, costs and investments.
-3. Open **M → Scouts**. Pay $25 to send one guide per day. In four game hours, review your contact under **Partners** or pitch a specialist with **K**. Rivals can secure villages before you find them. Fund local works and offer a better share to challenge an incumbent.
-4. In **Partners**, send a council the requested supplies before the warning. Hold your own plaza that night to secure the partnership. A first pledge brings the attack up to at least eight soldiers. Invite volunteers, then assign transport in **Logistics** to collect that farm’s crates.
-5. Check **Watch** to assign guards and build fortifications. The first attack comes down the north road at 11 pm. The next comes from the dock. The approaches alternate, with a larger force every third night. Expect an hour’s warning, or more with the right partners. Red lanterns mark the threatened approach. Losing the flag costs up to two trees and cancels the pending pledge. Cargo theft is recorded separately.
-6. **Tab** returns to third person. Left click fires, **R** reloads, **X** takes cover and **H** eats a banana to heal. Press **E** to man a turret. With no crate in hand, press **R** beside it to transfer six rounds. Afterward, **Z** at the plaza or a bed opens rest options.
-
-**M** opens the village desk, **L** opens the business journal and **B** builds. In management, **Space** pauses and **1**, **2**, **3** select normal, double or quadruple speed. Press **T** for 16× time to the scout report, warning or dawn. Press it again to stop. At the warning, **T** skips the remaining preparations. Combat starts at normal speed.
+1. In **M → Today**, buy seven wood, select **Build Small warehouse** and place it on open ground. The former rack site starts clear. Storage starts at zero. Small, medium and large warehouses add 80, 160 and 320 spaces each.
+2. Buy the $300 donkey cart. It parks near the old rack site. Any available farmer can drive it without losing the growth bonus. In **Commerce → Shipping**, sign an order. Each seven-day schedule separates the crates leaving port from the payment coming back. Review unsuccessful bids in **Competitive bids**.
+3. Check **Operations → Production**. Farmers replant two empty plots from a starting grove of 14. Sixteen trees yield 64 crates per day before bonuses. Each farmer level cuts ten minutes from the six-hour cycle, down to two hours. Eight levels give a 280-minute cycle, about 82 crates per day before picking, storage and shipping limits. Warehouse space and ship holds are separate.
+4. Assign residents to **Scout** under **Settlement → Hiring**. In **M → Scouts**, each scout can find one village or specialist immediately each day. The usual salary covers the trip. A dispatched scout keeps that job through the night. Pitch candidates with **K** or help councils under **Partners**. Supply one council and defend your plaza to secure a pact. Use **Logistics** for partner freight.
+5. Check **M → Watch** and prepare defenses. **End Day** runs the economy and starts a live raid. Night one brings ten riflemen from the road, night two brings twelve from the dock and night three introduces fast infantry among twelve attackers. Red lanterns mark the approach. Losing the flag costs up to two trees and cancels the pending pledge.
+6. Left click fires, **R** reloads, **X** takes cover and **H** eats a banana to heal. Press **E** to man a turret. With no crate in hand, press **R** beside it to transfer six rounds. After defense the game settles the accounts and opens the next morning’s ledger.
 
 Build a research bench and assign a botanist to develop new varieties. The lab can buy an extra day of research for $100 once per day. Track independence under **Accounts → Revolution**. Earn 20 of 25 marks, at least three in each category, reach $1,000,000 in business value and reserve $100,000 in free cash. After declaring, cover payroll, complete an export and hold the plaza on the final night.
 
 **F5** saves, **F9** loads and **F8** restores the daily checkpoint. Village Defense uses `user://saves/village_defense.json` and `user://saves/village_defense_morning.json`. Exploration uses separate files in the same Godot data directory. Graphics settings are shared.
 
-Run the standalone checks in a disposable copy with `zsh tools/check_charter.zsh village_defense village_supply village_progress village_calendar`. The progression check stages a late-game company and resolves combat programmatically.
+Run the standalone checks in a disposable copy with `zsh tools/check_charter.zsh village_orders village_defense village_supply village_progress village_calendar village_yard village_journal village_scouts charter_calendars`. The progression check stages a late-game company and resolves combat programmatically.
 
 ## Play the exploration campaign
 

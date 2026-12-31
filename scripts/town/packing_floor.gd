@@ -12,6 +12,11 @@ var shelf
 
 func setup(w):
 	world=w
+	# In Village Defense the entire loading area starts empty. Only paid
+	# buildings provide display bays, and only their doors accept stock.
+	if w.main.standalone:
+		w.main.build_grid.shelter_changed.connect(refresh,CONNECT_DEFERRED)
+		return
 	var frame=Node3D.new()
 	for side in [-1,1]:
 		for z in [-.57,.57]:
@@ -31,6 +36,9 @@ func setup(w):
 	add_child(shelf)
 	shelf.visibility_range_end=100
 	shelf.position=w._store_at()
+
+func display_slots()->int:
+	return bays.size()+(24 if shelf else 0)
 
 func stow(i:int)->Transform3D:
 	if i<bays.size():return bays[i]

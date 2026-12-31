@@ -5,10 +5,11 @@ extends Node
 const VL = preload("res://scripts/world/village_layout.gd")
 const Desk = preload("res://scripts/estate/desk.gd")
 const Councils = preload("res://scripts/town/councils.gd")
+const Turn=preload("res://scripts/estate/turn.gd")
+var resolving=false
 const RAID = 1380
 const DAWN = 360
-const SCOUT_HOURS = 4
-const PATROL_COST = 25
+const LEGACY_PATROL_COST = 25
 const REQUESTS = [
 	["Rebuild the bridge", "wood", 5],
 	["Restore the pump", "stone", 5],
@@ -63,11 +64,45 @@ func begin():
 	m.survivor.orbit.rotation.y = 0.
 	m.campaign.restore()
 	survey()
+	clock.running=false
 	m.save_morning()
-	open_desk()
+	open_ledger()
+
+func planning():
+	return t.civic.has("estate") and not resolving and not m.town_world.raid.active and not state.night and not m.company.front.lost and m.survivor.is_alive()
+
+func open_ledger():
+	if not planning(): return
+	# The management pause stops Main._process before it can light the new day.
+	m._apply_daylight(1.)
+	var panel=m.management.panel
+	panel.outlook_start=0
+	panel.set_meta("bid_history_open",false)
+	panel.set_meta("bid_draft",{})
+	m.campaign.journal_map()
+	if not m.management.active: return
 	m.management.set_speed(0)
+	# Compute the offer schedules at dawn. These are data rows only, with
+	# no navigation, controls, or changes to which decisions were visited.
+	# Trade.project keeps the results until a decision changes the inputs.
+	panel.dashboard(m.campaign,t)
+	if t.civic.get("auctions",[]): panel.AuctionBook.rows(panel)
+
+func next_task():
+	Turn.review(self,Turn.next(self))
+
+func end_day():
+	Turn.end(self)
 
 func restored():
+	resolving=false
+	clock.running=false
+	if not m.town_world.raid.active:
+		m.day.warned=false
+		state.night=0
+		if m.day.last_garrison==clock.day:
+			resolving=true
+			Turn.close.call_deferred(self,clock.day)
 	desk.page = "Today"
 	survey()
 
@@ -80,6 +115,7 @@ func open_desk(page := "Today"):
 	if m.story.card.is_open: m.story.card.close()
 	if not m.management.active: m.management.enter()
 	if not m.management.active: return
+	m.management.set_speed(0)
 	desk.show(page)
 	m.management.panel.open("Missions")
 	m.management.desk.refresh()
@@ -97,13 +133,13 @@ func _physics_process(_dt):
 func hint():
 	var step = t.Freight.instruction(t)
 	if step != "": return step
-	if not t.civic.get("first_signed",false): return "L → Commerce → Shipping   •   Sign your first export order"
-	if can_send(): return "M → Scouts   •   Choose a village or a specialist before dusk"
+	if not t.civic.get("first_signed",false) and not t.trade.contracts: return "L → Commerce → Shipping   •   Sign your first export order"
+	if can_send(): return "M → Scouts   •   Choose a village or a specialist"
 	if m.company.front.state.held: return "M → Watch   •   Review captives and relief"
 	if not m.campaign.community.shortages().is_empty(): return "L → Settlement → Needs   •   Address shortages before a worker leaves"
-	if t.trade.open_contracts().is_empty() and t.trade.offers: return "L → Commerce → Shipping   •   Review orders before midnight"
+	if t.trade.open_contracts().is_empty() and t.trade.offers: return "L → Commerce → Shipping   •   Review orders today"
 	if league.won: return "Free play   •   L for the ledger   /   M for partners"
-	return "M   Village desk    •    B   Build    •    T   "+fast_target().name
+	return "M   Village desk    •    B   Build    •    T   Next task"
 
 func objective():
 	if m.day.warned:
@@ -133,7 +169,8 @@ func final_watch(day):
 func strength(day):
 	if not t.civic.has("estate") or not league.active: return 6
 	if state.get("warning_day",0)==day: return int(state.order)
-	var n = 6 + mini(20,2*int((day-1)/2)) + (4 if day%3==0 else 0)
+	if day<=3 and not final_watch(day): return 10 if day==1 else 12
+	var n=10+2*int(day/2)
 	n += {"Easy":-2,"Normal":0,"Hard":3}[m.company.front.mode]
 	n -= 3*t.perk("resist")
 	if t.learned(34): n -= t.trade.sharing()
@@ -141,25 +178,26 @@ func strength(day):
 	if int(state.pact)>=0 and state.get("pact_day",0)==day:
 		n = maxi(n,league.force_size())
 	if final_watch(day): n += 10
-	return clampi(n,4,48)
+	return clampi(n,12,48)
 
-# Only choose existing unit types. Navigation, targeting and gunplay are
-# handled by the same actors used in the exploration campaign.
+const SPECIALS=["fast","thief","heavy","sniper","second","sergeant","rocket","saboteur","snatcher","torch","cart"]
+const NAMES={"fast":"fast infantry","thief":"crate thief","heavy":"heavy infantry","sniper":"sniper","second":"two lives","sergeant":"medic","rocket":"rocketeer","saboteur":"saboteur","snatcher":"captor","torch":"torch bearer","cart":"armoured cart"}
+
 func attackers(day):
 	if final_watch(day): return ["heavy","sergeant","fast","sniper"]
-	if day%3==0:
-		return [["fast","fast"],["heavy","fast"],["sergeant","heavy"]][posmod(int(day/3)-1,3)]
-	if day>=4 and day%2==0: return ["thief"]
-	return []
+	var roles=[]
+	for i in clampi(day-2,0,SPECIALS.size()): roles.append(SPECIALS[i])
+	if day>13:
+		for i in mini(10,int((day-12)/2)): roles.append(SPECIALS[posmod(day+i,SPECIALS.size())])
+	return roles
 
 func intel(day):
-	var roles = attackers(day)
-	if not roles: return "Rifle patrol   •   Cover the approach and keep the plaza clear."
-	if "thief" in roles: return "Crate thieves   •   Protect the warehouse and cut off their retreat."
-	if "sniper" in roles: return "Final assault   •   Sniper, heavy infantry and a sergeant."
-	if "sergeant" in roles: return "Reinforced assault   •   Take the sergeant down first."
-	if "heavy" in roles: return "Heavy infantry   •   Set up crossfire from your towers."
-	return "Fast infantry   •   Place barriers to slow the rush."
+	var roles=attackers(day)
+	if not roles: return "Regular riflemen   •   Protect the plaza flag."
+	var labels=[]
+	for kind in SPECIALS:
+		if kind in roles: labels.append("%d × %s"%[roles.count(kind),NAMES[kind]])
+	return "%d riflemen   •   "%(strength(day)-roles.size())+"   •   ".join(labels)
 
 func route(day):
 	return "Dock" if m.day.dock_wave(day) else "North road"
@@ -168,15 +206,11 @@ func forecast():
 	if league.won: return "Free republic   •   No more collections"
 	if m.town_world.raid.active: return "%s   •   Hold the plaza"%route(int(state.night))
 	var day = m.day.garrison_day()
-	var count = m.company.front.estimate(strength(day))
-	return "%s   •   Day %d at 11 pm   •   %s soldiers"%[route(day),day,count]
+	return "Night %d   •   %s   •   %d soldiers"%[day,route(day),strength(day)]
 
 func warning(n):
-	state.order = n
-	state.warning_day = clock.day
-	m.day.stop_waiting()
-	if m.management.active: m.management.leave(true)
-	m.story.wire.warn(m.day,forecast()+"\n"+intel(clock.day))
+	state.order=n
+	state.warning_day=clock.day
 
 func muster(n):
 	if m.management.active: m.management.leave(true)
@@ -207,10 +241,13 @@ func after_raid(report):
 	if state.history.size()>7: state.history.pop_back()
 	if final_watch(day): league.race.state.attempt.gate = held
 	if state.pact>=0 and day==state.pact_day: settle_pact(held)
-	m.story.say(line+"   •   "+state.history[0][1]+"\nM for accounts and scouting   •   Z to rest in the plaza",8.)
+	m.story.say(line+"   •   "+state.history[0][1],6.)
+	resolving=true
+	Turn.close.call_deferred(self,day)
 
 func new_day(day):
 	if not t.civic.has("estate"): return
+	state.reviewed=[]
 	state.net = t.money-state.start_cash
 	state.closed = day-1
 	state.start_cash = t.money
@@ -224,7 +261,7 @@ func funding_row():
 	if fruit=="": return {"say":"All varieties researched."}
 	var days = league.Lab.remaining(t,league.s,fruit)
 	if days<0: return {"say":"Staff a research bench to unlock extra funding."}
-	if state.get("grant",0)==clock.day: return {"say":"Extra research funded today. New funding opens at midnight."}
+	if state.get("grant",0)==clock.day: return {"say":"Extra research funded today. New funding opens tomorrow."}
 	var button = {"text":"Fund one extra day   $%d"%LAB_COST,"do":fund.bind(fruit),"off":t.money<LAB_COST}
 	return {"row":fruit+"   •   %d days left"%days,"buttons":[button]}
 
@@ -246,15 +283,38 @@ func options(kind):
 		return league.s.villages.filter(func(v):return not v.seen[0])
 	return league.s.heroes.filter(func(h):return h.found<0 and h.owner<0)
 
+func ready_scouts():
+	return t.with_job("scout").filter(func(p):return p.arrives<=t.day and p.state not in ["bonked","driving"] and not t.scouted_today(p))
+
 func can_send():
-	return state.scout.is_empty() and state.sent!=clock.day and not m.town_world.raid.active and not m.day.warned and clock.minute+SCOUT_HOURS*60<RAID-warning_minutes() and t.money>=PATROL_COST
+	return planning() and not m.day.warned and not ready_scouts().is_empty() and (not options("Village").is_empty() or not options("Specialist").is_empty())
 
 func send(kind):
-	if kind not in ["Village","Specialist"] or not can_send() or not options(kind): return
-	if not t.book(-PATROL_COST,"civic",kind+" scout","patrol:"+str(clock.day)): return
-	state.sent = clock.day
-	state.scout = {"kind":kind,"due":league.now()+SCOUT_HOURS*60}
-	state.news = "Scouting for a "+kind.to_lower()+"."
+	if kind not in ["Village","Specialist"] or not can_send() or not options(kind): return false
+	var scout=ready_scouts()[0]
+	if state.has("reviewed"):
+		state.reviewed.erase("Partners" if kind=="Village" else "Recruiting")
+	if not state.has("scout_days"): state.scout_days={}
+	state.scout_days[scout.id]=t.day
+	state.sent = t.day
+	report(kind,scout.name)
+	return true
+
+func report(kind,scout_name):
+	var choices=options(kind)
+	if choices.is_empty():
+		# A paid order in a pre-turn save lost its last available target.
+		t.book(LEGACY_PATROL_COST,"civic","Scout fee returned")
+		state.news = "No new contacts. Scout fee refunded."
+	elif kind=="Village":
+		var v = choices[0]
+		league.find_village(v,0)
+		state.news = scout_name+" found "+v.name+"   •   "+league.benefit_text(v)+"   •   M → Partners"
+	else:
+		var h = choices[0]
+		league.discover(h,0)
+		state.news = scout_name+" found "+h.name+"   •   "+h.role+"   •   K to pitch"
+	m.story.wire.notice("SCOUT REPORT",state.news)
 
 func tick():
 	if not t.civic.has("estate") or not league.active: return
@@ -264,29 +324,17 @@ func tick():
 		state.rival_day = clock.day
 		var pool = options("Specialist")
 		if pool: league.discover(pool.back(),1+int(clock.day/2)%3)
-	var order = state.scout
-	if not order or league.now()<order.due: return
-	state.scout = {}
-	var choices = options(order.kind)
-	if choices.is_empty():
-		t.book(PATROL_COST,"civic","Scout fee returned")
-		state.news = "No new contacts. Scout fee refunded."
-	elif order.kind=="Village":
-		var v = choices[0]
-		league.find_village(v,0)
-		state.news = v.name+"   •   "+league.benefit_text(v)+"   •   M → Partners"
-	else:
-		var h = choices[0]
-		league.discover(h,0)
-		state.news = h.name+"   •   "+h.role+"   •   K to pitch"
-	m.story.wire.notice("SCOUT REPORT",state.news)
-	if m.day.simulating(): m.day.stop_waiting()
+	# Resolve any outstanding paid guide from a legacy save once.
+	if state.get("scout",{}):
+		var kind=state.scout.kind
+		state.scout={}
+		report(kind,"Your guide")
 
 func request(v):
 	return REQUESTS[league.s.villages.find(v)%REQUESTS.size()]
 
 func possible(v):
-	return v.seen[0] and v.owner==-1 and state.pact<0 and not league.won and not m.day.warned and not m.town_world.raid.active and clock.minute<RAID-warning_minutes()
+	return v.seen[0] and v.owner==-1 and state.pact<0 and not league.won and planning() and not m.day.warned
 
 func pledge(v):
 	if not possible(v): return

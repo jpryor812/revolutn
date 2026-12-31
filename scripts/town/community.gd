@@ -157,6 +157,7 @@ func next_export_event():
 	return row
 
 func timers() -> Array:
+	if g.main.standalone: return []
 	var out:=[]
 	var day=g.main.day
 	if day.first_due>=0 and not day.raided:

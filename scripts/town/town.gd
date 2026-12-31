@@ -11,7 +11,7 @@ const VL = preload("res://scripts/world/village_layout.gd")
 const CompanyTrade=preload("res://scripts/town/company_trade.gd")
 const Shops=preload("res://scripts/town/shops.gd")
 const JOBS := ["stand","rum","canoe","arms","bakery","chips","idle", "farmer", "shipper", "guard", "logger", "miner", "recruiter", "botanist"]
-const JOB_NAMES := {"bakery":"Baker","chips":"Fryer","stand":"Vendor","rum":"Bartender","canoe":"Boatwright","arms":"Dealer","idle": "Idle", "farmer": "Farmer", "shipper": "Salesperson", "guard": "Guard", "logger":"Lumberjack","miner":"Miner","recruiter":"Recruiter","botanist":"Botanist"}
+const JOB_NAMES := {"bakery":"Baker","chips":"Fryer","stand":"Vendor","rum":"Bartender","canoe":"Boatwright","arms":"Dealer","idle": "Idle", "farmer": "Farmer", "shipper": "Salesperson", "guard": "Guard", "logger":"Lumberjack","miner":"Miner","recruiter":"Recruiter","botanist":"Botanist","scout":"Scout"}
 const STAGE_NAMES := ["sucker", "growing", "flowering", "ripe"]
 const SAVE_VERSION := 5
 const Freight = preload("res://scripts/town/freight.gd")
@@ -490,6 +490,7 @@ func with_job(job: String) -> Array:
 
 ## Everyone hired who works today is owed their dollar at payday, whatever happens after.
 func hire(id: String, job := "idle") -> bool:
+	if not valid_job(job): return false
 	var p := person(id)
 	if p.is_empty() or p.has("away") or p.hired or int(p.arrives) > day:
 		return false
@@ -530,18 +531,27 @@ func kept_to(p: Dictionary) -> String:
 	if civic.get("charter",false): return job
 	return "" if job == "recruiter" and p.job != job and not radio_free() else job
 
-## Corrections keep the original deadline, including changes through idle.
+func valid_job(job:String) -> bool:
+	return job in JOBS or (job=="scout" and civic.has("estate"))
+
+func scouted_today(p:Dictionary) -> bool:
+	return civic.has("estate") and civic.estate.get("scout_days",{}).get(p.id,-1)==day
+
+## During planning roles remain editable until work is performed.
+## In the exploration campaign corrections keep the original deadline.
 func shift_left(p:Dictionary) -> int:
+	if civic.has("estate"): return 1440 if scouted_today(p) else 0
 	if p.job=="idle": return 0
 	var elapsed=day*1440+minute-float(p.get("shift",-2000))
 	return ceili(1440-elapsed) if elapsed>=15 and elapsed<1440 else 0
 
 func lock_reason(p:Dictionary) -> String:
+	if scouted_today(p): return "Already scouted today. Available tomorrow."
 	return "Job locked for "+span(shift_left(p)) if shift_left(p)>0 else ""
 
 func assign(id: String, job: String, post := -1, forced:=false) -> bool:
 	var p := person(id)
-	if p.is_empty() or p.has("away") or not p.hired or not job in JOBS:
+	if p.is_empty() or p.has("away") or not p.hired or not valid_job(job):
 		return false
 	if job in Shops.LIST and (not civic.get("shops",{}).has(job) or (p.job!=job and not with_job(job).is_empty())): return false
 	if job=="recruiter" and p.job!=job and not radio_free(): return false
@@ -649,7 +659,7 @@ func sales_cut(p:Dictionary) -> int:
 	return level(p,"shipper")
 
 func sales_active(p:Dictionary) -> bool:
-	return p.job=="shipper" and p.state not in ["bonked","driving"] and day*1440+minute-float(p.get("shift",-2000))>=15
+	return p.job=="shipper" and p.state not in ["bonked","driving"] and (civic.has("estate") or day*1440+minute-float(p.get("shift",-2000))>=15)
 
 # Accumulate salesperson minutes in dated buckets. Empty early days count as zero.
 func record_sales_time(minutes:float) -> void:
@@ -735,8 +745,13 @@ func export_stock() -> Array:
 	var stock=crates_at("store")
 	var extra=maxi(0,stock.size()-store_target())
 	if extra==0: return []
-	stock.sort_custom(func(a,b):return trade.expiry(a)<trade.expiry(b))
-	return stock.filter(func(x):return trade.exportable(x,trade.now())).slice(0,extra)
+	# During a freight forecast this sort runs once per loading attempt.
+	# Age, cooling and shelf life are constant during a single sort.
+	var expires={}
+	for c in stock: expires[c.id]=trade.expiry(c)
+	stock.sort_custom(func(a,b):return expires[a.id]<expires[b.id])
+	var at=trade.now()
+	return stock.filter(func(x):return not x.get("rot",false) and expires[x.id]>at).slice(0,extra)
 
 func store_target() -> int:
 	var need:=reserve+int(civic.get("peelers",0))
@@ -778,6 +793,7 @@ func job_output(p:Dictionary,job:String,lv:=0) -> String:
 		"shipper": return "+%d%% avg"%lv
 		"guard": return "%d%% aim  •  +%d"%[roundi(100.*minf(1.,.2+.05*(lv+specialist("Mercenary")-1))),1+(lv-1)/2]
 		"logger","miner": return "Every "+span((float(data().work.lumber_minutes)-float(data().work.lumber_faster)*(lv-1))/(1.+.01*productivity()))
+		"scout": return "1 report"
 		"recruiter": return "−%d hours"%(8*(lv-1))
 		"botanist": return "−%d days"%(3*(lv-1))
 	return ""
@@ -1000,7 +1016,7 @@ var storage_sites:Array=[]
 var storage_faces:Dictionary={}
 
 func near_store(pos:Vector2) -> bool:
-	return pos.distance_to(VL.STOREHOUSE)<4.5 or storage_sites.any(func(site):return pos.distance_to(site)<4.)
+	return (not civic.has("estate") and pos.distance_to(VL.STOREHOUSE)<4.5) or storage_sites.any(func(site):return pos.distance_to(site)<4.)
 
 func put_crate(id: int, pos: Vector2) -> String:
 	var c := crate(id)
@@ -1617,6 +1633,15 @@ func route_harvest(plant:bool) -> void:
 	set_reserve(0)
 
 func tick(dt: float, clock_minutes: float) -> void:
+	# Planning may last indefinitely, including while walking around town.
+	# Keep the current path intact for the next turn or the live defense.
+	if civic.has("estate") and clock_minutes<=0. and not alarm:
+		for p in people:
+			if p.moving: p.moving=false
+			# Helping someone up with E sets the recovery timer to 0.01.
+			# Apply that interaction immediately without advancing work.
+			if p.state=="bonked" and p.bonked<=.05 and not p.has("away"): _work(p,dt)
+		return
 	if clock_minutes>0 and hungry() and count("store")>0:
 		_move(crates_at("store")[0],"eaten")
 		civic.meals=int(civic.get("meals",0))+1

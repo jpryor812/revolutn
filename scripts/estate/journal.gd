@@ -43,7 +43,7 @@ func board(_act,panel,g):
 	view.sidebar=panel
 	view.journal=self
 	return view
-const JOBS={"farmer":["Farm","Growth"],"shipper":["Sales","Price"],"guard":["Guard","Aim / def."],"logger":["Timber","Per load"],"miner":["Miner","Per load"],"botanist":["Botany","Research"],"recruiter":["Recruit","Arrival"]}
+const JOBS={"scout":["Scout","Reports"],"farmer":["Farm","Growth"],"shipper":["Sales","Price"],"guard":["Guard","Aim / def."],"logger":["Timber","Per load"],"miner":["Miner","Per load"],"botanist":["Botany","Research"],"recruiter":["Recruit","Arrival"]}
 
 func job_header(panel,grid,t,job):
 	var info=JOBS.get(job,[t.JOB_NAMES[job],"Visits"])
@@ -73,7 +73,7 @@ func rows(panel,g,t):
 			elif cm.arrival():
 				items.append_array(cm.caller_rows())
 			elif cm.minutes_to_settler()>=0:
-				items.append({"say":"Next arrival in "+t.span(cm.minutes_to_settler())})
+				items.append({"say":"Next arrival   •   "+panel.due_in(cm.minutes_to_settler())})
 			items.append({"buttons":[P.action("Radio office",panel.open.bind("Radio")),P.go(g,"Hiring"),P.action("Construction",open_build.bind(panel,"Company"))]})
 			items.append({"band":"Specialist offers"})
 			var options=[P.action("All specialists   K",league.ui.show.bind("Specialists")),P.action("Send a scout",game.open_desk.bind("Scouts"))]
@@ -95,8 +95,11 @@ func rows(panel,g,t):
 				"levels":g.community.levels(),"stock":Board.STOCK.keys().map(func(k):return t.stock.count(k)),
 				"buildings":g.main.build_grid.all_pieces().size(),"rank":g.community.rank("Builder")})
 		"Ledger":
-			items.append(panel.ledger(t,panel.yield_plan(t,{}).plan))
-			items.append({"buttons":[P.action("Village desk   M",game.open_desk),P.action("Accounts",game.open_desk.bind("Accounts")),P.go(g,"Office")]})
+			items.append({"buttons":[P.action("Daily tasks   M",game.open_desk),P.action("Accounts",game.open_desk.bind("Accounts")),P.go(g,"Office")]})
+			# Opening the morning ledger also warms the shared inventory forecast.
+			if game.state.history:
+				items.append({"line":game.state.history[0][0],"value":"Cash change   "+Paper.dollars(game.state.net)})
+			items.append(panel.ledger(t,t.trade.project(Supply.DAYS).plan))
 			items.append_array(panel.CharterOffice.rows(panel))
 		"Production","Shipping":
 			var port=panel.page=="Shipping"
@@ -105,6 +108,7 @@ func rows(panel,g,t):
 			if port:
 				var bids=t.civic.get("auctions",[]).size()
 				items.append({"buttons":[P.action("Exclusive (%d)"%t.trade.offers.size(),jump.bind(panel,"Open offers")),P.action("Competitive bids (%d)"%bids,open_bids.bind(panel,false)),P.action("Bid history",open_bids.bind(panel,true))]})
+				items.append_array(panel.AuctionBook.losses(t.civic.get("bid_history",[])))
 			if forecast[1].buttons.size()>1: items.append(forecast[1])
 			items.append({"band":"Port and production capacity" if port else "Capacity   /   daily comparison"})
 			items.append({"estate_capacity":r})
@@ -114,10 +118,10 @@ func rows(panel,g,t):
 				for i in t.trade.boats():
 					holds+=t.trade.hold_size(t.trade.fleet()[i])
 					if not t.trade.afloat(i,t.trade.now()): docked+=1
-				items.append({"line":"Storage %d / %d    •    Ships in port %d / %d"%[r.stored,r.storage,docked,t.trade.boats()],"value":"Port %d / %d spaces"%[r.vessels,holds]})
+				items.append({"line":"Storage %d / %d    •    Ships in port %d / %d"%[r.stored,r.storage,docked,t.trade.boats()],"value":"Hold space %d / %d"%[r.vessels,holds]})
 				if not t.Freight.dock_open(t): items.append({"band":"Repair the dock to resume shipping.","alert":true})
 				elif not r.haul: items.append({"say":t.Freight.instruction(t),"color":RED,"size":13})
-			items.append({"estate_projection":{"data":forecast[2].data,"start":t.day+panel.outlook_start,"stock":t.crates.size(),"sea":t.trade.voyages.reduce(func(n,v):return n+int(v.get("good",0)),0),"bids":panel.include_bids and not panel.AuctionBook.House.pending(t).is_empty()}})
+			items.append({"estate_projection":{"data":forecast[2].data,"start":t.day+panel.outlook_start,"stock":r.stored,"sea":t.trade.voyages.reduce(func(n,v):return n+int(v.get("good",0)),0),"bids":panel.include_bids and not panel.AuctionBook.House.pending(t).is_empty()}})
 			if forecast[1].buttons.size()==1: items.append(forecast[1])
 			if panel.page=="Production":
 				for kind in IMPROVEMENTS:
@@ -150,8 +154,7 @@ func improve(items,kind,panel,g,t):
 			items.append_array(panel.dashboard(g,t))
 
 func open_bids(panel,history):
-	panel.set_meta("bid_history_open",history)
-	panel.open("Sealed bids")
+	panel.open("Sealed bids",history)
 
 func jump(panel,prefix):
 	for child in panel.body.get_children():
@@ -185,7 +188,7 @@ func projection(panel,data):
 			if values[k]=="0" and key not in ["opening","closing"]: values[k]="—"
 			elif key in ["partners","picked"]: values[k]="+"+values[k]
 		lines.append([entry[0],values,ink])
-	panel.expected_crates(data.start,"Now   •   %d crates in inventory   •   %d at sea"%[data.stock,data.sea],"Space opens when ships sail. Parentheses show crates short.","Oldest crates ship first   •   "+("Including pending wins" if data.bids else "Signed orders"),lines)
+	panel.expected_crates(data.start,"Now   •   %d in storage   •   %d at sea"%[data.stock,data.sea],"Staged crates count toward storage until ships sail. Parentheses show shortages.","Oldest crates ship first   •   "+("Including pending wins" if data.bids else "Signed orders"),lines)
 
 func toggle(panel,kind,collapse=false):
 	if panel.page=="Shipping" and kind=="Shipping":
@@ -217,14 +220,14 @@ func capacity(ui,r):
 		["Picking",r.base,"Add farmers","Hiring",false],
 		["After travel",r.farm,"","",r.farm<r.crop],
 		["Packing",r.pack,"Packing floor","packing",r.pack<minf(r.crop,r.farm)],
-		["Into storage",r.rate,"","",false],
+		["Packed potential",r.rate,"","",false],
 		["Warehouse",null,"Increase storage","small_warehouse",r.storage==0],
 		["To dock",r.haul,"Vehicles","Logistics",r.haul<r.rate],
-		["Shipments",r.vessels if r.demand else null,"Fleet & chart","Fleet",r.demand>0 and r.vessels<minf(r.rate,minf(r.haul,r.demand))],
+		["Docked holds",r.vessels,"Fleet & chart","Fleet",r.demand>0 and r.vessels<minf(r.rate,minf(r.haul,r.demand))],
 		["Orders left",null,"Contracts","Shipping",r.demand<r.rate]]
-	for title in ["","Capacity • crates","Day","4 days","Improve"]:
+	for title in ["","Supply chain","Crates","Basis","Improve"]:
 		var h=ui.label(grid,title,13,GREEN,false)
-		if title in ["Day","4 days"]:h.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+		if title in ["Crates","Basis"]:h.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	for row in rows:
 		var kind=row[3]
 		var icon
@@ -239,9 +242,10 @@ func capacity(ui,r):
 		var ink=RED if row[4] else GREEN if not kind else Paper.INK
 		var title=ui.label(grid,row[0],13,ink)
 		if not kind:title.add_theme_font_override("font",Paper.stencil())
-		var values=[str(floori(row[1])),str(floori(row[1]*4))] if row[1]!=null else ["—","—"]
-		if kind=="small_warehouse":values=[str(r.stored)+" stored",str(r.storage)+" max"]
-		if kind=="Shipping":values=["—",str(r.demand)+" total"]
+		var values=["%.1f"%row[1] if floorf(row[1])!=row[1] else str(int(row[1])),"per day"] if row[1]!=null else []
+		if kind=="small_warehouse": values=["%d / %d"%[r.stored,r.storage],"%d free"%maxi(0,r.storage-r.stored)]
+		if kind=="Fleet": values=[str(r.vessels),"spaces now"]
+		if kind=="Shipping": values=[str(r.demand),"committed"]
 		for value in values:
 			var cell=ui.label(grid,value,13,ink,false)
 			cell.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT

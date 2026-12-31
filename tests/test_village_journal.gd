@@ -30,6 +30,7 @@ func play():
 	var t=panel.office.town
 	var journal=panel.estate_journal
 	var bars=panel.office.desk.journal_bars
+	check(panel.ledger(t).profit.size()==7,"Ledger spans the same seven days as orders")
 	check(panel.sections.keys()==["Company","Operations","Research lab","Commerce","Settlement","Republic"],"Six economic journal sections")
 	for section in panel.sections:
 		panel.sections[section].pressed.emit()
@@ -66,6 +67,9 @@ func play():
 	for j in 3: await process_frame
 	check(press("Exclusive (") and panel.scroll.scroll_vertical>0,"Jump to private offers")
 	check(press("Bid history") and panel.page=="Sealed bids" and panel.get_meta("bid_history_open"),"Bid history shortcut")
+	check("Bids" not in m.estate.state.reviewed,"History does not check off today's competitive offers")
+	m.estate.Turn.review(m.estate,"Bids")
+	check(not panel.get_meta("bid_history_open") and "Bids" in m.estate.state.reviewed,"Daily decisions reopens the current bidding round")
 	panel.open("Shipping")
 	check(press("Vehicles") and panel.page=="Production" and journal.expanded=="Logistics","Shipping vehicles control")
 	panel.open("Build")
@@ -91,8 +95,7 @@ func play():
 		m.management.leave(true)
 		m.campaign.open_tab(name)
 		check(m.management.active and paused and panel.visible and panel.page==name,"On foot opens "+name+" in the paused estate journal")
-	m.estate.send("Specialist")
-	m.day.clock.advance(240)
+	check(t.assign(t.with_job("shipper")[0].id,"scout") and m.estate.send("Specialist"),"Assign a scout and meet a specialist")
 	panel.open("Specialists")
 	check(press("Open offer") and m.company.competition.ui.page=="Offer","Open a scouted specialist from Recruiting")
 	for i in 4: await process_frame

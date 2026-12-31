@@ -13,6 +13,9 @@ var coast_owners={}
 var t
 var world
 var timer=0.
+const VL=preload("res://scripts/world/village_layout.gd")
+var yard_revision=0
+var parking={}
 # Same player-only collision layer as the handcart. Keep shots, footpath
 # rebuilding and the game's authoritative delivery scheduler independent.
 const CART_LAYER=8
@@ -24,9 +27,21 @@ func setup(w):
 	world=w
 	t=w.town
 	probe.shape=box
+	if world is Node and world.main.standalone:
+		# Purchases and construction can both happen with the clock stopped.
+		process_mode=Node.PROCESS_MODE_ALWAYS
+		world.main.build_grid.shelter_changed.connect(func(): yard_revision+=1)
+
+func first_cart():
+	for scene in rigs.values():
+		if scene.spec[0]=="small" and scene.units and scene.units[0].visible:
+			return scene.units[0]
+	return null
 
 func _process(dt):
-	if not world.live:return
+	# The first planning turn may pause before TownWorld's first physics tick.
+	if not world.live and not (world is Node and world.main.standalone and world.main.exploring): return
+	if get_tree().paused: dt=0.
 	var routes=t.civic.get("routes",{})
 	if not paths and (routes or t.civic.get("track",{}) or Freight.has(t,"station")):
 		paths=Paths.new()
@@ -42,12 +57,14 @@ func _process(dt):
 	paths.build_nearest(eye)
 	for key in rigs.keys():
 		if not routes.has(key) or rigs[key].spec!=[routes[key].kind,routes[key].get("cars",1)]:
+			yard_revision+=1
 			park_offscreen(rigs[key])
 			for body in rigs[key].units:body.queue_free()
 			rigs.erase(key)
 	# Freight can hold several loads by the warehouse until space is freed.
 	# Stage them in order of arrival in their respective lanes. The queue is
 	# presentation only and never changes a dispatch or unload time.
+	parking.clear()
 	queue_tail.clear()
 	lane_traffic.clear()
 	coast_direction=0
@@ -72,8 +89,11 @@ func show_trip(key,r,eye,dt):
 	var stops=r.stops
 	var active=r.driver!="" and not stops.is_empty() and step>=0 and step<=stops.size() and r.next>=0
 	if not active:
-		park_offscreen(scene)
+		if Freight.automatic(t,r) and step==0 and not r.cargo:
+			park_cart(scene,r,dt)
+		else: park_offscreen(scene)
 		return
+	scene.erase("parked")
 	var a="" if step==0 else stops[step-1]
 	var b="" if step>=stops.size() else stops[step]
 	var bridge=r.get("north_bridge",t.civic.get("north_bridge",true))
@@ -129,22 +149,7 @@ func show_trip(key,r,eye,dt):
 		return
 	var radius=HALF_LENGTH[r.kind]
 	var width=.77 if r.kind=="pack" else 1.12
-	while scene.units.size()<consist:
-		var body=preload("res://scripts/town/vehicle_art.gd").new()
-		add_child(body)
-		body.setup(r.kind if scene.units.is_empty() else "car")
-		scene.units.append(body)
-		var solid=StaticBody3D.new()
-		solid.collision_mask=0
-		solid.collision_layer=0
-		var hull=CollisionShape3D.new()
-		hull.shape=BoxShape3D.new()
-		hull.shape.size=Vector3(width*2.,1.95,radius*2.)
-		hull.position.y=1.
-		solid.add_child(hull)
-		body.add_child(solid)
-		scene.solids.append(solid)
-		scene.exclude.append(solid.get_rid())
+	ensure_units(scene,r,consist,width,radius)
 	# Physics can see a previous frame of a newly instantiated body. Keep a
 	# same-frame reservation for simultaneous departures and shared lanes.
 	var road=[a,b,train]
@@ -206,7 +211,62 @@ func show_trip(key,r,eye,dt):
 		if not train and not body.wheels.is_empty() and p.distance_squared_to(eye)<56.*56.:
 			suspension(body,curve,at,r.kind=="truck")
 
+func ensure_units(scene,r,consist,width,radius):
+	while scene.units.size()<consist:
+		var body=preload("res://scripts/town/vehicle_art.gd").new()
+		add_child(body)
+		body.setup(r.kind if scene.units.is_empty() else "car")
+		scene.units.append(body)
+		var solid=StaticBody3D.new()
+		solid.collision_mask=0
+		solid.collision_layer=0
+		var hull=CollisionShape3D.new()
+		hull.shape=BoxShape3D.new()
+		hull.shape.size=Vector3(width*2.,1.95,radius*2.)
+		hull.position.y=1.
+		solid.add_child(hull)
+		body.add_child(solid)
+		scene.solids.append(solid)
+		scene.exclude.append(solid.get_rid())
+
+# Park in the former rack's place, facing the road. If the player built
+# there or already has a cart, use the next clear lane in the same yard.
+func park_cart(scene,r,dt):
+	ensure_units(scene,r,1,1.12,HALF_LENGTH.small)
+	var body=scene.units[0]
+	if scene.get("parked",-1)!=yard_revision:
+		var basis=Basis(Vector3.UP,-PI*.5)
+		box.size=Vector3(2.35,1.5,5.6)
+		probe.exclude=scene.exclude
+		probe.collision_mask=3|CART_LAYER
+		for dx in [0.,6.,-6.,12.]:
+			for dz in [0.,-3.,3.,-6.,6.,-9.,9.]:
+				var slot=VL.STOREHOUSE+Vector2(dx,dz)
+				if parking.has(slot):continue
+				var center=VL.at(slot,world._terrain.ground_height)
+				probe.transform=Transform3D(basis,center+Vector3.UP*1.1)
+				if blocked():continue
+				body.global_transform=Transform3D(basis,center+Vector3.UP*.025)
+				body.set_driver({})
+				body.show()
+				scene.solids[0].collision_layer=CART_LAYER
+				scene.meters=-1.
+				scene.parked=yard_revision
+				scene.slot=slot
+				break
+			if scene.get("parked",-1)==yard_revision:break
+		if scene.get("parked",-1)!=yard_revision:
+			park_offscreen(scene)
+			scene.parked=yard_revision
+			return
+		body.animate(0.,0.,0.)
+	if not body.visible:return
+	parking[scene.slot]=true
+	if dt<=0.:return
+	body.animate(dt,0.,0.)
+
 func park_offscreen(scene):
+	scene.erase("parked")
 	scene.meters=-1.
 	for solid in scene.solids:solid.collision_layer=0
 	for unit in scene.units:unit.hide()
@@ -247,6 +307,9 @@ func occupied(curve,at,width,radius,bumper=false,span=0.):
 	box.size=Vector3(width*2.+.12,1.18,span+1.1 if bumper else radius*2.)
 	probe.transform=Transform3D(basis,center+Vector3.UP*1.16)
 	probe.collision_mask=(3 if bumper else 2)|CART_LAYER
+	return blocked()
+
+func blocked():
 	# A bank can intersect the outside edge of a probe on switchbacks.
 	# Axles already follow that heightfield, so it isn't a solid obstacle.
 	for hit in get_world_3d().direct_space_state.intersect_shape(probe,4):

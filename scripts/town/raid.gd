@@ -31,6 +31,7 @@ var retreating := false
 var sent := 0
 var started_at := 0.0              # game minute
 var report := {}
+var combat_minutes:=0.
 var _turned := 0.0                # when they were called back
 var soldiers: Array = []           # {who, want, kind, phase, left, crates}
 var _think := 0.0
@@ -88,6 +89,7 @@ func begin(order: Dictionary,counter:=false,near:=false,resume: Dictionary={},ki
 	northern=targets.has("ridge")
 	sent=front.total(order)
 	wave_limit=ceili(sent/(2. if sent<36 else 3.)) if garrison else int(front.rules.simultaneous)
+	combat_minutes=0.
 	started_at=world.clock.minute
 	report={"garrison":garrison,"north":northern,"retake":counter,"local":{},"sent":sent,"knocked_out":0,"ran":0,"stolen":0,"dropped":0,"burned":0,"blasted":0}
 	soldiers.clear()
@@ -99,6 +101,7 @@ func begin(order: Dictionary,counter:=false,near:=false,resume: Dictionary={},ki
 		report.local[id]={"held":0,"stolen":0,"burned":0,"blasted":0}
 		var roles: Array=front.General.kinds(front.rules,sent,n)
 		if garrison and town.civic.has("estate") and not resume.has(id):
+			roles.fill("rifle")
 			var special = world.main.estate.attackers(world.clock.day)
 			for i in mini(special.size(),roles.size()): roles[i]=special[i]
 		if counter or opening or (river and not garrison): roles.fill("rifle")
@@ -212,8 +215,13 @@ func standing() -> int:
 	for id in targets: num+=remaining(id)
 	return num
 
+# Retreat and stuck-soldier timers continue during a real-time battle.
+func battle_time() -> float:
+	return world.clock.minute+combat_minutes
+
 func _physics_process(dt: float) -> void:
 	if not active or not world.live: return
+	if town.civic.has("estate"): combat_minutes+=dt/world.clock.REAL_SECONDS_PER_GAME_MINUTE
 	for s in soldiers:
 		if s.phase=="grab": s.left-=dt
 		s.reload-=dt
@@ -236,7 +244,7 @@ func _physics_process(dt: float) -> void:
 					break
 			front.check_flag(id,near_flag,THINK)
 	var up:=standing()
-	var elapsed: float=fposmod(world.clock.minute-started_at,1440)
+	var elapsed: float=fposmod(battle_time()-started_at,1440)
 	var limit: float=float(town.data().raid.retreat_minutes)
 	var broken:=up<=mini(sent,int(front.rules.simultaneous))/4 and reserves.values().all(func(q):return q.is_empty())
 	# Don't abort a live flag contest just because the raid clock expired.
@@ -244,7 +252,7 @@ func _physics_process(dt: float) -> void:
 	if not opening and not garrison and not retreating and up>0 and not retake and (broken or (elapsed>limit+50. and not contest)):
 		retreat()
 	if retake and (not front.co.at_north() or world.main.survivor.dead or world.main.day.imminent()) and not retreating: retreat()
-	if retreating and up>0 and fposmod(world.clock.minute-_turned,1440)>TROOP_OFF:
+	if retreating and up>0 and fposmod(battle_time()-_turned,1440)>TROOP_OFF:
 		for s in soldiers:
 			if is_instance_valid(s.who) and s.who.is_alive() and not s.who.is_queued_for_deletion():
 				front.relinquish(s,false)
@@ -430,9 +438,9 @@ func _command(s: Dictionary) -> void:
 		var previous:Vector2=s.get("still_at",here)
 		var progress:=previous.y-here.y if at.y< -84. else here.distance_to(previous)
 		if not s.has("still") or progress>2.:
-			s.still=world.clock.minute
+			s.still=battle_time()
 			s.still_at=here
-		jammed=world.clock.minute-float(s.still)>6. and who.global_position.distance_to(world.player.global_position)>40.
+		jammed=battle_time()-float(s.still)>6. and who.global_position.distance_to(world.player.global_position)>40.
 		# Already over the bridge and out of sight: no need to watch him walk the last stretch.
 		var over: bool = who.global_position.z<RL.bridge_foot().y and who.global_position.distance_to(world.player.global_position)>60.
 		# With one of your people over his shoulder he only has to reach the bridge.
@@ -456,8 +464,8 @@ func _command(s: Dictionary) -> void:
 	# Standing about with nowhere to go, nobody to fight and you nowhere near: after a while
 	# they get bored and march home rather than wait in the village for ever.
 	if who.errand.is_empty() and not who.hold and Vector2(who.velocity.x,who.velocity.z).length()<.3 and s.phase!="grab":
-		if not s.has("still"): s.still=world.clock.minute
-		elif world.clock.minute-float(s.still)>12. and world.clock.minute-started_at>PATIENCE and _idle_site(s.site) and who.global_position.distance_to(world.player.global_position)>25.:
+		if not s.has("still"): s.still=battle_time()
+		elif battle_time()-float(s.still)>12. and battle_time()-started_at>PATIENCE and _idle_site(s.site) and who.global_position.distance_to(world.player.global_position)>25.:
 			_go_home(s)
 			return
 	else:
@@ -705,6 +713,11 @@ func _rocket_command(s: Dictionary, at: Vector2) -> void:
 	var aim := _rocket_target(at,s.site)
 	if aim.is_empty():
 		who.hold = false
+		# The player can choose to leave the yard empty. Join the flag
+		# assault when there is no structure to bombard.
+		var plaza: Vector2=front.sites[s.site].plaza
+		if who.errand.is_empty() and at.distance_to(plaza)>2.:
+			who.errand=path_for(s.site,at,plaza)
 		return
 	if at.distance_to(aim.pos) > float(k.rocket_range):
 		who.hold = false
@@ -721,6 +734,13 @@ func _rocket_command(s: Dictionary, at: Vector2) -> void:
 	Sfx.play(world, "rifle", from, 2.0, 0.1, 80.0)
 	Bananas.shot(world, from, to, _rocket_land.bind(to, aim), 3.2)
 
+func _warehouse_door(at: Vector2) -> Vector2:
+	var nearest:=Vector2.INF
+	for door in town.storage_sites:
+		if at.distance_squared_to(door)<at.distance_squared_to(nearest):
+			nearest=door
+	return nearest
+
 func _rocket_target(at: Vector2,id:="port") -> Dictionary:
 	var best := {}
 	var best_d := INF
@@ -735,10 +755,10 @@ func _rocket_target(at: Vector2,id:="port") -> Dictionary:
 			if d < best_d:
 				best_d = d
 				best = {"pos": Vector2(p.x, p.z) - RL.CENTER, "at": p + Vector3.UP, "piece": piece}
-	var store: Vector2 = front.sites[id].depot
-	if best.is_empty() or at.distance_to(store) + 10.0 < best_d:
+	var store: Vector2 = _warehouse_door(at) if id=="port" and town.civic.has("estate") else front.sites[id].depot
+	if store.is_finite() and (best.is_empty() or at.distance_to(store) + 10.0 < best_d):
 		best = {"pos": store, "at": VL.at(store) + Vector3.UP * 2.0, "store": true}
-	best["site"]=id
+	if not best.is_empty(): best["site"]=id
 	return best
 
 func _rocket_land(to: Vector3, aim: Dictionary) -> void:
@@ -776,10 +796,14 @@ func _pick(at: Vector2) -> Dictionary:
 	var taken := soldiers.map(func(s): return [s.want.get("kind", ""), s.want.get("id", -1)])
 	var best := {}
 	var best_d := INF
+	var door:=_warehouse_door(at) if town.civic.has("estate") else Vector2.INF
 	for c in town.crates:
 		if not town.lootable(c) or taken.has(["crate", int(c.id)]):
 			continue
 		var pos: Vector2 = town.cart_pos() if c.at == "cart" else c.pos
+		if c.at=="store" and town.civic.has("estate"):
+			if not door.is_finite(): continue
+			pos=door
 		var d := at.distance_to(pos)
 		if d < best_d:
 			best_d = d
@@ -835,7 +859,7 @@ func retreat() -> void:
 	for q in reserves.values():
 		report.ran+=q.size()
 		q.clear()
-	_turned = world.clock.minute
+	_turned = battle_time()
 	Sfx.play_ui(self, "retreat", -5.0)
 	for s in soldiers:
 		if is_instance_valid(s.who) and s.who.is_alive() and s.phase != "home":
@@ -895,7 +919,7 @@ func save_state() -> Dictionary:
 			var pos: Vector3=s.who.global_position
 			live[id].append({"slot":s.get("guard_slot",-1),"pos":[pos.x,pos.y,pos.z],"hp":s.who.health.health if s.who.is_alive() else s.who.health.max_health*.5,"arrived":s.who.arrived,"kind":s.kind,"revived":s.revived,"bottles":s.bottles,"taken":s.get("taken",false),"returning":s.phase=="home","captive":s.get("captive",""),"crates":s.crates.duplicate()})
 		live[id].append_array(reserves[id])
-	return {"raid_kind":("dock_garrison" if river else "garrison") if garrison else ("river" if river else ""),"active":active,"north":northern,"standing":standing(),"live":live,"retake":retake,"report":report.duplicate(true),"started_at":started_at,"retreat":retreating,"turned":_turned}
+	return {"raid_kind":("dock_garrison" if river else "garrison") if garrison else ("river" if river else ""),"active":active,"north":northern,"standing":standing(),"live":live,"retake":retake,"report":report.duplicate(true),"combat_minutes":combat_minutes,"started_at":started_at,"retreat":retreating,"turned":_turned}
 
 func load_state(s: Dictionary) -> void:
 	for x in soldiers:
@@ -907,12 +931,16 @@ func load_state(s: Dictionary) -> void:
 	northern=false
 	retake=false
 	front.player.visual.show()
-	if not s.get("active",false) or int(s.get("standing",0))<=0: return
+	if not s.get("active",false): return
+	# A save between the last knockout and the next AI tick still owes the
+	# defense result. Restore its empty garrison so _finish emits it once.
+	if int(s.get("standing",0))<=0 and not (town.civic.has("estate") and s.get("raid_kind","") in ["garrison","dock_garrison"]): return
 	var order: Dictionary={}
 	for id in s.get("live",{}):
 		if s.live[id].size()>0: order[id]=s.live[id].size()
 	if order.is_empty(): order["ridge" if s.get("north",false) else "port"]=int(s.standing)
 	begin(order,s.get("retake",false),false,s.get("live",{}),s.get("raid_kind",""))
+	combat_minutes=float(s.get("combat_minutes",0.))
 	started_at=float(s.get("started_at",world.clock.minute))
 	report.merge(s.get("report",{}),true)
 	sent=int(report.sent)
