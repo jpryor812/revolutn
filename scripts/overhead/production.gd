@@ -22,9 +22,9 @@ static func build(g,id):
 	var level=g.community.progress().level
 	var lock=""
 	if id in g.town.Shops.LIST and level<g.town.Shops.LIST[id][1]: lock="Level %d"%g.town.Shops.LIST[id][1]
-	elif rank<def.rank: lock="Builder %d"%def.rank
-	var name=("Build " if lock=="" else lock+"   •   ")+def.name+"  $%d"%def.price
-	var opt=action(name,g.map_action.bind(id),false,not g.town.plot_owned or lock!="",g.town.stock.format_cost(def.cost)+" • "+def.benefit)
+	elif rank<def.get("rank",0): lock="Builder %d"%def.rank
+	var name=("Build " if lock=="" else lock+"   •   ")+def.name+("  $%d"%def.price if def.get("price",0) else "")
+	var opt=action(name,g.map_action.bind(id),false,not g.town.plot_owned or lock!="",g.town.stock.format_cost(def.cost)+(" • "+def.benefit if def.get("benefit","") else ""))
 	if id in Catalog.STORAGE: opt.preview=["facility",id]
 	if id in g.town.Shops.LIST: opt.preview=["shop",id]
 	return opt
@@ -163,7 +163,7 @@ static func outlook(g,t,f,crew,old):
 		if risks.size()>1: title+="   •   +%d more at risk"%(risks.size()-1)
 	elif crew.is_empty():
 		title="No farmers working"
-		note="Assign a farmer to pick ripe fruit and another to drive."
+		note="Hire a farmer to pick ripe fruit and take the cart to the dock." if t.civic.has("estate") else "Assign a farmer to pick ripe fruit and another to drive."
 		control=action("Assign farmers",g.open_tab.bind("Hiring"))
 		tone="info"
 	elif t.count("store")>=t.storage_limit():
@@ -438,7 +438,7 @@ static func export_steps(g,t):
 		var buttons=[]
 		for id in Freight.routes(t):
 			var r=Freight.routes(t)[id]
-			if not Freight.domestic(r) or r.driver!="": continue
+			if not Freight.domestic(r) or r.driver!="" or Freight.automatic(t,r): continue
 			for p in t.field_farmers():
 				if p.carrying or p.state in ["bonked","driving"]: continue
 				buttons.append(action("Drive • "+p.name,Freight.assign.bind(t,id,p.id),false,t.field_farmers().size()<=1))
@@ -454,7 +454,7 @@ static func logistics(g,t):
 	var rows=[section("Freight yard","Cash $%d  •  Home space %d"%[t.money,t.storage_free()],go(g,"Hiring"))]
 	if modern:
 		rows.append_array(export_steps(g,t))
-		rows.append({"say":"Your yard includes a donkey stable. Buy a vehicle, select the dock or partner stops and assign one farmer. Drivers leave field work while on the route."})
+		rows.append({"say":"Donkey carts use any available farmer automatically. Assign drivers for larger vehicles. Drivers keep their tree growth bonuses." if t.civic.has("estate") else "Your yard includes a donkey stable. Buy a vehicle, select the dock or partner stops and assign one farmer. Drivers leave field work while on the route."})
 		if t.civic.get("freight_ammo",0)>0:
 			rows.append(section("Mountain deliveries","Ready at the yard",action("Collect %d rounds"%t.civic.freight_ammo,Freight.District.claim_ammo.bind(g,t))))
 	if not sites:
@@ -519,7 +519,8 @@ static func logistics(g,t):
 			rows.append(section(label,", ".join(parts),action("Build $%d"%spec[1],Freight.project.bind(t,key),false,reason!="",reason)))
 	for id in Freight.routes(t):
 		var r=Freight.routes(t)[id]
-		var driver=t.person(r.driver)
+		var driver=Freight.driver_for(t,r)
+		var auto_crew=Freight.automatic(t,r)
 		var buttons=[]
 		var note="Hire a farmer or wait until their hands are free."
 		if driver:
@@ -533,8 +534,9 @@ static func logistics(g,t):
 			if r.get("charter",false) and t.money<0: note="Paused • cover unpaid expenses"
 			if r.has("threat"): note="Ambush • respond by "+exact(r.threat.until)
 			if not r.cargo and not Freight.domestic(r) and not Freight.operational(t,r): note="No active stops • choose another partner"
-			buttons.append(compare(action("Release "+driver.name,Freight.assign.bind(t,id,""),false,r.step>0 or not r.cargo.is_empty()),["driver",id,""]))
-		else:
+			if auto_crew: note="Auto   •   "+(driver.name+"   •   " if r.driver else "")+note
+			else: buttons.append(compare(action("Release "+driver.name,Freight.assign.bind(t,id,""),false,r.step>0 or not r.cargo.is_empty()),["driver",id,""]))
+		elif not auto_crew:
 			for p in t.field_farmers():
 				if p.carrying: continue
 				var trial=r.duplicate()
@@ -560,7 +562,7 @@ static func logistics(g,t):
 			var labels=[]
 			for name in cargo: labels.append("%s × %d"%[name,cargo[name]])
 			rows.append({"say":"Aboard   •   "+"   /   ".join(labels)})
-		rows.append({"say":"%d capacity  •  $%d/day upkeep  •  "%[Freight.capacity(r),Freight.upkeep(r)]+("Driver "+driver.name+" "+t.wage_text(t.wage_exact(driver))+"/day" if driver else "Choose one farmer")})
+		rows.append({"say":"%d capacity  •  $%d/day upkeep  •  "%[Freight.capacity(r),Freight.upkeep(r)]+("Automatic driver" if auto_crew else "Driver "+driver.name+" "+t.wage_text(t.wage_exact(driver))+"/day" if driver else "Choose one farmer")})
 		if buttons: rows.append({"buttons":buttons})
 		if r.step==0 and not r.cargo:
 			var stops=[]

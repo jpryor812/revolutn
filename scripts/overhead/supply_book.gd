@@ -10,15 +10,13 @@ const ROWS=[
 	["Exports if bids win","bids"],["Closing inventory","closing"],
 	["Paid after shares","paid"]]
 
-static func capacity(panel):
-	var t=panel.office.town
+static func throughput(t):
 	var tr=t.trade
-	var distance=t.farm_distance()
-	var base=t.field_farmers().size()*65+15*t.farmer_levels()
+	var base=t.field_farmers().size()*65+15*t.farmer_levels(true)
 	var crews=0
 	var cart_space=0
-	for r in t.civic.get("routes",{}).values():
-		if r.driver=="" or not Freight.domestic(r) or not Freight.operational(t,r): continue
+	for r in Freight.staffed_routes(t):
+		if not Freight.domestic(r): continue
 		var duration=Freight.cycle(t,r)
 		if duration<=0. or is_inf(duration): continue
 		crews+=1
@@ -27,6 +25,17 @@ static func capacity(panel):
 	for i in tr.boats():
 		if tr.in_service(i,tr.now()) and not tr.afloat(i,tr.now()): holds+=tr.hold_size(tr.fleet()[i])
 	if not Freight.dock_open(t): holds=0
+	return {"base":base,"haul":cart_space,"crews":crews,"vessels":holds}
+
+static func capacity(panel):
+	var t=panel.office.town
+	var tr=t.trade
+	var distance=t.farm_distance()
+	var r=throughput(t)
+	var base=r.base
+	var crews=r.crews
+	var cart_space=r.haul
+	var holds=r.vessels
 	var haul="%d / day"%cart_space if crews else "No driver"
 	if not Freight.dock_open(t): haul="Dock closed"
 	return [

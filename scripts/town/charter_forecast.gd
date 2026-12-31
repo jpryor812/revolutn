@@ -25,6 +25,9 @@ static func _new_day(stock:int) -> Dictionary:
 
 static func _project_crew(t, step:float, _handoff:bool) -> void:
 	var farmers=t.field_farmers()
+	if t.civic.has("estate") and (not farmers or t.alarm):
+		t._grow(step)
+		return
 	if not farmers or t.alarm: return
 	# An assigned grower is assumed to tend the crop, and packs the harvest
 	# within the current quarter hour. Manual player work is never assumed.
@@ -95,7 +98,7 @@ static func _reason(tr,o,row) -> String:
 	if row.short>0: return "%d available • %d short by last sailing"%[row.covered,row.short]
 	if tr.convoy(o,required,tr.last_sailing(o)).is_empty(): return "Need %d docked spaces by last sailing • check ship returns"%required
 	if not tr.town.Freight.has_home_driver(tr.town):
-		return "No driver • assign a farmer to a vehicle on the dock route"
+		return "Need a dock cart and an available farmer" if tr.town.civic.has("estate") else "No driver • assign a farmer to a vehicle on the dock route"
 	return "Check available ships, drivers and dock access"
 
 static func run(source, days:int, trials:Array, hulls:Array, deliveries:Array) -> Dictionary:

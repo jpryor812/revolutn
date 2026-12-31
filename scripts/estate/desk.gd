@@ -44,13 +44,13 @@ func today(items,m,t,s):
 	items.append({"band":"NIGHT WATCH    /    "+game.forecast(),"alert":night})
 	items.append({"row":"Protect the flag with %d guards. A larger force attacks every third night."%t.with_job("guard").size(),"buttons":[P.action("Prepare defenses",show.bind("Watch")),P.action("Scout reports" if s.sent==t.day else "Send a scout",show.bind("Scouts")),P.action("Research lab",g.open_tab.bind("Lab"))]})
 	items.append({"band":"SUPPLY CHAIN    /    %d open orders"%t.trade.open_contracts().size()})
-	var assigned = t.Freight.routes(t).values().filter(func(r):return r.driver!="").size()
+	var assigned = t.Freight.staffed_routes(t).filter(t.Freight.domestic).size()
 	var fleet = t.trade.boats()
 	var capacity = t.storage_limit()
 	var stops = [
 		["GROVE","%d trees"%t.plants().size(),not t.field_farmers(),"Production   •   %d min per crate"%t.grow_minutes(),P.go(g,"Production")],
 		["WAREHOUSE","%d / %d"%[t.storage_used(),capacity],t.storage_free()==0,"Capacity in use, including staged crates. %d inside the warehouse."%t.count("store"),P.go(g,"Production")],
-		["TRANSPORT","%d drivers"%assigned if assigned!=1 else "1 driver",not t.Freight.has_home_driver(t),"Logistics   •   Assign a farmer to a dock cart.",P.go(g,"Logistics")],
+		["TRANSPORT","%d ready"%assigned,not t.Freight.has_home_driver(t),"Vehicles   •   Any available farmer drives the donkey cart.",P.go(g,"Logistics")],
 		["DOCK","%d staged"%t.count("ship"),false,"Shipping   •   Sign contracts for the next departure.",P.go(g,"Shipping")],
 		["FLEET","%d at sea"%t.trade.voyages.size(),fleet==0,"Manifest   •   Check voyages and receipts.",P.go(g,"Manifest")]]
 	items.append({"custom":pipeline.bind(stops),"stages":stops})

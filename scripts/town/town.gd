@@ -673,10 +673,22 @@ func field_farmers() -> Array:
 	return with_job("farmer").filter(func(p): return p.state!="bonked" and not Freight.assigned(self,p))
 
 const FASTEST_TREE := Industrial.MIN_CYCLE
-func farmer_levels() -> int:
+func farmer_levels(picking_only:=false) -> int:
 	var n:=0
-	for p in field_farmers(): n+=level(p,"farmer")
+	# Only picking needs hands in the field. Driving keeps the grower's bonus.
+	for p in with_job("farmer"):
+		if p.state=="bonked": continue
+		if (picking_only or not civic.has("estate")) and Freight.assigned(self,p): continue
+		n+=level(p,"farmer")
 	return n
+
+func growth_label() -> String:
+	var levels:=farmer_levels()
+	var bonus:=levels*Economy.MINUTES_PER_LEVEL
+	var period:=grow_minutes()
+	if period<=FASTEST_TREE:
+		return "%d farmer levels   •   −%d min   •   %s minimum per tree"%[levels,bonus,span(period)]
+	return "6 h − %d min = %s per tree   •   %d farmer levels × %d min"%[bonus,span(period),levels,Economy.MINUTES_PER_LEVEL]
 
 static func span(minutes:float) -> String:
 	return "%d h %02d min"%[int(minutes)/60,int(minutes)%60] if int(minutes)%60 else "%d hours"%(int(minutes)/60)
@@ -705,7 +717,7 @@ func farm_distance() -> float:
 	return distance/maxi(1,trees.size())
 
 func farmer_capacity() -> int:
-	return Economy.field_limit(field_farmers().size(),farmer_levels(),farm_distance())
+	return Economy.field_limit(field_farmers().size(),farmer_levels(true),farm_distance())
 
 func grow_minutes() -> float:
 	if civic.get("charter",false): return Economy.cycle(farmer_levels())
@@ -762,7 +774,7 @@ func job_output(p:Dictionary,job:String,lv:=0) -> String:
 	if job=="stand" and not civic.get("charter",false): return "%d–%d customers"%[10+5*(lv-1),10+5*(lv-1)+Shops.SPREAD]
 	if job in Shops.LIST: return "%d visits"%Shops.visitors(self,job,lv)
 	match job:
-		"farmer": return "%d/day"%(65+15*lv)
+		"farmer": return "-%d min"%(Economy.MINUTES_PER_LEVEL*lv) if civic.get("charter",false) else "%d/day"%(65+15*lv)
 		"shipper": return "+%d%% avg"%lv
 		"guard": return "%d%% aim  •  +%d"%[roundi(100.*minf(1.,.2+.05*(lv+specialist("Mercenary")-1))),1+(lv-1)/2]
 		"logger","miner": return "Every "+span((float(data().work.lumber_minutes)-float(data().work.lumber_faster)*(lv-1))/(1.+.01*productivity()))
@@ -1410,6 +1422,7 @@ func minutes_left(q: Dictionary) -> float:
 	if not civic.get("charter",false) and float(q.get("due",0)) > 0:
 		return maxf(0,float(q.due) - day * 1440.0 - minute)
 	var left := (1.0 - float(q.growth)) * growth_period(q)
+	if civic.get("charter",false): return left
 	var cared := minf(float(q.care), left)
 	return cared + (left - cared) / float(data().growth.neglect)
 

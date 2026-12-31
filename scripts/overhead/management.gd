@@ -27,8 +27,15 @@ var resume_speed := 1.0
 var panel = preload("res://scripts/overhead/business_panel.gd").new()
 
 func toggle_panel():
-	if panel.visible: panel.hide()
-	else: panel.open(main.campaign.section if main.campaign.section in panel.TABS else "Ledger")
+	if panel.visible:
+		panel.hide()
+		return
+	var target=main.campaign.section
+	if main.standalone and panel.page in ["Build","Villages","Defense"]:
+		target=panel.page
+	elif target not in panel.TABS or (main.standalone and target=="Missions"):
+		target="Ledger"
+	panel.open(target)
 
 var building := false
 var note := ""

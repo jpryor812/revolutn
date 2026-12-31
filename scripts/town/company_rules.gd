@@ -13,8 +13,10 @@ const CHURCH=["Build the church",8,3,180,8]
 static func wage(level:int)->int:
 	return 4+2*maxi(1,level)
 
+const MINUTES_PER_LEVEL = 10
+
 static func cycle(levels:int)->float:
-	return maxf(Farm.MIN_CYCLE,Farm.CYCLE-10.*levels)
+	return maxf(Farm.MIN_CYCLE,Farm.CYCLE-MINUTES_PER_LEVEL*levels)
 
 static func field_limit(count:int,levels:int,distance:float)->int:
 	return floori((count*65+levels*15)/(1.+distance/250.))

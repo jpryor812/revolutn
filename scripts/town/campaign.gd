@@ -249,7 +249,7 @@ func map_action(id:String) -> void:
 		m.inspect("Field")
 		return
 	var tab=m.panel   # the Settlement tab stays open beside the map while you place things
-	if not (tab.visible and tab.page=="Settlement"): tab.open("Settlement")
+	if not (tab.visible and (tab.page=="Settlement" or (main.standalone and tab.page=="Build"))): tab.open("Settlement")
 	m.set_build(true,true)
 	m.build.material=0
 	m.build.pieces=m.build.Catalog.pieces()
@@ -416,6 +416,11 @@ func travel_rows(items:Array) -> void:
 	items.append({"row":"","buttons":buttons})
 
 func open_tab(title:String) -> void:
+	if main.standalone and not main.management.active:
+		# A dock or hiring interaction should use the same journal as L.
+		main.story.card.close()
+		main.management.enter()
+		if main.management.active: main.management.set_speed(0)
 	if main.management.active:
 		main.story.card.close()
 		main.management.panel.open(title)
@@ -425,6 +430,9 @@ func open_tab(title:String) -> void:
 	main.story.card.open(book)
 
 func open_book() -> void:
+	if main.standalone:
+		open_tab("Ledger")
+		return
 	if main.management.active:
 		main.story.card.close()
 		journal_map()
@@ -439,12 +447,15 @@ func book() -> Dictionary:
 	var tabs:=[]
 	var panel=main.management.panel
 	var current_group=panel.group_of(section)
-	for group in panel.GROUPS:
-		tabs.append({"text":group,"on":group==current_group,"do":main.estate.open_desk if main.standalone and group=="Republic" else switch_tab.bind(panel.GROUPS[group][0])})
+	for group in panel.groups:
+		var first=panel.groups[group][0]
+		tabs.append({"text":group,"on":group==current_group,"do":open_tab.bind(first) if main.standalone else switch_tab.bind(first)})
 	items.append({"row":"","buttons":tabs})
 	tabs=[]
-	for title in panel.GROUPS[current_group]+["Skills"]:
-		tabs.append({"text":"Village desk" if main.standalone and title=="Missions" else panel.CAPTIONS.get(title,title),"on":section==title,"do":main.estate.open_desk if main.standalone and title=="Missions" else switch_tab.bind(title)})
+	for title in panel.groups[current_group]+["Skills"]:
+		var caption=panel.CAPTIONS.get(title,title)
+		if main.standalone: caption=panel.estate_journal.TITLES.get(title,caption)
+		tabs.append({"text":caption,"on":section==title,"do":open_tab.bind(title) if main.standalone else switch_tab.bind(title)})
 	tabs.append({"text":"Map","do":map_action.bind("map"),"tip":"Inspect buildings • B builds • Space toggles pause • Tab returns to your character"})
 	items.append({"row":"","buttons":tabs})
 	match section:

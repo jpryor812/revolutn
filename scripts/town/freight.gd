@@ -86,19 +86,51 @@ static func buy_cart(t):
 	if id!="": set_stops(t,id,[DOCK])
 	return id
 
+# Donkey carts use the village farm crew. No permanent post is required.
+static func automatic(t,r):
+	return t.civic.has("estate") and r.kind=="small"
+
+static func available(t,ready=false):
+	for p in t.field_farmers():
+		if p.state=="driving" or t.traveling(p) or (ready and p.carrying): continue
+		return p
+	return {}
+
+static func driver_for(t,r):
+	if r.driver!="": return t.person(r.driver)
+	return available(t) if automatic(t,r) else {}
+
+# Quotations can cover several idle carts. Count each available farmer once
+# without reserving them or changing any saved route.
+static func staffed_routes(t):
+	var forecast=[]
+	var free=t.field_farmers().filter(func(p):return p.state!="driving" and not t.traveling(p))
+	for route in t.civic.get("routes",{}).values():
+		if route.has("paused") or route.has("threat") or not operational(t,route): continue
+		if route.driver:
+			var driver=t.person(route.driver)
+			if driver and driver.hired and driver.job=="farmer" and driver.state!="bonked" and not driver.has("away"):
+				forecast.append(route)
+		elif automatic(t,route) and free:
+			var trial=route.duplicate()
+			trial.driver=free.pop_front().id
+			forecast.append(trial)
+	return forecast
+
 static func instruction(t):
 	if not t.storage_limit(): return "Build a small warehouse • B → Utilities or L → Operations → Production"
 	if not has_home_driver(t):
-		if not home_cart(t): return "Buy a donkey cart • L → Operations → Logistics • Warehouse → Dock"
+		if not home_cart(t): return "Buy a donkey cart • L → Operations → Production → Vehicles" if t.civic.has("estate") else "Buy a donkey cart • L → Operations → Logistics • Warehouse → Dock"
+		if t.civic.has("estate"): return "Hire a farmer for the cart • Settlement → Hiring"
 		return "Assign a farmer to the dock cart • L → Operations → Logistics"
-	if not t.field_farmers(): return "Keep at least one farmer in the field • L → Settlement → Hiring"
+	if not t.field_farmers() and not t.civic.has("estate"): return "Keep at least one farmer in the field • L → Settlement → Hiring"
 	return ""
 
 static func has_home_driver(t):
 	for r in t.civic.get("routes",{}).values():
-		if r.driver=="" or not domestic(r): continue
-		var driver=t.person(r.driver)
-		if driver and driver.hired and driver.job=="farmer" and not driver.has("away"): return true
+		if not domestic(r): continue
+		var driver=driver_for(t,r)
+		if driver and driver.hired and driver.job=="farmer" and driver.state!="bonked" and not driver.has("away"): return true
 	return false
 
 static func dock_open(t):
@@ -194,7 +226,7 @@ static func distance(t,r,a,b):
 		if key!="": speed=minf(speed,road_speed(t,key))
 	return map().meters(t,a,b)/speed
 static func leg(t,r,index):
-	var p=t.person(r.driver)
+	var p=driver_for(t,r)
 	var a="" if index==0 else r.stops[int(index)-1]
 	var b="" if index>=r.stops.size() else r.stops[int(index)]
 	var d=distance(t,r,a,b)
@@ -244,6 +276,7 @@ static func buy(t,kind:String)->String:
 	var choices=active(t).keys()
 	if kind=="train": choices=choices.filter(func(k):return not Track.path(t,k).is_empty())
 	if not choices and modern and (kind!="train" or has(t,"station")): choices=[DOCK]
+	if t.civic.has("estate") and kind=="small": choices=[DOCK]
 	if not choices: return ""
 	var spec=RIGS[kind] if modern else LEGACY[kind]
 	var cost=price(t,kind)
@@ -269,15 +302,43 @@ static func assign(t,id:String,worker:String)->bool:
 	r.erase("duration")
 	r.erase("paused")
 	t._assign_dirty=true
-	if worker!="":
-		t.civic.drivers[worker]=id
-		p.task={}
-		p.path=PackedVector2Array()
-		p.state="idle"
-		p.moving=false
+	if worker!="": take_wheel(t,id,p)
 	t._mind()
 	schedule(t,r)
 	return true
+
+static func take_wheel(t,id,p):
+	t.civic.drivers[p.id]=id
+	p.task={}
+	p.path=PackedVector2Array()
+	p.state="idle"
+	p.moving=false
+	t._assign_dirty=true
+
+static func crew_cart(t,key,r):
+	if r.driver!="" or t.money<0 or not operational(t,r) or r.has("threat"): return
+	var now=t.trade.now()
+	if r.step==0 and not r.cargo:
+		if now<r.get("retry",0.): return
+		r.retry=now+1.
+		if domestic(r) and not t.count("store"): return
+	var worker=available(t,true)
+	if not worker: return
+	# Reserve cargo before taking a worker off a task. No load, no driver.
+	if domestic(r) and r.step==0 and not r.cargo:
+		r.driver=worker.id
+		_dock_trip(t,key,r,now)
+		if not r.cargo:
+			r.driver=""
+			return
+		take_wheel(t,key,worker)
+	else:
+		# Resume interrupted trips without resetting cargo or their ETA.
+		r.driver=worker.id
+		take_wheel(t,key,worker)
+		if r.next<0: schedule(t,r)
+	t._mind()
+
 static func count(stock)->int:
 	var n=0
 	for x in stock: n+=int(x.n)
@@ -499,9 +560,14 @@ static func tick(t):
 	for key in fleet:
 		var r=fleet[key]
 		var p=t.person(r.driver)
-		if r.driver!="" and (not p or p not in t.with_job("farmer")):
+		if r.driver!="" and (not p or p not in t.with_job("farmer") or (automatic(t,r) and p.state=="bonked")):
 			t.civic.drivers.erase(r.driver)
 			r.driver=""
+			t._assign_dirty=true
+		if automatic(t,r):
+			if domestic(r) and r.driver!="" and not r.cargo and r.step==0:
+				assign(t,key,"")
+			crew_cart(t,key,r)
 		if t.minute>=1439. and t.day>r.bought:
 			if r.get("escort",false) and not t.civic.transactions.has("escort:%s:%d"%[key,t.day]):
 				if t.money>=6: t.book(-6,"fleet_cost","Convoy escort","escort:%s:%d"%[key,t.day])
@@ -509,6 +575,10 @@ static func tick(t):
 			t.book(-upkeep(r),"fleet_cost","%s upkeep"%RIGS[r.kind][0],"rig:%s:%d"%[key,t.day])
 	Safety.watch(t)
 	_advance(t,farms,fleet,t.trade.now(),false)
+	for key in fleet:
+		var r=fleet[key]
+		if automatic(t,r) and r.driver!="" and r.next<0 and not r.step and not r.cargo:
+			assign(t,key,"")
 static func forecast(t,until_absolute,pipeline=false)->Array:
 	return _advance(t,t.civic.get("estates",{}).duplicate(true),t.civic.get("routes",{}).duplicate(true),until_absolute,true,pipeline)
 

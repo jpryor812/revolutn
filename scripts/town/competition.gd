@@ -754,7 +754,8 @@ func _assign_hero(h:Dictionary) -> void:
 	var main=co.main
 	main.story.card.close()
 	main.management.panel.worker=String(h.get("uid",""))
-	if main.management.active: main.management.panel.open("Hiring")
+	if main.standalone: main.campaign.open_tab("Hiring")
+	elif main.management.active: main.management.panel.open("Hiring")
 	else:
 		main.campaign.open_book()
 		main.campaign.switch_tab("Hiring")

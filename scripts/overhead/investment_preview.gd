@@ -109,10 +109,10 @@ static func metrics(panel,t):
 	for rig in Freight.routes(t).values():
 		upkeep+=Freight.upkeep(rig)
 		slots+=Freight.capacity(rig)
-		if rig.driver!="" and not rig.has("paused") and not rig.has("threat"):
-			drivers+=1
-			var minutes=Freight.cycle(t,rig)
-			if minutes>0 and is_finite(minutes): daily_pickup+=floori(Freight.capacity(rig)*1440./minutes)
+	for rig in Freight.staffed_routes(t):
+		drivers+=1
+		var minutes=Freight.cycle(t,rig)
+		if minutes>0 and is_finite(minutes): daily_pickup+=floori(Freight.capacity(rig)*1440./minutes)
 	var paid=0
 	for o in tr.open_contracts():
 		if f.plan[o.id].left==0: paid+=tr.total(o)-o.get("paid",0)
@@ -149,7 +149,7 @@ static func compare(panel,request):
 			if p.hired:
 				if not sim.assign(id,role): return {}
 			elif not sim.hire(id,role): return {}
-			keep.append_array(["Harvest / 24h","Staff wages / day"])
+			keep.append_array(["Growth cycle","Harvest / 24h","Staff wages / day"])
 		"dismiss":
 			title="Dismiss "+sim.person(id).name
 			sim.dismiss(id)
@@ -299,7 +299,7 @@ static func compare(panel,request):
 	if kind=="shop": note="Example with a level 1 seller and sufficient stock, before wages and fines. The shop starts unstaffed."
 	if kind=="bid": note="Assumes the offered price wins. Stock and rival bids can change before close."
 	if kind=="sign" and after["Contract shortage"]>0: note="At risk. Forecast excludes full payment for short orders."
-	if kind=="vehicle": note="No trips until a farmer is assigned. Driver wages are already in payroll."
+	if kind=="vehicle": note="Donkey carts use an available farmer automatically. All drivers keep their growth bonus." if sim.civic.has("estate") else "No trips until a farmer is assigned. Driver wages are already in payroll."
 	if kind=="expand": note="The plots start empty. Each new tree uses a seed crate."
 	if kind=="market": note="New buyers depend on shared demand. Future offers are excluded."
 	return {"title":title,"rows":rows,"cost":cost,"note":note}

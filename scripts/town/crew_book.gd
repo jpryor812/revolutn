@@ -60,7 +60,7 @@ func staffing_totals(jobs:Array) -> Array:
 		match job:
 			"farmer":
 				output="Every "+Town.span(t.grow_minutes()).replace("min","m").replace(" hours"," h")
-				tip="Each farmer level trims ten minutes from the six-hour harvest cycle. Assign one farmer to drive a dock route in Logistics."
+				tip="Each farmer level trims ten minutes from the six-hour harvest cycle. Driving preserves the full growth bonus."
 			"shipper":
 				output="+%d%% pay"%t.sales_bonus()
 				tip="How much more new contracts pay with this team."
@@ -361,7 +361,7 @@ func sales(box:VBoxContainer) -> void:
 	button(controls,"Keep none",t.set_reserve.bind(0),false,150).disabled=t.reserve==0 or not selling()
 	var first:=panel(box,LIGHT,12)
 	label(first,"1    Grow and move the fruit" if selling() else "Preview    /    Dock closed until Chencho’s grove is restored",18,GREEN,true)
-	first.tooltip_text="Farmers harvest and store crates. Assign a driver in Logistics to supply the dock. Salespeople talk up the price. Keep reserves for planting or guards."
+	first.tooltip_text="Farmers harvest and store crates. Cart trips supply the dock. Salespeople talk up the price. Keep reserves for planting or guards."
 	var spot:=panel(box,LIGHT,12)
 	var rate:int=trade.spot_price()
 	label(spot,"2    Quick cash   /   $%d per crate   •   %d of %d sold today"%[rate,trade.spot_today,quota()],18,GREEN,true)
@@ -419,7 +419,7 @@ func payroll(box:VBoxContainer) -> void:
 	var guide:=panel(box,P.FORM,14)
 	label(guide,"Where the next dollar helps",19,GREEN,true)
 	label(guide,"Trees bear every %s. Add a farmer if ripe fruit waits on trees or crates sit on the ground. Guards protect stock. Check for idle staff after new residents join. Workers train on the job. Changing roles preserves their progress in each trade."%Town.span(t.grow_minutes()),16,P.INK,false,true)
-	label(guide,"Assign a farmer to a cart to reach the dock. Buy ships in Fleet to serve more ports. M opens scouting, partners and watch assignments." if story.main.standalone else "Save $100 for Canela to travel faster, expand the field when space runs out, or buy ships in L → Fleet to reach distant buyers. Spend spare cash on dividends in L to boost happiness.",16,P.INK,false,true)
+	label(guide,"A farmer takes each donkey cart trip automatically. Buy ships in Fleet to serve more ports. M opens scouting, partners and watch assignments." if story.main.standalone else "Save $100 for Canela to travel faster, expand the field when space runs out, or buy ships in L → Fleet to reach distant buyers. Spend spare cash on dividends in L to boost happiness.",16,P.INK,false,true)
 	if story.main.company.s.signed: label(guide,"Capital crew rates shown. San Plátano separately owes $%d from the same cash box. K opens its payroll."%story.main.company.payroll_due(),15,RED,false,true)
 
 func column(gap:int) -> VBoxContainer:

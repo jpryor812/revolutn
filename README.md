@@ -12,10 +12,12 @@ You can also double-click **Play Banana Company.command** in Finder. Both launch
 
 Choose your founder, company and difficulty. **Take Command** buys the village for $100 out of $1,000. You start at 6 am with $900, 12 employees, five each of wood, metal and stone, a schooner and a loaded revolver. The game pauses on the village desk.
 
+Use **L** for the business journal and **M** for the village desk. In the journal, **Operations** shows daily capacity, the six-day forecast and improvement controls. **Settlement → Hiring** shows each farmer’s time reduction and the combined tree cycle. Click a job heading to see the effects and pay at each level.
+
 ## Your first day
 
 1. In **Today**, use **Buy 7 wood**, then **Build Small warehouse** and place it on open ground. Your farmers start with 14 trees and replant the two empty sites. Storage starts at zero. A small warehouse holds 80 crates.
-2. Buy the $300 donkey cart and assign a farmer to **Warehouse → Dock**. Keep farmers in the grove. Click any stage of the diagram to manage it. In **Shipping**, sign the 20-crate Havana contract. Once the shipment returns, its $125 payment posts at the 11:59 pm close. Check **Accounts** for seven days of receipts, costs and investments.
+2. Buy the $300 donkey cart. An available farmer takes it from **Warehouse → Dock** when cargo is ready and returns to the grove afterward. Every farmer level, including the driver's, cuts 10 minutes from the six-hour tree cycle, down to a two-hour minimum. Click any stage of the diagram to manage it. In **Shipping**, sign the 20-crate Havana contract. Once the shipment returns, its $125 payment posts at the 11:59 pm close. Check **Accounts** for seven days of receipts, costs and investments.
 3. Open **M → Scouts**. Pay $25 to send one guide per day. In four game hours, review your contact under **Partners** or pitch a specialist with **K**. Rivals can secure villages before you find them. Fund local works and offer a better share to challenge an incumbent.
 4. In **Partners**, send a council the requested supplies before the warning. Hold your own plaza that night to secure the partnership. A first pledge brings the attack up to at least eight soldiers. Invite volunteers, then assign transport in **Logistics** to collect that farm’s crates.
 5. Check **Watch** to assign guards and build fortifications. The first attack comes down the north road at 11 pm. The next comes from the dock. The approaches alternate, with a larger force every third night. Expect an hour’s warning, or more with the right partners. Red lanterns mark the threatened approach. Losing the flag costs up to two trees and cancels the pending pledge. Cargo theft is recorded separately.

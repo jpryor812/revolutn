@@ -21,6 +21,7 @@ static func sync(f):
 	f.botanists=0
 	f.farmers=0
 	f.farmer_levels=0
+	var picking_levels=0
 	var drivers=int(f.get("drivers",0))
 	f.driver_level=0
 	f.sales_levels=0
@@ -29,6 +30,7 @@ static func sync(f):
 		if p.get("status","active")!="active": continue
 		match p.job:
 			"farmer":
+				f.farmer_levels+=p.level
 				if f.get("home_route",{}) and not f.driver_level:
 					f.driver_level=p.level
 					continue
@@ -36,7 +38,7 @@ static func sync(f):
 					drivers-=1
 					continue
 				f.farmers+=1
-				f.farmer_levels+=p.level
+				picking_levels+=p.level
 			"guard":
 				f.guards+=1
 				f.defense+=Economy.guard(int(p.level))
@@ -46,8 +48,9 @@ static func sync(f):
 	f.happy=base.happy+4*int(a.get("park",0))+5*f.benefits.count("festival")
 	f.productivity=Economy.productivity(f.happy-2*residents(f))
 	f.room=Economy.storage(a)
+	if not f.get("driver_grows",false): f.farmer_levels=picking_levels
 	f.cycle=Economy.cycle(f.farmer_levels)
-	f.limit=mini(Economy.packing(false),Economy.field_limit(f.farmers,f.farmer_levels,42.))
+	f.limit=mini(Economy.packing(false),Economy.field_limit(f.farmers,picking_levels,42.))
 	f.daily_supply=mini(f.limit,floori(f.grove*Economy.DAY/f.cycle*Economy.Farm.YIELDS[f.yield_level]*factor(f)))
 
 static func factor(f):

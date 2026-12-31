@@ -8,12 +8,17 @@ class Icon extends Control:
 	var kind := ""
 	var color := Color.WHITE
 	func _ready() -> void:
+		texture_filter=TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		custom_minimum_size = Vector2(20, 20)
 		size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 	func _shape(points: Array) -> void:
 		draw_colored_polygon(PackedVector2Array(points), color)
+	const Print=preload("res://scripts/ui/engraving.gd")
 	func _draw() -> void:
+		if Print.SYMBOLS.has(kind):
+			Print.mark(self,Print.SYMBOLS[kind],Rect2(Vector2.ZERO,Vector2(20,20)),color)
+			return
 		match kind:
 			"Water":
 				_shape([Vector2(10,1),Vector2(4,12),Vector2(16,12)])

@@ -9,7 +9,7 @@ const GOLD := Paper.BANANA
 const LEAF := Paper.LABEL_RED
 var office: CanvasLayer
 var town: RefCounted
-var stats := Label.new()
+var stats: Label
 var status := Label.new()
 var tools := HBoxContainer.new()
 var piece := Label.new()
@@ -18,20 +18,20 @@ var pins := []
 var cooldown := 0.
 var font: Font = Paper.stencil()
 var services:=[]
-var income:=Label.new()
-var xp:=Label.new()
+var income: Label
+var xp: Label
 var tips := {
 	"Books": "The ledger: today's sales, wages owed, what's at sea.",
 	"Crew": "Who works where. Hover a job to see what they'd do.",
 	"Field": "The banana field: plant, reserve crates, see what ripens.",
 	"Warehouse": "Crates in store, and how long before the oldest turns brown.",
-	"Cart": "Check transport between the warehouse and the dock. Assign a farmer to each vehicle in Logistics.",
+	"Cart": "Check transport between the warehouse and the dock. Donkey carts in Village Defense automatically use a farmer.",
 	"Cables": "Telegrams from buyers abroad. Sign contracts, pick the next port, buy improvements.",
 	"Journal": "Shipping, settlement services, recruiting and skills.",
 	"Build": "Towers, walls, beds. The General's rocket men aim at whatever you build.",
 	"½×": "Half speed (0)", "Pause": "Stop the clock.", "1×": "Normal speed.", "2×": "Twice as fast.", "4×": "Four times. A raid drops you back to 1×."}
 var hot_pin := ""
-var brand := Label.new()
+var brand: Label
 
 func setup(controller: CanvasLayer) -> void:
 	office = controller
@@ -39,6 +39,58 @@ func setup(controller: CanvasLayer) -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
 	theme = _tooltip_theme()
+	if office.main.standalone:
+		journal_bars=preload("res://scripts/estate/bars.gd").new()
+		add_child(journal_bars)
+		journal_bars.setup(office)
+	else:
+		setup_map_bars()
+	status.set_anchors_and_offsets_preset(PRESET_CENTER_TOP)
+	status.grow_horizontal = GROW_DIRECTION_BOTH
+	status.offset_top = 76
+	status.offset_bottom = 116
+	var slip := Paper.sheet(Paper.FORM,Paper.NAVY,1,16)
+	slip.border_width_top = 4
+	slip.shadow_color = Color(0,0,0,0.3)
+	slip.shadow_offset = Vector2(4,5)
+	slip.shadow_size = 1
+	status.add_theme_stylebox_override("normal",slip)
+	status.add_theme_color_override("font_color",Paper.INK)
+	status.add_theme_font_override("font",Paper.typed())
+	status.add_theme_font_size_override("font_size",15)
+	if journal_bars:
+		status.add_theme_stylebox_override("normal",Paper.sheet(journal_bars.GREEN,journal_bars.GOLD,2,12))
+		status.add_theme_color_override("font_color",journal_bars.CREAM)
+		status.add_theme_font_override("font",ThemeDB.fallback_font)
+	status.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(status)
+	add_child(tools)
+	tools.set_anchors_and_offsets_preset(PRESET_CENTER_BOTTOM)
+	tools.offset_top = -130
+	tools.offset_bottom = -84
+	tools.grow_horizontal = GROW_DIRECTION_BOTH
+	button(tools,"Material",cycle_material)
+	button(tools,"↑",row_step.bind(-1))
+	button(tools,"↓",row_step.bind(1))
+	button(tools,"‹",choose.bind(-1))
+	piece.add_theme_stylebox_override("normal",box(INK,6))
+	label(tools,piece,"",PAPER,16)
+	button(tools,"›",choose.bind(1))
+	button(tools,"Done",office.set_build.bind(false))
+	tools.hide()
+	add_child(clocks)
+	clocks.bind_day(office.main.day)
+	pitches = Hud.reminder()
+	add_child(pitches)
+	pitches.hide()
+
+var journal_bars
+
+func setup_map_bars():
+	brand=Label.new()
+	stats=Label.new()
+	income=Label.new()
+	xp=Label.new()
 	var top := bar(PRESET_TOP_WIDE,0,64)
 	var identity=VBoxContainer.new()
 	top.add_child(identity)
@@ -68,8 +120,7 @@ func setup(controller: CanvasLayer) -> void:
 	var bottom := bar(PRESET_BOTTOM_WIDE,-68,68)
 	for item in ["Books","Field","Warehouse","Cart"]:
 		button(bottom,item,office.inspect.bind(item))
-	if office.main.standalone: button(bottom,"Village   M",office.main._open_map)
-	else: button(bottom,"Company",func(): office.main.company.ui.show(office.main.company.ui.hub))
+	button(bottom,"Company",func(): office.main.company.ui.show(office.main.company.ui.hub))
 	button(bottom,"Journal",office.toggle_panel)
 	button(bottom,"Build",func(): office.set_build(not office.building))
 	var hint := Label.new()
@@ -77,40 +128,6 @@ func setup(controller: CanvasLayer) -> void:
 	hint.add_theme_font_override("font",Paper.pencil())
 	hint.size_flags_horizontal = SIZE_EXPAND_FILL
 	button(bottom,"Tab   Return",office.leave)
-	status.set_anchors_and_offsets_preset(PRESET_CENTER_TOP)
-	status.grow_horizontal = GROW_DIRECTION_BOTH
-	status.offset_top = 76
-	status.offset_bottom = 116
-	var slip := Paper.sheet(Paper.FORM,Paper.NAVY,1,16)
-	slip.border_width_top = 4
-	slip.shadow_color = Color(0,0,0,0.3)
-	slip.shadow_offset = Vector2(4,5)
-	slip.shadow_size = 1
-	status.add_theme_stylebox_override("normal",slip)
-	status.add_theme_color_override("font_color",Paper.INK)
-	status.add_theme_font_override("font",Paper.typed())
-	status.add_theme_font_size_override("font_size",15)
-	status.mouse_filter = MOUSE_FILTER_IGNORE
-	add_child(status)
-	add_child(tools)
-	tools.set_anchors_and_offsets_preset(PRESET_CENTER_BOTTOM)
-	tools.offset_top = -130
-	tools.offset_bottom = -84
-	tools.grow_horizontal = GROW_DIRECTION_BOTH
-	button(tools,"Material",cycle_material)
-	button(tools,"↑",row_step.bind(-1))
-	button(tools,"↓",row_step.bind(1))
-	button(tools,"‹",choose.bind(-1))
-	piece.add_theme_stylebox_override("normal",box(INK,6))
-	label(tools,piece,"",PAPER,16)
-	button(tools,"›",choose.bind(1))
-	button(tools,"Done",office.set_build.bind(false))
-	tools.hide()
-	add_child(clocks)
-	clocks.bind_day(office.main.day)
-	pitches = Hud.reminder()
-	add_child(pitches)
-	pitches.hide()
 
 const Hud = preload("res://scripts/ui/game_hud.gd")
 var clocks := preload("res://scripts/ui/countdowns.gd").new()
@@ -210,31 +227,13 @@ func update_map(dt: float) -> void:
 
 func refresh() -> void:
 	cooldown = .16
-	brand.text = String(town.civic.company).to_upper()
-	var plus: String=office.main.hud.gain_text()
-	stats.text="%s   •   $%d%s"%[office.main.day.clock.label(),town.money,"   "+plus if plus!="" else ""]
-	stats.add_theme_color_override("font_color",Color("07702e") if plus!="" else Paper.INK)
 	var co:Node=office.main.company
-	if office.main.campaign and office.main.campaign.community.t:
-		var community=office.main.campaign.community
-		var rows=community.levels()
-		for j in rows.size():
-			var row=rows[j]
-			var cell=services[j]
-			cell.text="%s %d"%[row[0],row[1]]+("/%d"%row[2] if row[2]>0 else "")
-			if row[0]=="Happiness": cell.text+=" +%d%%"%community.t.productivity()
-			cell.add_theme_color_override("font_color",Color("07502e") if row[1]>=row[2] else Color("a0110e"))
-		xp.text=community.badge_text()
-		clocks.show_rows(community.timers(),office.main.day)
-		clocks.position=Vector2(size.x-clocks.size.x-14,76)
-		xp.add_theme_color_override("font_color",Color("07502e") if "+" in xp.text else Paper.INK)
-		var books=town.summary()
-		var cost=books.running+books.invested
-		income.text="Today     Revenue $%d      Expenses $%d      Profit %s"%[books.earned,cost,Paper.dollars(books.earned-cost)]
-	for key in ["Pause","½×","1×","2×","4×","Build"]:
-		var lit: bool = office.building if key == "Build" else key == ("Pause" if office.speed == 0 else "½×" if office.speed==.5 else "%d×" % office.speed)
-		buttons[key].get_theme_stylebox("normal").bg_color = Paper.LABEL_RED if lit else Paper.KRAFT
-		buttons[key].add_theme_color_override("font_color",Paper.FORM if lit else Paper.INK)
+	if journal_bars:
+		journal_bars.refresh()
+		clocks.show_rows(office.main.campaign.community.timers(),office.main.day)
+		clocks.sim.hide()
+	else:
+		refresh_map_bars()
 	if office.speed == 0:
 		office.main.objectives._update()
 	var text: String = office.main.story.hold_reason()
@@ -258,7 +257,7 @@ func refresh() -> void:
 	var room:float=size.x-office.panel.size.x if office.panel.visible and not office.panel.wide() else size.x
 	var wide:float=status.get_theme_font("font").get_string_size(status.text,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+40
 	# Only wrap what doesn't fit: a label that wraps while it has no width yet grows as tall as the screen.
-	status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART if wide>room-32 else TextServer.AUTOWRAP_OFF
+	status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART if wide>room-32 or journal_bars else TextServer.AUTOWRAP_OFF
 	status.size=Vector2(minf(room-32,wide),0)
 	status.position=Vector2(size.x-room+(room-status.size.x)*.5,76)
 	Hud.dress_reminder(pitches, co.competition.to_do(), office.main._open_heroes)
@@ -267,6 +266,10 @@ func refresh() -> void:
 	status.visible=not covered
 	clocks.visible=not covered and not office.building
 	if office.building or covered: pitches.hide()
+	if journal_bars:
+		status.size=Vector2(minf(room-32,471),0)
+		status.position=Vector2(size.x-status.size.x-14,226 if journal_bars.rivals.visible else 74)
+		clocks.position=Vector2(size.x-clocks.size.x-14,status.position.y+status.size.y+6)
 	# Centred over the part of the map you can see.
 	var left: float = office.panel.size.x if office.panel.visible and not office.panel.wide() else 0.
 	tools.position.x = minf(left+(size.x-left-tools.size.x)*.5, size.x-tools.size.x-8.)
@@ -401,3 +404,29 @@ func books() -> Dictionary:
 		office.main.story.card.close()
 		office.main.cables.open.call_deferred("board")})
 	return {"title":"Company books","corner":"$%d" % town.money,"who":"DAY %d   /   WAGES AND SAILINGS AT MIDNIGHT" % town.day,"items":items,"close":"Done","paper":"ledger"}
+
+func refresh_map_bars():
+	brand.text = String(town.civic.company).to_upper()
+	var plus: String=office.main.hud.gain_text()
+	stats.text="%s   •   $%d%s"%[office.main.day.clock.label(),town.money,"   "+plus if plus!="" else ""]
+	stats.add_theme_color_override("font_color",Color("07702e") if plus!="" else Paper.INK)
+	if office.main.campaign and office.main.campaign.community.t:
+		var community=office.main.campaign.community
+		var rows=community.levels()
+		for j in rows.size():
+			var row=rows[j]
+			var cell=services[j]
+			cell.text="%s %d"%[row[0],row[1]]+("/%d"%row[2] if row[2]>0 else "")
+			if row[0]=="Happiness": cell.text+=" +%d%%"%community.t.productivity()
+			cell.add_theme_color_override("font_color",Color("07502e") if row[1]>=row[2] else Color("a0110e"))
+		xp.text=community.badge_text()
+		clocks.show_rows(community.timers(),office.main.day)
+		clocks.position=Vector2(size.x-clocks.size.x-14,76)
+		xp.add_theme_color_override("font_color",Color("07502e") if "+" in xp.text else Paper.INK)
+		var books=town.summary()
+		var cost=books.running+books.invested
+		income.text="Today     Revenue $%d      Expenses $%d      Profit %s"%[books.earned,cost,Paper.dollars(books.earned-cost)]
+	for key in ["Pause","½×","1×","2×","4×","Build"]:
+		var lit: bool = office.building if key == "Build" else key == ("Pause" if office.speed == 0 else "½×" if office.speed==.5 else "%d×" % office.speed)
+		buttons[key].get_theme_stylebox("normal").bg_color = Paper.LABEL_RED if lit else Paper.KRAFT
+		buttons[key].add_theme_color_override("font_color",Paper.FORM if lit else Paper.INK)

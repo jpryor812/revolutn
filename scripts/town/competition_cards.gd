@@ -35,6 +35,9 @@ func reset() -> void:
 func show(section:String,id:=0) -> void:
 	if section=="Lab":   # the lab lives in the business journal now
 		game.co.card.close()
+		if game.co.main.standalone:
+			game.co.main.campaign.open_tab("Lab")
+			return
 		game.co.main.campaign.open_book()
 		game.co.main.campaign.switch_tab("Lab")
 		if game.co.main.management.active: game.co.main.management.panel.open("Lab")

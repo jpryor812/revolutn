@@ -331,7 +331,7 @@ func _job_tip(p: Dictionary, job: String) -> String:
 		if job in Town.Shops.LIST:
 			return "Serves %d customers a day at most, 8 am–8 pm. Each crate supplies 30 units at $%.2f each before variety bonuses."%[(4+grade)*30,Town.Shops.unit_cents(town,job)*.01]
 		match job:
-			"farmer": return "Up to %d crates per day before travel. Driving a route takes the farmer out of the field."%(65+15*grade)
+			"farmer": return "Level %d shortens every tree’s cycle by %d minutes. "%[grade,grade*Town.Economy.MINUTES_PER_LEVEL]+("Drivers keep this bonus. " if town.civic.has("estate") else "")+town.growth_label()
 			"shipper": return "Adds %d%% to the price and quantity of new private offers after seven full days of export duty."%grade
 			"botanist": return "Needs a research bench. Each level above one cuts three days from base research time."
 			"recruiter": return "Needs a powered radio tower. One arrival per %.2f days with current bonuses."%(main.campaign.community.radio_period(town,p)/1440.)

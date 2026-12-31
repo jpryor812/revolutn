@@ -1,0 +1,99 @@
+extends SceneTree
+## Drive the visible journal on the real standalone scene.
+var failures=0
+var panel
+
+func check(ok,info):
+	print("PASS " if ok else "FAIL ",info)
+	if not ok: failures+=1
+
+func press(text):
+	for b in panel.body.find_children("*","Button",true,false):
+		if b.text.begins_with(text) and not b.disabled:
+			b.pressed.emit()
+			return true
+	return false
+
+func _initialize():
+	if DisplayServer.get_name()=="headless":
+		load("res://scripts/fx/sfx.gd").muted=true
+	play.call_deferred()
+
+func play():
+	var m=load("res://scenes/standalone.tscn").instantiate()
+	m.save_path="user://estate_journal_test.json"
+	root.add_child(m)
+	current_scene=m
+	for i in 8: await physics_frame
+	m._enter_settlement()
+	panel=m.management.panel
+	var t=panel.office.town
+	var journal=panel.estate_journal
+	var bars=panel.office.desk.journal_bars
+	check(panel.sections.keys()==["Company","Operations","Research lab","Commerce","Settlement","Republic"],"Six economic journal sections")
+	for section in panel.sections:
+		panel.sections[section].pressed.emit()
+		check(panel.page==journal.PAGES[section][0],section+" home")
+		for tab in journal.PAGES[section]:
+			panel.tabs[tab].pressed.emit()
+			await process_frame
+			await process_frame
+			check(panel.page==tab and panel.body.get_child_count()>0 and panel.visible,tab+" page")
+			check(panel.scroll.get_h_scroll_bar().max_value<=panel.scroll.size.x+1,tab+" fits")
+	panel.open("Hiring")
+	var crew=panel.body.find_children("*","Button",true,false).filter(func(b):return b.get_meta("job","")=="farmer")
+	check(crew.size()==12 and crew[0].text.begins_with("-20 min") and crew[2].text.begins_with("-10 min"),"Farmer cells display minutes")
+	check(t.growth_label().contains("4 h 40 min") and not crew[0].tooltip_text.contains("crates per day"),"Shared growth total and farmer tip")
+	var farmer=t.with_job("farmer")[0]
+	var xp=farmer.id+"farmer"
+	t.civic.xp[xp]=16
+	panel.refresh()
+	check(t.grow_minutes()==270 and t.job_output(farmer,"farmer")=="-30 min","Level 3 adds ten more minutes to the team reduction")
+	var rival=m.company.competition.s.firms[1].duplicate(true)
+	rival.home_route={"kind":"small"}
+	preload("res://scripts/town/rival_workforce.gd").sync(rival)
+	check(rival.driver_level==2 and rival.farmer_levels==8 and rival.cycle==280,"Rival drivers keep all growth levels")
+	t.civic.xp.erase(xp)
+	check(press("Farm · ") and journal.job_detail=="farmer","Job levels open from heading")
+	check(press("Farm · ") and journal.job_detail=="","Job levels fold away")
+	panel.open("Production")
+	check(panel.body.find_child("CrateLedger",true,false)!=null,"Daily projections use the estate grid")
+	for kind in journal.IMPROVEMENTS:
+		check(press(journal.IMPROVEMENTS[kind]) and journal.expanded==kind,"Improve "+kind)
+		for j in 3: await process_frame
+		check(panel.scroll.get_h_scroll_bar().max_value<=panel.scroll.size.x+1,kind+" fits")
+	panel.open("Shipping")
+	for j in 3: await process_frame
+	check(press("Exclusive (") and panel.scroll.scroll_vertical>0,"Jump to private offers")
+	check(press("Bid history") and panel.page=="Sealed bids" and panel.get_meta("bid_history_open"),"Bid history shortcut")
+	panel.open("Shipping")
+	check(press("Vehicles") and panel.page=="Production" and journal.expanded=="Logistics","Shipping vehicles control")
+	panel.open("Build")
+	for group in journal.Board.GROUPS:
+		check(press(group) and journal.build_page==group,"Build "+group)
+		await process_frame
+		await process_frame
+		check(panel.scroll.get_h_scroll_bar().max_value<=panel.scroll.size.x+1,group+" previews fit")
+	check(press("Materials"),"Materials tab")
+	var cash=t.money
+	var wood=t.stock.count("wood")
+	var bill=t.material_bill("wood",1)
+	check(press("Buy 1 wood") and t.money==cash-bill and t.stock.count("wood")==wood+1,"Materials purchase updates actual stock")
+	check(press("Buildings") and journal.build_page=="Defense","Return to the last building group")
+	for i in 3:
+		bars.rivals.get_child(i).pressed.emit()
+		check(panel.page=="Trade" and panel.get_meta("trade_firm")==i+1,"Rival meeting "+str(i+1))
+	panel.open("Build")
+	press("Production")
+	check(press("Place Small warehouse") and m.management.building and m.management.build.current_def().id=="warehouse","Choose real warehouse in build mode")
+	m.management.set_build(false)
+	for name in ["Hiring","Shipping","Lab"]:
+		m.management.leave(true)
+		m.campaign.open_tab(name)
+		check(m.management.active and paused and panel.visible and panel.page==name,"On foot opens "+name+" in the paused estate journal")
+	m.estate.send("Specialist")
+	m.day.clock.advance(240)
+	panel.open("Specialists")
+	check(press("Open offer") and m.company.competition.ui.page=="Offer","Open a scouted specialist from Recruiting")
+	for i in 4: await process_frame
+	quit(1 if failures else 0)

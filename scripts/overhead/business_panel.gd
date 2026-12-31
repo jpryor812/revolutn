@@ -34,6 +34,9 @@ const GROUPS={
 	"Commerce":["Shipping","Sealed bids","Manifest","Fleet","Markets"],
 	"Settlement":["Hiring","Settlement"],
 	"Republic":["Missions","Specialists","Competition","Trade","Revolution"]}
+var groups=GROUPS
+var estate_journal
+var cell_width=110
 const CAPTIONS={"Sealed bids":"Competitive bids","Tasks in progress":"Tasks & history","Settlement":"Buildings","Lab":"Research lab","Shipping":"Shipping","Fleet":"Fleet & chart"}
 var sections={}
 var tour=-1
@@ -72,6 +75,10 @@ const ROW_TOTAL=24
 func setup(m):
 	mouse_force_pass_scroll_events=false
 	office=m
+	if m.main.standalone:
+		estate_journal=preload("res://scripts/estate/journal.gd").new()
+		groups=estate_journal.PAGES
+		cell_width=74
 	anchor_left=0
 	anchor_right=1
 	anchor_bottom=1
@@ -87,27 +94,29 @@ func setup(m):
 	button(top,"Journal guide",start_guide)
 	tabs.Skills=button(top,"Skills   U",open.bind("Skills"))
 	button(top,"Hide   L",hide)
+	if estate_journal: top.custom_minimum_size.y=34
 	var grid=navigation
 	var main_tabs=GridContainer.new()
-	main_tabs.columns=5
+	main_tabs.columns=groups.size()
 	stack.add_child(main_tabs)
-	for group in GROUPS:
-		var tab=button(main_tabs,group,open.bind(GROUPS[group][0]))
+	for group in groups:
+		var tab=button(main_tabs,group,open.bind(groups[group][0]))
 		tab.size_flags_horizontal=SIZE_EXPAND_FILL
 		sections[group]=tab
 	grid.columns=4
 	resized.connect(_resize_tabs)
 	stack.add_child(grid)
 	var ordered=[]
-	for pages in GROUPS.values(): ordered.append_array(pages)
+	for pages in groups.values(): ordered.append_array(pages)
 	for title in ordered:
 		var b=button(grid,title,open.bind(title))
 		b.size_flags_horizontal=SIZE_EXPAND_FILL
 		var icon=Symbols.Icon.new()
-		icon.kind=TABS[title]
+		icon.kind=TABS.get(title,{"Build":"Shelter","Villages":"Defense","Defense":"Defense"}.get(title,"Crates"))
+		if estate_journal: icon.kind={"Tasks in progress":"History","Specialists":"Recruiting","Revolution":"Republic"}.get(title,title)
 		b.add_child(icon)
 		icon.position=Vector2(6,6)
-		b.custom_minimum_size.y=32
+		b.custom_minimum_size.y=34 if estate_journal else 32
 		b.add_theme_constant_override("outline_size",0)
 		b.text="     "+("Tasks" if title=="Tasks in progress" else title)
 		b.add_theme_font_size_override("font_size",12)
@@ -124,6 +133,10 @@ func setup(m):
 	body.size_flags_horizontal=SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation",7)
 	hide()
+
+func _exit_tree():
+	# Generated plates are cached across tabs, but should not outlive the game.
+	preload("res://scripts/ui/journal_art.gd").plates.clear()
 
 func label(parent,words,pt=14,color=Paper.INK,expand=true):
 	var l=Paper.label(str(words),pt,color,ThemeDB.fallback_font,expand)
@@ -158,7 +171,9 @@ func button(parent,words,action,selected=false,locked=false,tip="",preview=[]):
 	return b
 
 func _resize_tabs():
-	navigation.columns=GROUPS[group_of(page)].size() if size.x>=530 else 2
+	var pages=groups[group_of(page)]
+	navigation.columns=pages.size() if size.x>=530 else 2
+	navigation.visible=not estate_journal or pages.size()>1
 	for tab in sections.values(): tab.add_theme_font_size_override("font_size",13 if size.x>=580 else 11)
 
 func _input(event):
@@ -202,7 +217,7 @@ func restore_focus(version,button_index,caption,x,y):
 
 func open(title):
 	if title=="Overview": title="Ledger"
-	if title in ["Defense","Happiness"]: title="Settlement"
+	if title=="Happiness" or (title=="Defense" and not estate_journal): title="Settlement"
 	if title=="Skills":
 		office.main.story.card.open(office.main.campaign.community.level_card)
 		return
@@ -216,7 +231,7 @@ func open(title):
 	show()
 	scroll.scroll_vertical=0
 	scroll.scroll_horizontal=0
-	if title in TABS: office.main.campaign.switch_tab(title)
+	if title in TABS or title in ["Defense","Build","Villages"]: office.main.campaign.switch_tab(title)
 	refresh()
 
 ## Rebuild the page where it stands, after something new went up.
@@ -254,17 +269,21 @@ func _process(dt):
 ## The journal occupies the left 65% of the map. What you clicked on the map (a mound,
 ## a house, the radio) sits beside it instead.
 func wide():
-	return page in TABS
+	return not estate_journal and page in TABS
 
 func refresh(force=true):
 	anchor_left=0.
 	anchor_right=.65 if wide() else .5
 	offset_top=86 if wide() else 64
 	offset_bottom=-90 if wide() else -68
+	if estate_journal:
+		offset_top=60
+		offset_bottom=-50
 	var g=office.main.campaign
 	var t=office.town
 	var items=[]
-	if page=="Missions" and office.main.standalone: items=office.main.estate.desk.rows()
+	if estate_journal and page in estate_journal.CUSTOM:
+		items=estate_journal.rows(self,g,t)
 	elif page=="Property": items=details
 	elif page=="Fleet": items=fleet_page(g,t)
 	elif page=="Specialists": items=specialist_rows(t)
@@ -299,7 +318,7 @@ func refresh(force=true):
 			"Radio": items=g.community.radio_rows()
 			"Shipping": g.shipping(items)
 	if tour>=0: items=guide_rows(t)+items
-	elif page in ["Ledger","Production","Shipping"] and not t.civic.get("journal_guide",false):
+	elif not estate_journal and page in ["Ledger","Production","Shipping"] and not t.civic.get("journal_guide",false):
 		items.push_front({"buttons":[{"text":"New here? Follow a crate from tree to payday","do":start_guide},{"text":"Dismiss","do":finish_guide}]})
 	var key=hash([items,page,tour,expanded_orders])
 	if page=="Shipping" and expanded_orders:
@@ -365,14 +384,27 @@ func roster(items,t):
 	var story=office.main.story
 	var co=office.main.company
 	var jobs=story.crew_book.job_list()
-	items.append_array(office.main.campaign.community.caller_rows())
-	items.append({"heading":"Puerto Platanera","note":"%d employed   •   $%d a day"%[t.hired().size(),t.daily_wages()]})
-	items.append({"say":"Each cell shows output, skill level and daily pay. Hover or focus to compare before assigning.","size":12})
+	if estate_journal:
+		var free=t.present().filter(func(p):return not p.hired or p.job=="idle").size()
+		items.append({"band":"Workforce    /    %d employed    •    %d free    •    $%d per day"%[t.present().size()-free,free,t.daily_wages()]})
+		items.append({"say":t.growth_label(),"color":GREEN})
+		var role=estate_journal.job_detail
+		if role and t.present():
+			var sample=t.present()[0]
+			var levels=[]
+			for grade in range(1,Town.MAX_LEVEL+1): levels.append(["L%d"%grade,t.job_output(sample,role,grade),Town.wage_text(Town.wage_at(grade))])
+			items.append(Production.table([Town.JOB_NAMES[role],"Effect","Daily wage"],levels))
+		items.append({"say":"Choose a job to assign it. Green shows the current job. Select it again to idle. Drivers retain their full farming bonus.","size":12,"color":GREEN})
+	else:
+		items.append_array(office.main.campaign.community.caller_rows())
+		items.append({"heading":"Puerto Platanera","note":"%d employed   •   $%d a day"%[t.hired().size(),t.daily_wages()]})
+		items.append({"say":"Each cell shows output, skill level and daily pay. Hover or focus to compare before assigning.","size":12})
 	# Split the roster before a job cell would overflow the journal.
-	var cols=clampi(floori((size.x-190)/(CELL+3)),2,COLUMNS)
+	var cols=clampi(floori((size.x-165)/(cell_width+3)),2,COLUMNS)
 	for at in range(0,jobs.size(),cols):
 		if at>0: items.append({"heading":"More jobs","note":"Shops open 8 am to 8 pm"})
 		items.append({"grid":jobs.slice(at,at+cols),"people":t.present(),"shift_times":t.present().map(func(p):return t.shift_left(p)),"productivity":t.productivity(),"skills":t.civic.xp,"specialists":t.civic.get("specialists",{}),"radios":t.civic.get("radios",0)})
+	if estate_journal: items.append_array(office.main.campaign.community.caller_rows())
 	if co.s.signed and not co.front.occupied:
 		var people=[]
 		for k in co.north.people.size():
@@ -440,7 +472,7 @@ func staff_grid(i):
 	body.add_child(both)
 	var names=VBoxContainer.new()
 	names.add_theme_constant_override("separation",4)
-	names.custom_minimum_size.x=112
+	names.custom_minimum_size.x=124 if estate_journal else 112
 	both.add_child(names)
 	var grid=GridContainer.new()
 	grid.columns=i.grid.size()
@@ -450,36 +482,50 @@ func staff_grid(i):
 	both.add_child(grid)
 	var short={"logger":"Timber","shipper":"Sales","botanist":"Botany","recruiter":"Recruit"}
 	var corner=label(names,"Resident / job",13,GREEN,false)
-	corner.custom_minimum_size.y=ROW_HEAD
+	corner.custom_minimum_size.y=40 if estate_journal else ROW_HEAD
+	if estate_journal:
+		corner.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		corner.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		corner.add_theme_font_size_override("font_size",11)
 	for job in i.grid:
+		if estate_journal:
+			estate_journal.job_header(self,grid,t,job)
+			continue
 		var h=VBoxContainer.new()
-		h.custom_minimum_size=Vector2(CELL,ROW_HEAD)
+		h.custom_minimum_size=Vector2(cell_width,ROW_HEAD)
 		h.size_flags_horizontal=SIZE_EXPAND_FILL
 		h.add_theme_constant_override("separation",0)
 		grid.add_child(h)
 		h.resized.connect(func(): corner.custom_minimum_size.y=maxf(ROW_HEAD,h.size.y))   # keep names beside their rows
 		for words in [[short.get(job,Town.JOB_NAMES[job])+" · "+str(t.with_job(job).size()),13,GREEN],[MEANS.get(job,"Customers who stop by each day"),11,Color("655942")]]:
-			var l=label(h,words[0],words[1],words[2])
+			var l=label(h,words[0],words[1]-1 if estate_journal else words[1],words[2])
 			l.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	for p in i.people:
 		var role=Town.JOB_NAMES[p.job] if p.hired else "Available"
 		if t.shift_left(p)>0: role+=" • "+Town.span(t.shift_left(p))
-		if t.civic.get("drivers",{}).has(p.id): role="Driving "+t.civic.drivers[p.id]
+		if t.civic.get("drivers",{}).has(p.id): role="Farmer • cart" if estate_journal and t.Freight.automatic(t,t.Freight.routes(t)[t.civic.drivers[p.id]]) else "Driving "+t.civic.drivers[p.id]
+		if estate_journal: role=role.replace(" hours"," h").replace(" min","m")
 		var name_button=button(names,p.name+"\n"+role,select_worker.bind(p.id),worker==p.id)
-		name_button.add_theme_font_size_override("font_size",12)
+		name_button.add_theme_font_size_override("font_size",11 if estate_journal else 12)
 		name_button.clip_text=true
-		name_button.custom_minimum_size.y=ROW_CELL
+		name_button.custom_minimum_size.y=40 if estate_journal else ROW_CELL
 		name_button.tooltip_text=p.name+" • "+story._doing(p)
 		for job in i.grid:
 			var lv=t.level(p,job)
 			var pay=Town.wage_at(t.own_level(p,job))
 			var active=p.hired and p.job==job
 			var title="%s\n%sL%d%s"%[t.job_output(p,job),"★ " if p.talent==job else "",lv,"" if p.get("special",false) else " · "+Town.wage_text(pay)]
+			if estate_journal:
+				title=title.replace("Every ","").replace(" hours"," h").replace(" aim  •  "," / ").replace(" days"," d")
 			var why=crew.job_block(p,job)
 			var opt={"text":title,"do":crew.assign.bind(p.id,job)}
 			var b=button(grid,title,act.bind(opt),active,why!="",(why+"\n" if why!="" else "")+story._job_tip(p,job)+("" if p.get("special",false) else "\n\nLevel %d   •   %s a day."%[lv,Town.wage_text(pay)]),["job",p.id,job] if why=="" else [])
-			b.add_theme_font_size_override("font_size",12)
-			b.custom_minimum_size=Vector2(CELL,ROW_CELL)
+			b.add_theme_font_size_override("font_size",11 if estate_journal else 12)
+			b.custom_minimum_size=Vector2(cell_width,40 if estate_journal else ROW_CELL)
+			if estate_journal:
+				b.clip_text=true
+				b.set_meta("person",p.id)
+				b.set_meta("job",job)
 			if not active and not b.disabled:
 				b.add_theme_stylebox_override("normal",Paper.sheet(CREAM,Color("ceb98f"),1,6,3))
 			b.size_flags_horizontal=SIZE_EXPAND_FILL
@@ -491,6 +537,11 @@ func staff_grid(i):
 			crew.total_cell(into,totals[k][col],totals[2][col] if k==0 or col==0 else "Daily wages for this job",k==0,col==0)
 			into.get_child(-1).custom_minimum_size.y=40 if k==0 else ROW_TOTAL
 			into.get_child(-1).vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+			if estate_journal:
+				var cell=into.get_child(-1)
+				cell.add_theme_font_size_override("font_size",11)
+				cell.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+				cell.custom_minimum_size.y=60 if k==0 else 26
 
 func meter(data):
 	var n=int(data[1])
@@ -567,7 +618,10 @@ func production_strip(i):
 		b.size_flags_vertical=SIZE_SHRINK_CENTER
 
 func render(i):
-	if i.has("production_title") or i.has("production_status"): production_strip(i)
+	if i.has("estate_capacity"): estate_journal.capacity(self,i.estate_capacity)
+	elif i.has("estate_projection"): estate_journal.projection(self,i.estate_projection)
+	elif i.has("improvement"): estate_journal.fold(self,i.improvement)
+	elif i.has("production_title") or i.has("production_status"): production_strip(i)
 	elif i.has("rates"): rates(i)
 	elif i.has("custom"):
 		var made=i.custom.call(act)
@@ -682,7 +736,7 @@ func dashboard(g,t):
 	var crop=yield_plan(t,{})
 	var plan=crop.plan
 	var rows=[Production.section("Departures   •   %d of %d planned"%[occupied,tr.slots()],"%d queued   /   %d hulls at sea"%[tr.waiting().size(),tr.voyages.size()],Production.go(g,"Manifest"))]
-	if tr.charter():
+	if tr.charter() and not estate_journal:
 		rows=SupplyBook.capacity(self)+SupplyBook.forecast(self)+rows
 	var cut=tr.next_sailing()
 	var next_load=0
@@ -814,6 +868,34 @@ func crate_line(grid,title,a,b,kind:="",tip:=""):
 		if tip!="":
 			l.mouse_filter=MOUSE_FILTER_PASS
 			l.tooltip_text=tip
+
+func expected_crates(today,stock,note,freshness,lines):
+	var box=PanelContainer.new()
+	box.add_theme_stylebox_override("panel",Paper.sheet(Color("fbf1cf"),Color("b8862b"),2,6,6))
+	body.add_child(box)
+	var column=VBoxContainer.new()
+	box.add_child(column)
+	label(column,"Expected banana crates",15,Color("6b4a0c")).add_theme_font_override("font",Paper.stencil())
+	label(column,stock,12,GREEN)
+	label(column,note,11,Color("756343"))
+	label(column,freshness,12,GREEN)
+	var grid=GridContainer.new()
+	grid.name="CrateLedger"
+	grid.columns=1+DAYS_SHOWN
+	grid.add_theme_constant_override("h_separation",4)
+	column.add_child(grid)
+	label(grid,"",11,GREEN,false).custom_minimum_size.x=128
+	for k in DAYS_SHOWN:
+		var h=label(grid,"Day %d"%(today+k),12,Color("756343"))
+		h.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	for line in lines:
+		var total=line[0] in ["Exportable left","Closing inventory"]
+		label(grid,line[0],13 if total else 12,line[2],false)
+		for value in line[1]:
+			var words=str(value)
+			var ink=Paper.LABEL_RED if "(" in words else line[2]
+			var cell=label(grid,words,14 if total else 12,ink if total or words not in ["—","0"] else Color("a39577"))
+			cell.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 
 func yield_table(i):
 	var t=office.town
@@ -1509,7 +1591,7 @@ func update_badges():
 	for timer in com.timers(): alerts.Missions.append(timer.title+timer.get("why",""))
 	if office.main.campaign.current()!="": alerts.Missions.append(office.main.campaign.current())
 	alerts.Markets=c.get("us_links",{}).keys()
-	alerts.Logistics=c.get("routes",{}).values().filter(func(r):return r.driver=="").map(func(r):return r.kind)
+	alerts.Logistics=c.get("routes",{}).values().filter(func(r):return r.driver=="" and not t.Freight.automatic(t,r)).map(func(r):return r.kind)
 	if c.get("routes",{}).values().any(func(r):return r.has("threat")): alerts.Logistics.append("Ambush")
 	alerts.Trade=[c.proposal.day] if c.get("proposal",{}) and not c.proposal.seen else []
 	alerts.Competition=[]
@@ -1522,6 +1604,10 @@ func update_badges():
 		alerts.Competition=league.s.news.slice(0,1)
 		for v in league.s.villages:
 			if v.seen[0] and (v.owner==-1 or v.get("trouble","")!=""): alerts.Missions.append(str(v.name,v.get("paid",false),v.get("trouble","")))
+	if estate_journal:
+		alerts.Villages=alerts.Missions
+		alerts.Shipping.append_array(alerts["Sealed bids"])
+		alerts.Production.append_array(alerts.Logistics)
 	if not c.has("read_tabs"): c.read_tabs={}
 	var marked={}
 	for title in tabs:
@@ -1530,15 +1616,16 @@ func update_badges():
 		if page==title or alerts[title].is_empty(): c.read_tabs[title]=signature_now
 		var unread=c.read_tabs.get(title,"")!=signature_now
 		if unread: marked[group_of(title)]=true
-		tabs[title].text=("Skills   U" if title=="Skills" else "     "+("Village desk" if title=="Missions" and office.main.standalone else CAPTIONS.get(title,title)))+("  ●" if unread else "")
+		tabs[title].text=("Skills   U" if title=="Skills" else "     "+(estate_journal.TITLES.get(title,CAPTIONS.get(title,title)) if estate_journal else CAPTIONS.get(title,title)))+("  ●" if unread else "")
 		tabs[title].tooltip_text="New activity • Open to review" if unread else ""
 		tabs[title].add_theme_color_override("font_color",Paper.LABEL_RED if unread else (CREAM if page==title else Paper.INK))
 
 	for group in sections: sections[group].text=group+("  ●" if marked.has(group) else "")
 
 func group_of(title):
-	for group in GROUPS:
-		if title in GROUPS[group]: return group
+	for group in groups:
+		if title in groups[group]: return group
+	if estate_journal: return estate_journal.DEEP.get(title,"Company")
 	return "Company"
 
 func start_guide():

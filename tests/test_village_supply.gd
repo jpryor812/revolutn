@@ -53,26 +53,40 @@ func play():
 	game.open_desk()
 	check(t.storage_limit()==80 and not t.Freight.has_home_driver(t),"Storage built and still no deliveries")
 	check(click_label("Buy donkey cart") and t.Freight.home_cart(t),"Cart purchase")
-	check(click_label("Drive •") and t.Freight.has_home_driver(t) and t.field_farmers().size()==3,"One farmer drives")
+	var growth=t.grow_minutes()
+	check(t.Freight.has_home_driver(t) and t.field_farmers().size()==4 and growth==280.,"Cart automatically uses the crew without a permanent driver")
+	var idle=t.Freight.home_cart(t)
+	var roster=t.Freight.routes(t)
+	for k in 4: roster["extra"+str(k)]=idle.duplicate(true)
+	var staffed=t.Freight.staffed_routes(t)
+	check(staffed.size()==4 and staffed[0].driver!=staffed[1].driver and not idle.driver and t.field_farmers().size()==4,"Five parked carts quote only four drivers and reserve none")
+	for k in 4: roster.erase("extra"+str(k))
+	for lv in [1,2,3]:
+		check(t.job_output(t.with_job("farmer")[0],"farmer",lv)=="-%d min"%(lv*10),"Hiring shows minutes for farmer level %d"%lv)
 	check(click_label("Shipping") and click_label("Sign and load"),"First contract")
 	if not t.trade.contracts:
 		quit(1)
 		return
 	main.management.leave(true)
 	var order=t.trade.contracts[0]
+	var driving=false
 	for i in 4500:
 		if t.minute>=1440.:
 			t.payday()
 			t.next_day()
 		if not t.trade.voyages.is_empty(): break
 		t.tick(2./3.,1.)
-	check(t.trade.voyages.size()==1 and t.trade.voyages[0].good==20,"Twenty crates from grove to schooner")
+		if not driving and t.Freight.home_cart(t).cargo:
+			driving=true
+			check(t.Freight.home_cart(t).driver!="" and t.grow_minutes()==growth and t.farmer_levels()==8,"In transit the driver's levels still count")
+	check(driving and t.trade.voyages.size()==1 and t.trade.voyages[0].good==20,"Twenty crates from grove to schooner")
 	for i in 2600:
 		if t.minute>=1440.:
 			t.payday()
 			t.next_day()
 		if order.state=="done": break
 		t.tick(2./3.,1.)
+	check(t.Freight.home_cart(t).driver=="" and t.field_farmers().size()==4,"After delivery the driver rejoins the field crew")
 	check(order.state=="done" and order.paid==125 and t.minute==1439,"Havana paid $125 at 11:59 pm")
 	print("VILLAGE SUPPLY FAILURES ",errors)
 	quit(errors)

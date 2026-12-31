@@ -42,7 +42,7 @@ func hub() -> Dictionary:
 	else:
 		items.append({"row":"San Plátano","note":"%d hired   •   %d happy   •   %d red crates   •   $%d wages"%[co.north.hired().size(),s.happy,s.fruit,co.payroll_due()],"buttons":[button("View",focus.bind(true)),link("Council",council)]})
 		items.append({"line":"San Plátano","value":"Trust %d   •   Regime influence %d"%[s.trust,s.influence]})
-	items.append({"text":"Settlement   •   Village status and raid forecast","do":func(): co.main.campaign.open_book(); co.main.campaign.switch_tab("Settlement")})
+	items.append({"text":"Settlement   •   Village status and raid forecast","do":co.main.campaign.open_tab.bind("Settlement")})
 	if s.signed:
 		items.append({"say":"Northern watch   •   %d guards, %d towers. The General divides each day's force between your villages."%[co.count_job("guard"),co.north.towers.size()]})
 		items.append({"line":"Red banana sales","value":"$%d today   /   $%d lifetime   •   %d trips"%[s.today,s.revenue,s.trips]})

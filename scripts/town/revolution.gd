@@ -55,6 +55,7 @@ func init(league):
 		var f=s.firms[i]
 		f.merge({"guard_kos":0,"best":0,"people":7,"boats":1,"grown":0,"profit":0,"wins":0,"nights":0,"bandits":0,"army":0,"jobs":0,"grove":6,"tasks":0,"sales":0,"income":0,"cargo":[], "defense":8})
 		g.Lab.state(f)
+		if t.civic.has("estate"): f.driver_grows=true
 		if t.civic.get("charter",false): preload("res://scripts/town/rival_ledger.gd").restore(f,i)
 	for i in 4: state.marks[i]=state.marks[i].map(func(k):return int(k))
 	if not state.get("goals_v2",false):

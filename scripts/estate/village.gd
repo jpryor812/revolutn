@@ -100,7 +100,7 @@ func hint():
 	if not t.civic.get("first_signed",false): return "L → Commerce → Shipping   •   Sign your first export order"
 	if can_send(): return "M → Scouts   •   Choose a village or a specialist before dusk"
 	if m.company.front.state.held: return "M → Watch   •   Review captives and relief"
-	if not m.campaign.community.shortages().is_empty(): return "L → Settlement → Buildings   •   Address shortages before a worker leaves"
+	if not m.campaign.community.shortages().is_empty(): return "L → Settlement → Needs   •   Address shortages before a worker leaves"
 	if t.trade.open_contracts().is_empty() and t.trade.offers: return "L → Commerce → Shipping   •   Review orders before midnight"
 	if league.won: return "Free play   •   L for the ledger   /   M for partners"
 	return "M   Village desk    •    B   Build    •    T   "+fast_target().name
