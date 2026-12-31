@@ -25,7 +25,7 @@ var deadline_button
 var hint=Label.new()
 
 func link(parent,words,action,primary=false):
-	var b=office.panel.button(parent,words,action,primary)
+	var b=office.panel.button(parent,words,action,primary,false,"",[],not primary)
 	b.add_theme_font_size_override("font_size",14)
 	b.focus_mode=FOCUS_NONE
 	return b

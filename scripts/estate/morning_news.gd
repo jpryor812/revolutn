@@ -143,5 +143,4 @@ static func rows(panel)->Array:
 	items.append({"line":"Payroll due $%d"%t.bill(),"value":"Net credit payments "+Paper.dollars(finance)})
 	_freight(t,items)
 	items.append({"say":game.forecast()})
-	items.append({"buttons":[P.action("Defense",panel.open.bind("Defense")),P.action("Banking",panel.open.bind("Banking")),P.action("Competition",panel.open.bind("Competition"))]})
 	return items

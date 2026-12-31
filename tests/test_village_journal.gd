@@ -14,6 +14,14 @@ func press(text):
 			return true
 	return false
 
+func check_controls(root_node):
+	for node in root_node.find_children("*","Button",true,false):
+		if not node.is_visible_in_tree(): continue
+		var face=node.get_theme_stylebox("normal")
+		if face is StyleBoxFlat and face.bg_color==Color("e7d6ad"): return false
+		if node.has_meta("journal_tab") and node.size.y<32: return false
+	return true
+
 func _initialize():
 	if DisplayServer.get_name()=="headless":
 		load("res://scripts/fx/sfx.gd").muted=true
@@ -39,6 +47,7 @@ func play():
 			panel.tabs[tab].pressed.emit()
 			await process_frame
 			await process_frame
+			check(check_controls(panel),tab+" uses the shared journal controls")
 			check(panel.page==tab and panel.body.get_child_count()>0 and panel.visible,tab+" page")
 			check(panel.scroll.get_h_scroll_bar().max_value<=panel.scroll.size.x+1,tab+" fits")
 	panel.open("Markets")
@@ -50,8 +59,15 @@ func play():
 	await process_frame
 	check(panel.scroll.get_h_scroll_bar().max_value<=panel.scroll.size.x+1,"Per-order probabilities fit the journal")
 	check(press("Havana") and X.report_until(t,"havana")==0,"Forecast purchase is city-specific")
-	check(press("Newspaper") and panel.page=="Newspaper","Markets leads into the dated news")
-	check(press("Meteorology") and panel.page=="Lab","Weather forecasts link to research")
+	panel.sections.Company.pressed.emit()
+	panel.tabs.Newspaper.pressed.emit()
+	check(panel.page=="Newspaper" and not press("Markets") and not press("Meteorology") and not press("Contracts"),"The Gazette has no duplicate shortcut strip")
+	panel.sections["Research lab"].pressed.emit()
+	panel.tabs.Meteorology.pressed.emit()
+	check(panel.page=="Meteorology" and panel.body.get_child_count()>2,"Meteorology has a dedicated tab")
+	panel.sections.Commerce.pressed.emit()
+	panel.tabs.Shipping.pressed.emit()
+	check(panel.page=="Shipping","Commerce exposes contracts directly")
 	panel.open("Hiring")
 	var crew=panel.body.find_children("*","Button",true,false).filter(func(b):return b.get_meta("job","")=="farmer")
 	check(crew.size()==12 and crew[0].text.begins_with("-20 min") and crew[2].text.begins_with("-10 min"),"Farmer cells display minutes")

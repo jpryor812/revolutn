@@ -186,20 +186,10 @@ func button(row: Control,words: String,action: Callable) -> void:
 	var b := Button.new()
 	b.text = words
 	b.focus_mode = FOCUS_NONE
-	var tag := box(Paper.KRAFT,2)
-	tag.border_color = Paper.INK
-	tag.set_border_width_all(1)
-	tag.border_width_left = 4
-	b.add_theme_stylebox_override("normal",tag)
-	var hot := tag.duplicate()
-	hot.bg_color = GOLD
-	b.add_theme_stylebox_override("hover",hot)
-	b.add_theme_stylebox_override("pressed",hot)
+	preload("res://scripts/ui/journal_controls.gd").setup(b,true)
 	b.add_theme_font_override("font",Paper.stencil())
 	b.add_theme_font_size_override("font_size",13)
 	b.tooltip_text = tips.get(words,"")
-	for state in ["font_color","font_hover_color","font_pressed_color"]:
-		b.add_theme_color_override(state,Paper.INK)
 	b.pressed.connect(action)
 	row.add_child(b)
 	buttons[words] = b
@@ -297,7 +287,7 @@ func pin(at: Vector3,key: String,words: String,bg: Color) -> void:
 	if hot: hot_pin = key
 	draw_line(pt,rect.get_center(),Color(Paper.INK,0.8),1.5,true)
 	draw_circle(pt,4.,Paper.LABEL_RED)
-	var tag := box(GOLD if hot else (Paper.KRAFT if bg == PAPER else (Paper.LABEL_GREEN if bg == INK else GOLD)),2)
+	var tag := box(GOLD if hot else (Color("daede6") if bg == PAPER else (Paper.LABEL_GREEN if bg == INK else GOLD)),2)
 	tag.border_color = Paper.INK
 	tag.set_border_width_all(1)
 	draw_style_box(tag,rect)
@@ -435,5 +425,5 @@ func refresh_map_bars():
 		income.text="Today     Revenue $%d      Expenses $%d      Profit %s"%[books.earned,cost,Paper.dollars(books.earned-cost)]
 	for key in ["Pause","½×","1×","2×","4×","Build"]:
 		var lit: bool = office.building if key == "Build" else key == ("Pause" if office.speed == 0 else "½×" if office.speed==.5 else "%d×" % office.speed)
-		buttons[key].get_theme_stylebox("normal").bg_color = Paper.LABEL_RED if lit else Paper.KRAFT
+		buttons[key].get_theme_stylebox("normal").bg_color = Paper.LABEL_RED if lit else preload("res://scripts/ui/journal_controls.gd").MIST
 		buttons[key].add_theme_color_override("font_color",Paper.FORM if lit else Paper.INK)

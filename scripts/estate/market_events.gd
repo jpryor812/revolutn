@@ -199,7 +199,7 @@ static func research_rows(panel)->Array:
 	var tier=int(w.tier)
 	var items=[{"band":"METEOROLOGY    /    %d of 5    •    %s"%[tier,STATIONS[tier]]},
 		{"say":"Storm watches arrive up to %d days ahead. Better instruments refine the closure odds shown in your paper and contracts."%HORIZON[tier]}]
-	var actions=[P.action("Read newspaper",panel.open.bind("Newspaper"))]
+	var actions=[]
 	if tier<COSTS.size():
 		var why=_blocked(panel,tier)
 		var title="%s  •  %d days  •  $%d"%[STATIONS[tier+1],HORIZON[tier+1],COSTS[tier]]
@@ -207,7 +207,12 @@ static func research_rows(panel)->Array:
 		if why!="": items.append({"say":why,"size":13,"color":Print.MUTED})
 		if panel.office.town.facility("research_bench") and not panel.office.town.with_job("botanist"):
 			actions.append(P.action("Hiring",panel.open.bind("Hiring")))
-	items.append({"buttons":actions})
+	if actions: items.append({"buttons":actions})
+	var forecast=[]
+	for rank in STATIONS.size():
+		var status="Installed" if rank<=tier else "$%d"%COSTS[rank-1]
+		forecast.append([STATIONS[rank],"%d days"%HORIZON[rank],status])
+	items.append(P.table(["Weather station","Warning","Cost"],forecast))
 	return items
 
 static func _masthead(_activate,day:int):
@@ -224,8 +229,7 @@ static func rows(panel)->Array:
 	var w=_wire(t)
 	if w.is_empty(): return [{"say":"Waiting for the morning edition."}]
 	var items=[{"custom":_masthead.bind(int(w.day))},
-		{"line":"Weather   •   "+STATIONS[w.tier],"value":"Up to %d days ahead"%HORIZON[w.tier]},
-		{"buttons":[P.action("Markets",panel.open.bind("Markets")),P.action("Meteorology",panel.open.bind("Lab")),P.action("Contracts",panel.open.bind("Shipping"))]}]
+		{"line":"Weather   •   "+STATIONS[w.tier],"value":"Up to %d days ahead"%HORIZON[w.tier]}]
 	var current=[]
 	var recent=[]
 	for e in w.events:

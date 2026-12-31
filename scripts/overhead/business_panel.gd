@@ -50,7 +50,7 @@ func show_options(column,i):
 	var links=HFlowContainer.new()
 	column.add_child(links)
 	for title in ["Fleet","Production","Manifest","Hiring"]:
-		button(links,title,act.bind(Production.go(office.main.campaign,title)))
+		button(links,title,act.bind(Production.go(office.main.campaign,title)),false,false,"",[],true).size_flags_horizontal=SIZE_EXPAND_FILL
 
 const TABS={"Trade":"Money","Office":"Money","Sealed bids":"Money","Specialists":"Crew","Fleet":"Crates","Production":"Plants","Hiring":"Crew","Shipping":"Crates","Manifest":"Crates","Logistics":"Crates","Markets":"Money","Ledger":"Money","Settlement":"Shelter","Skills":"Happiness","Lab":"Plants","Tasks in progress":"Crates","Missions":"Defense","Revolution":"Defense","Competition":"Crew"}
 var office
@@ -92,12 +92,15 @@ func setup(m):
 	stack.add_child(top)
 	label(top,"BUSINESS JOURNAL",16,GREEN,true).add_theme_font_override("font",Paper.stencil())
 	button(top,"Journal guide",start_guide)
-	tabs.Skills=button(top,"Skills   U",open.bind("Skills"))
+	tabs.Skills=button(top,"Skills   U",open.bind("Skills"),false,false,"",[],true)
 	button(top,"Hide   L",hide)
 	if estate_journal: top.custom_minimum_size.y=34
 	var grid=navigation
 	var main_tabs=GridContainer.new()
 	main_tabs.columns=groups.size()
+	main_tabs.add_theme_constant_override("h_separation",2)
+	grid.add_theme_constant_override("h_separation",2)
+	grid.add_theme_constant_override("v_separation",2)
 	stack.add_child(main_tabs)
 	for group in groups:
 		var tab=button(main_tabs,group,open.bind(groups[group][0]))
@@ -115,8 +118,8 @@ func setup(m):
 		icon.kind=TABS.get(title,{"Build":"Shelter","Villages":"Defense","Defense":"Defense"}.get(title,"Crates"))
 		if estate_journal: icon.kind={"Tasks in progress":"History","Specialists":"Recruiting","Revolution":"Republic"}.get(title,title)
 		b.add_child(icon)
-		icon.position=Vector2(6,6)
-		b.custom_minimum_size.y=34 if estate_journal else 32
+		icon.position=Vector2(6,8)
+		b.custom_minimum_size.y=36 if estate_journal else 34
 		b.add_theme_constant_override("outline_size",0)
 		b.text="     "+("Tasks" if title=="Tasks in progress" else title)
 		b.add_theme_font_size_override("font_size",12)
@@ -144,35 +147,29 @@ func label(parent,words,pt=14,color=Paper.INK,expand=true):
 	parent.add_child(l)
 	return l
 
-func paint(b,on):
-	b.add_theme_stylebox_override("normal",Paper.sheet(GREEN if on else Color("e7d6ad"),Color("b19c73"),1,6,3))
-	b.add_theme_color_override("font_color",CREAM if on else Paper.INK)
-	for child in b.get_children():
-		child.color=CREAM if on else GREEN
-		child.queue_redraw()
+const Controls=preload("res://scripts/ui/journal_controls.gd")
 
 const Investment=preload("res://scripts/overhead/investment_preview.gd")
 
-func button(parent,words,action,selected=false,locked=false,tip="",preview=[]):
+func button(parent,words,action,selected=false,locked=false,tip="",preview=[],tab=false):
 	var b=Button.new() if preview.is_empty() else Investment.new()
 	b.text=words
 	b.focus_mode=FOCUS_ALL
-	b.add_theme_stylebox_override("focus",Paper.sheet(Color.TRANSPARENT,Color("c2691a"),2,3,2))
 	b.disabled=locked
 	b.tooltip_text=tip
 	if not preview.is_empty(): b.configure(self,preview)
 	b.add_theme_font_size_override("font_size",13)
-	paint(b,selected)
-	for state in ["hover","pressed","disabled"]:
-		b.add_theme_stylebox_override(state,Paper.sheet(Color("e6e0cf") if state=="disabled" else Color("efc76c"),Color("c3af83"),1,6,3))
-		b.add_theme_color_override("font_"+state+"_color",Color("746e5e") if state=="disabled" else Paper.INK)
+	Controls.setup(b,tab or parent is GridContainer or "\n" in words,selected)
 	b.pressed.connect(action)
 	parent.add_child(b)
 	return b
 
 func _resize_tabs():
 	var pages=groups[group_of(page)]
-	navigation.columns=mini(pages.size(),3) if estate_journal and pages.size()>4 else (pages.size() if size.x>=530 else 2)
+	if estate_journal and pages.size()>4:
+		navigation.columns=5 if pages.size()==5 and size.x>=620 else 3
+	else:
+		navigation.columns=pages.size() if size.x>=530 else 2
 	navigation.visible=not estate_journal or pages.size()>1
 	for tab in sections.values(): tab.add_theme_font_size_override("font_size",13 if size.x>=580 else 11)
 
@@ -238,7 +235,7 @@ func open(title,history:=false):
 	show()
 	scroll.scroll_vertical=0
 	scroll.scroll_horizontal=0
-	if title in TABS or title in ["Defense","Build","Villages","Scouts","Accounts","Banking","Newspaper"]: office.main.campaign.switch_tab(title)
+	if title in TABS or title in ["Defense","Build","Villages","Scouts","Accounts","Banking","Newspaper","Meteorology"]: office.main.campaign.switch_tab(title)
 	refresh()
 
 ## Rebuild the page where it stands, after something new went up.
@@ -350,10 +347,8 @@ func refresh(force=true):
 	timers.clear()
 	var selected=group_of(page)
 	_resize_tabs()
-	for group in sections: paint(sections[group],group==selected)
 	for title in tabs:
 		tabs[title].visible=title=="Skills" or group_of(title)==selected
-		paint(tabs[title],page==title)
 	update_badges()
 	for child in body.get_children():
 		body.remove_child(child)
@@ -544,8 +539,6 @@ func staff_grid(i):
 				b.clip_text=true
 				b.set_meta("person",p.id)
 				b.set_meta("job",job)
-			if not active and not b.disabled:
-				b.add_theme_stylebox_override("normal",Paper.sheet(CREAM,Color("ceb98f"),1,6,3))
 			b.size_flags_horizontal=SIZE_EXPAND_FILL
 
 	var totals=crew.staffing_totals(i.grid)
@@ -632,7 +625,7 @@ func production_strip(i):
 		if not status: detail.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	if not i.control.is_empty():
 		var opt=i.control
-		var b=button(line,opt.text,act.bind(opt),false,opt.off,opt.tip,opt.get("preview",[]))
+		var b=button(line,opt.text,act.bind(opt),false,opt.off,opt.tip,opt.get("preview",[]),not status)
 		b.size_flags_vertical=SIZE_SHRINK_CENTER
 
 func render(i):
@@ -691,11 +684,15 @@ func render(i):
 		if i.get("note","")!="": label(body,i.note,13)
 		var flow=HFlowContainer.new()
 		body.add_child(flow)
-		for opt in i.get("buttons",[i] if i.has("text") else []):
+		var options=i.get("buttons",[i] if i.has("text") else [])
+		flow.add_theme_constant_override("h_separation",2)
+		flow.add_theme_constant_override("v_separation",3)
+		for opt in options:
 			if not opt.has("text"): continue
 			var off=opt.get("off",false)
 			var locked=off!="" if off is String else off
-			var b=button(flow,opt.text,act.bind(opt),opt.get("on",false),locked,off if off is String and locked else opt.get("tip",""),opt.get("preview",[]))
+			var b=button(flow,opt.text,act.bind(opt),opt.get("on",false),locked,off if off is String and locked else opt.get("tip",""),opt.get("preview",[]),options.size()>1)
+			b.size_flags_horizontal=SIZE_EXPAND_FILL
 			if b.get_combined_minimum_size().x>375:
 				b.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 				b.custom_minimum_size.x=365
@@ -1426,8 +1423,9 @@ func city_news(top,column,i):
 		# wrapped copy inside the card so city news remains accessible.
 		var briefing=label(column,i.news,12,GREEN)
 		briefing.hide()
-		var info=button(top,"(i)",briefing.show,false,false,i.news)
+		var info=button(top,"(i)",briefing.show,false,false,i.news,[],true)
 		info.name="CityNews"
+		info.custom_minimum_size.x=34
 		info.focus_entered.connect(briefing.show)
 		info.focus_exited.connect(briefing.hide)
 
@@ -1446,7 +1444,7 @@ func days_table(i):
 	var expanded=not i.has("contract") or expanded_orders.has(i.contract.id)
 	if i.has("contract"):
 		var toggle={"text":"Less" if expanded else "Details","do":toggle_order.bind(i.contract.id)}
-		button(top,toggle.text,act.bind(toggle),expanded)
+		button(top,toggle.text,act.bind(toggle),expanded,false,"",[],true)
 	if not i.get("button",{}).is_empty() and (expanded or i.button.text not in ["Cancel order","Sign at risk","Confirm risk"]):
 		var opt=i.button
 		var b=button(top,opt.text,act.bind(opt),opt.get("on",false),opt.get("off",false),opt.get("tip",""),opt.get("preview",[]))
@@ -1660,9 +1658,12 @@ func action_badges(pending):
 		mark_action(sections[group],group in groups_due,group==group_of(page))
 
 func mark_action(tab,due,selected):
-	if selected:
-		tab.add_theme_stylebox_override("normal",Paper.sheet(Color("992e26") if due else GREEN,Color("b19c73"),1,6,3))
-	tab.add_theme_color_override("font_color",CREAM if selected else (Paper.LABEL_RED if due else Paper.INK))
+	Controls.select(tab,selected,due)
+	var tint=CREAM if selected else (Controls.ALERT if due else GREEN)
+	for icon in tab.get_children():
+		if icon.color!=tint:
+			icon.color=tint
+			icon.queue_redraw()
 
 func update_badges():
 	if estate_journal:
@@ -1714,9 +1715,11 @@ func update_badges():
 		if unread: marked[group_of(title)]=true
 		tabs[title].text=("Skills   U" if title=="Skills" else "     "+(estate_journal.TITLES.get(title,CAPTIONS.get(title,title)) if estate_journal else CAPTIONS.get(title,title)))+("  ●" if unread else "")
 		tabs[title].tooltip_text="New activity • Open to review" if unread else ""
-		tabs[title].add_theme_color_override("font_color",Paper.LABEL_RED if unread else (CREAM if page==title else Paper.INK))
+		mark_action(tabs[title],unread,page==title)
 
-	for group in sections: sections[group].text=group+("  ●" if marked.has(group) else "")
+	for group in sections:
+		sections[group].text=group+("  ●" if marked.has(group) else "")
+		mark_action(sections[group],marked.has(group),group==group_of(page))
 
 func group_of(title):
 	for group in groups:

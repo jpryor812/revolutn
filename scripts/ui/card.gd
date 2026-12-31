@@ -446,12 +446,8 @@ func _row(item: Dictionary) -> void:
 		_hint(b, String(spot.get("tip", "")))
 		line.add_child(b)
 
-## Job buttons are luggage tags: square, stencilled, stamped red when chosen.
 func _tag(b: Button, on: bool) -> void:
-	var n := Paper.sheet(Paper.LABEL_RED if on else Paper.KRAFT, Paper.INK, 1 if not on else 2, 8)
-	b.add_theme_stylebox_override("normal", n)
-	var h := Paper.sheet(Paper.BANANA, Paper.INK, 2, 8)
-	b.add_theme_stylebox_override("hover", h)
+	preload("res://scripts/ui/journal_controls.gd").setup(b,true,on)
 
 ## A ledger line: words, a row of dots, the figure in banknote type.
 func _line(item: Dictionary) -> void:

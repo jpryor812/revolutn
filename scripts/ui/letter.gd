@@ -29,10 +29,7 @@ func setup(body: Array, signature: String, under: String, close: Callable) -> Co
 	b.text = "Get ready"
 	b.add_theme_font_override("font", Paper.typed_bold())
 	b.add_theme_font_size_override("font_size", 19)
-	b.add_theme_color_override("font_color", Paper.INK)
-	b.add_theme_color_override("font_hover_color", Paper.INK)
-	b.add_theme_stylebox_override("normal", Paper.sheet(Paper.KRAFT, Paper.INK, 1, 14))
-	b.add_theme_stylebox_override("hover", Paper.sheet(Paper.BANANA, Paper.INK, 2, 14))
+	preload("res://scripts/ui/journal_controls.gd").setup(b)
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(170, 44)
 	b.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)

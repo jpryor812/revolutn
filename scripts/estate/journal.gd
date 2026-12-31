@@ -11,15 +11,15 @@ const GREEN=Color("175446")
 const RED=Paper.LABEL_RED
 const CAPITALS=Color("fff7e2")
 const PAGES={
-	"Company":["Ledger","Newspaper","Banking","Accounts","Tasks in progress"],
+	"Company":["Ledger","Newspaper","Banking","Accounts","Office","Tasks in progress"],
 	"Operations":["Production","Logistics"],
-	"Research lab":["Lab"],
-	"Commerce":["Shipping","Sealed bids","Markets","Fleet"],
+	"Research lab":["Lab","Meteorology"],
+	"Commerce":["Shipping","Sealed bids","Markets","Fleet","Manifest"],
 	"Settlement":["Hiring","Settlement","Build","Defense"],
 	"Republic":["Scouts","Villages","Specialists","Trade","Competition","Revolution"]}
-const TITLES={"Tasks in progress":"Shifts & history","Sealed bids":"Bids","Trade":"Trade","Settlement":"Needs","Specialists":"Recruiting"}
+const TITLES={"Lab":"Research projects","Fleet":"Fleet","Tasks in progress":"Shifts & history","Sealed bids":"Bids","Trade":"Trade","Settlement":"Needs","Specialists":"Recruiting"}
 const DEEP={"Office":"Company","Missions":"Company","Trade":"Republic","Logistics":"Operations","Field":"Operations","Sealed bids":"Commerce","Manifest":"Commerce","Markets":"Commerce"}
-const CUSTOM=["Markets","Newspaper","Banking","Ledger","Production","Shipping","Villages","Scouts","Accounts","Build","Defense","Specialists"]
+const CUSTOM=["Meteorology","Markets","Newspaper","Banking","Ledger","Production","Shipping","Villages","Scouts","Accounts","Build","Defense","Specialists"]
 const IMPROVEMENTS={"farm":"Plant trees","Hiring":"Add farmers","packing":"Packing floor","small_warehouse":"Increase storage","Logistics":"Vehicles","Fleet":"Fleet & chart","Shipping":"Contracts"}
 var expanded=""
 var job_detail=""
@@ -66,11 +66,12 @@ func rows(panel,g,t):
 	match panel.page:
 		"Banking": return preload("res://scripts/estate/finance.gd").rows(panel)
 		"Markets": return preload("res://scripts/estate/market_desk.gd").rows(panel)
+		"Meteorology": return preload("res://scripts/estate/market_events.gd").research_rows(panel)
 		"Newspaper":
 			var edition=preload("res://scripts/estate/market_events.gd").rows(panel)
-			items.append_array(edition.slice(0,3))
+			items.append_array(edition.slice(0,2))
 			items.append_array(MorningNews.rows(panel))
-			items.append_array(edition.slice(3))
+			items.append_array(edition.slice(2))
 		"Scouts": desk.scouts(items,g.main,t,game.league,game.state)
 		"Accounts": desk.accounts(items,g.main,t,game.state)
 		"Specialists":
@@ -96,7 +97,6 @@ func rows(panel,g,t):
 			desk.partners(items,g.main,t,game.league,game.state)
 		"Defense":
 			desk.watch(items,g.main,t,game.state)
-			items.append({"buttons":[P.go(g,"Build"),P.go(g,"Hiring")]})
 		"Build":
 			if not t.storage_limit() and build_page!="Materials": items.append_array(P.export_steps(g,t,true))
 			items.append({"custom":board.bind(panel,g),"category":build_page,"cash":t.money,
@@ -105,13 +105,11 @@ func rows(panel,g,t):
 		"Ledger":
 			items.append_array(MorningNews.headlines(panel))
 			desk.arrivals(items,t,game.league)
-			items.append({"buttons":[P.action("Accounts",game.open_desk.bind("Accounts")),P.go(g,"Office")]})
 			# Opening the morning ledger also warms the shared inventory forecast.
 			if game.state.history:
 				items.append({"line":game.state.history[0][0],"value":"Cash change   "+Paper.dollars(game.state.net)})
 			game.workshop.ledger(items)
 			items.append(panel.ledger(t,t.trade.project(Supply.DAYS).plan))
-			items.append_array(panel.CharterOffice.rows(panel))
 		"Production","Shipping":
 			var port=panel.page=="Shipping"
 			if not port and t.Freight.instruction(t): items.append_array(P.export_steps(g,t))
@@ -145,7 +143,6 @@ func rows(panel,g,t):
 					if expanded==kind: improve(items,kind,panel,g,t)
 				desk.supply(items,g.main,t)
 			else:
-				items.append({"buttons":[P.go(g,"Manifest"),P.go(g,"Markets"),P.go(g,"Logistics")]})
 				items.append_array(panel.dashboard(g,t))
 	return items
 
@@ -167,7 +164,6 @@ func improve(items,kind,panel,g,t):
 		"Logistics": items.append_array(P.logistics(g,t))
 		"Fleet": items.append_array(panel.fleet_page(g,t))
 		"Shipping":
-			items.append({"buttons":[P.go(g,"Shipping"),P.action("Competitive bids",g.open_tab.bind("Sealed bids"))]})
 			items.append_array(panel.dashboard(g,t))
 
 func open_bids(panel,history):
@@ -277,9 +273,9 @@ func capacity(ui,r):
 
 func fold(ui,kind):
 	var active=expanded==kind
-	var b=ui.button(ui.body,IMPROVEMENTS[kind],toggle.bind(ui,kind,true),active)
+	var b=ui.button(ui.body,IMPROVEMENTS[kind],toggle.bind(ui,kind,true),active,false,"",[],true)
 	b.alignment=HORIZONTAL_ALIGNMENT_LEFT
-	b.custom_minimum_size.y=29
+	b.custom_minimum_size.y=36
 	b.set_meta("anchor","op_"+kind)
 	var arrow=Label.new()
 	arrow.text="▲" if active else "▼"

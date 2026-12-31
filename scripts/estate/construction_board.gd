@@ -125,7 +125,7 @@ func stock():
 			var buy=Production.action(title,t.buy_material.bind(kind,n))
 			var b=sidebar.button(grid,title,sidebar.act.bind(buy),false,not t.can_pay(cost))
 			b.add_theme_font_size_override("font_size",12)
-			b.custom_minimum_size.y=28
+			b.custom_minimum_size.y=34
 			b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	_rule()
 	sidebar.button(self,"Review warehouse stock and shipments",sidebar.open.bind("Production"))

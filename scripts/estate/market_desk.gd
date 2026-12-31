@@ -175,7 +175,6 @@ static func rows(panel)->Array:
 	var dest=panel.get_meta("market_city","")
 	if dest not in cities: dest="havana"
 	var items=[{"band":"City markets   /   Day %d"%t.day},
-		{"buttons":[P.action("Shipping",panel.open.bind("Shipping")),P.action("Competitive bids",panel.open.bind("Sealed bids")),P.action("Newspaper",panel.open.bind("Newspaper"))]},
 		{"say":"One seller earns the top price. Four earn the floor. Each company counts once per city on payment day.","size":13},
 		{"custom":_board.bind(panel,cities,dest)},
 		{"say":"Change compares daily averages. Inbound crates and peak closure risk cover seven days.","size":12}]

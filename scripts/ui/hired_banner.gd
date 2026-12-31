@@ -37,7 +37,7 @@ func setup(who: Dictionary, rating: int, wanted: String, assign: Callable, close
 	add_child(face)
 	face.visible=not who.get("seed",false)
 	_button("Assign to job" if face.visible else "Mark office on map", Paper.BANANA, -150, 260, on_assign)
-	_button("Later", Paper.KRAFT, 126, 110, on_close)
+	_button("Later", Color("deece6"), 126, 110, on_close)
 	return self
 
 func _button(words: String, tint: Color, left: float, width: float, action: Callable) -> void:

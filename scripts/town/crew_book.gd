@@ -275,7 +275,7 @@ func roster(box:VBoxContainer) -> void:
 				preview="Idle for $%d/day"%Town.price("wage")
 			if b.disabled: preview=block
 			if not chosen and not b.disabled and recommended(p,job):
-				b.add_theme_stylebox_override("normal",P.sheet(P.FORM,GREEN,2,6,4))
+				b.add_theme_stylebox_override("normal",P.sheet(Color("c8e6dc"),GREEN,2,6,0))
 			var title:="%s   /   %s   •   %s"%[p.name,Town.JOB_NAMES[job],preview]
 			var explain:="Daily crew cost $%d → $%d. "%[daily(),daily()+change]+info
 			for event in [b.mouse_entered,b.focus_entered]: event.connect(preview_job.bind(title,explain))
@@ -467,13 +467,7 @@ func button(parent:Control,text:String,fn:Callable,on:bool,width:float) -> Butto
 	if width==0: b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	b.add_theme_font_override("font",P.typed_bold() if on else P.typed())
 	b.add_theme_font_size_override("font_size",15)
-	for state in ["normal","hover","pressed","disabled","focus"]:
-		var bg:=GREEN if on else LIGHT
-		if state=="hover" or state=="pressed": bg=Color("307653") if on else P.FORM
-		if state=="disabled": bg=ROW
-		b.add_theme_stylebox_override(state,P.sheet(Color.TRANSPARENT if state=="focus" else bg,P.BANANA if state=="focus" else (GREEN if on else P.KRAFT_DARK),2 if state=="focus" else 1,6,4))
-		b.add_theme_color_override("font_"+state+"_color",P.PENCIL if state=="disabled" else (LIGHT if on else P.INK))
-	b.add_theme_color_override("font_color",LIGHT if on else P.INK)
+	preload("res://scripts/ui/journal_controls.gd").setup(b,true,on)
 	b.pressed.connect(action.bind(fn))
 	parent.add_child(b)
 	return b

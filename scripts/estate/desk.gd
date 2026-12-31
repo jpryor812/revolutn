@@ -32,16 +32,13 @@ func accounts(items,m,t,s):
 		var ledger = t.summary(d)
 		history.append(["Today" if d==t.day else "Day %d"%d,"$%d"%ledger.earned,"$%d"%ledger.running,"$%d"%ledger.invested,"%+d"%ledger.net])
 	items.append({"headers":["Day","Receipts","Running","Invested","Net ($)"],"rows":history})
-	items.append({"buttons":[P.go(g,"Ledger"),P.go(g,"Manifest"),P.go(g,"Office")]})
 	items.append({"band":"RESEARCH    /    "+str(game.league.Lab.state(game.league.s).target)})
 	if not t.facility("research_bench"):
 		items.append({"say":"Build a research bench, then assign a botanist in Hiring."})
 		items.append({"buttons":[P.build(g,"research_bench")]})
-	items.append({"buttons":[P.action("Research lab",g.open_tab.bind("Lab")),P.go(g,"Hiring")]})
 	items.append({"band":"INDEPENDENCE    /    %d of 25 marks"%game.league.race.count(0)})
 	var report = game.league.race.finances(0)
 	items.append({"line":"Business value    $%d / $1,000,000"%report.value,"value":"Free cash    $%d / $100,000"%report.cash})
-	items.append({"buttons":[P.go(g,"Competition"),P.go(g,"Revolution")]})
 
 func arrivals(items,t,league):
 	for i in league.s.villages.size():
@@ -80,7 +77,6 @@ func scouts(items,m,t,league,s):
 		items.append({"buttons":choices})
 	if crew: items.append({"say":"Changing targets or jobs resets that search. A completed search repeats while contacts remain.","size":12})
 	items.append({"band":"OPEN NEGOTIATIONS"})
-	items.append({"buttons":[P.go(m.campaign,"Villages"),P.go(m.campaign,"Specialists"),P.go(m.campaign,"Competition")]})
 	for h in league.s.heroes:
 		if league.open(h):
 			items.append({"line":h.name+"   •   "+h.role,"value":"Closes Day %d"%floori(league.closes(h)/1440.)})
@@ -93,7 +89,6 @@ func partners(items,m,t,league,s):
 	var seen = league.s.villages.filter(func(v):return v.seen[0])
 	items.append({"band":"PARTNER NETWORK    /    %d %s   •   %d%% of exports"%[seen.size(),"contact" if seen.size()==1 else "contacts",t.civic.get("dividend_pct",0)]})
 	items.append({"say":"Visit a council to help its residents and fight beside them. After victory, build a road and send a cart with their payment to collect crates."})
-	items.append({"buttons":[P.action("Scouts",game.open_desk.bind("Scouts")),P.go(m.campaign,"Logistics"),P.go(m.campaign,"Hiring"),P.go(m.campaign,"Trade")]})
 	for v in seen:
 		var owner = "Independent" if v.owner<0 else league.firm(v.owner)
 		items.append({"band":v.name+"    /    "+owner})
@@ -137,7 +132,7 @@ func watch(items,m,t,s):
 	items.append_array(game.damage.rows())
 	items.append({"say":"Red lanterns mark each threatened front. Hold the flag and revive downed guards before raiders carry them off."})
 	items.append({"line":"Guards   •   %d"%t.with_job("guard").size(),"value":"Bananas   •   %d"%[m.survivor.mag+m.survivor.reserve]})
-	items.append({"buttons":[P.go(g,"Hiring"),P.go(g,"Settlement"),P.action("Open one crate   +%d ammo"%t.shots_per_crate(),m.story.take_ammo,false,t.count("store")==0)]})
+	items.append({"buttons":[P.action("Open one crate   +%d ammo"%t.shots_per_crate(),m.story.take_ammo,false,t.count("store")==0)]})
 	g.build_options(items,"Fortifications",["barricade","guard_tower"])
 	g.build_options(items,"Heavy weapons",["hand_peel","mortar"])
 	items.append({"row":"Reinforcement and coastal weapons","buttons":[P.go(g,"Lab")]})
