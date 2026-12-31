@@ -281,7 +281,7 @@ func reinforce(id: String,near:=false) -> Array:
 				s.fuse=saved.fuse
 				var xyz:Array=saved.bomb_at
 				s.bomb_at=Vector3(xyz[0],xyz[1],xyz[2])
-				s.bomb.position=Vector3(.28,.35,.36)
+				Tactics.plant(s)
 				a.hold=true
 				a.busy=true
 		if s.looter: a.blinkers=LOOTER_SIGHT
@@ -743,17 +743,12 @@ func _take(s: Dictionary, at: Vector2) -> void:
 
 # ---------------------------------------------------------------- torch men and rocket men
 
-## A lit torch or a banana launcher on the shoulder, so you can tell who to bonk first.
+## The kit belongs to the actor, separate from the raid's combat rules.
 func _equip(s: Dictionary) -> void:
 	var who: Node3D = s.who
-	var holder: Node3D = who.get("visual") if who.get("visual") else who
-	var colors={"fast":"ffd13e","heavy":"27344c","sniper":"20714d","second":"bb55df","thief":"292022","saboteur":"ed6b23"}
-	if _standalone():
-		colors.officer="e8a930"
-		colors.elite="762339"
-	if colors.has(s.kind):
+	preload("res://scripts/anim/army_uniform.gd").equip(who,s.kind)
+	if s.kind in ["fast","heavy","sniper","second","thief","saboteur","officer","elite"]:
 		var title=front.co.scene.words(who,("TWO LIVES" if s.kind=="second" else s.kind.to_upper()),2.35,48.)
-		preload("res://scripts/town/town_art.gd")._box(holder,Vector3(.61,.48,.42),colors[s.kind],Vector3(0,1,0))
 		if s.kind in ["fast","thief"]: who.set_meta("pace",1.65)
 		if s.kind=="heavy":
 			who.set_meta("pace",.72)
@@ -774,7 +769,7 @@ func _equip(s: Dictionary) -> void:
 				who.stats.health=who.health.max_health
 		if _standalone() and s.kind=="saboteur":
 			s.label=title
-			s.bomb=Tactics.bundle(holder)
+			s.bomb=preload("res://scripts/anim/army_weapons.gd").new().charge(who.rig.sk)
 		if s.kind=="elite":
 			who.set_meta("pace",1.2)
 			who.health.max_health*=1.4
@@ -783,41 +778,9 @@ func _equip(s: Dictionary) -> void:
 	elif s.kind in ["snatcher","sergeant","cart"]:
 		front.co.scene.words(who,{"snatcher":"CAPTOR","sergeant":"MEDIC","cart":"ARMOURED CART"}[s.kind],2.35,50.)
 		if s.kind=="cart":
-			var cart:=preload("res://scripts/town/town_art.gd").cart()
-			holder.add_child(cart)
-			cart.scale*=.72
 			who.health.max_health=float(front.rules.cart_health)
 			who.health.health=who.health.max_health
 			who.set_meta("pace",front.rules.cart_speed)
-			who.died.connect(func(_a):cart.hide())
-		else:
-			var art=preload("res://scripts/town/town_art.gd")
-			art._box(holder,Vector3(.5,.48,.24),"de972e" if s.kind=="snatcher" else "9f2926",Vector3(0,1,-.24))
-	elif s.kind == "torch":
-		var t := Fire.torch()
-		t.position = Vector3(0.32, 1.05, 0.25)
-		t.rotation = Vector3(0.5, 0.0, -0.25)
-		holder.add_child(t)
-	else:
-		var tube := MeshInstance3D.new()
-		var c := CylinderMesh.new()
-		c.top_radius = 0.11
-		c.bottom_radius = 0.11
-		c.height = 1.3
-		tube.mesh = c
-		var m := StandardMaterial3D.new()
-		m.albedo_color = Color("3f5a2e")
-		tube.material_override = m
-		var mouth := MeshInstance3D.new()
-		var b: Mesh = Bananas.banana()
-		mouth.mesh = b
-		mouth.scale = Vector3.ONE * 1.6
-		mouth.position = Vector3(0, 0.7, 0)
-		tube.add_child(mouth)
-		tube.position = Vector3(0.22, 1.62, 0.05)
-		tube.rotation = Vector3(PI * 0.5, 0, 0)
-		holder.add_child(tube)
-	who.set_meta("raider", s.kind)
 
 ## Torch men walk to the field and throw a fire bottle at a growing plant, twice, then run.
 func _ridge_fire(s: Dictionary,at: Vector2) -> void:
@@ -926,6 +889,9 @@ func _rocket_command(s: Dictionary, at: Vector2) -> void:
 		return
 	who.hold = true
 	who.errand = []
+	if float(s.reload)<=.8:
+		who.launcher_target=aim.at
+		who.launcher_pose=.4
 	if float(s.reload) > 0.0:
 		return
 	s.reload = float(k.rocket_reload)
@@ -936,7 +902,9 @@ func _rocket_command(s: Dictionary, at: Vector2) -> void:
 		var wall=world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from,to,1))
 		if wall: to=wall.position
 		aim.battle_id=_battle_id
-	Bananas.shot(world, from, to, _rocket_land.bind(to, aim), 3.2)
+	# Preserve the body-origin obstruction test. Only the visible trail starts at the bore.
+	who.rig.present(to)
+	Bananas.shot(world, from, to, _rocket_land.bind(to, aim), 3.2, who.rig.muzzle_position())
 
 func _warehouse_door(at: Vector2) -> Vector2:
 	var nearest:=Vector2.INF

@@ -868,8 +868,10 @@ func _on_died(_info: Dictionary) -> void:
 	var motion := velocity
 	velocity = Vector3.ZERO
 	state = "dead"
+	launcher_pose=0.
 	set_meta("defender_ko",_info.get("defender",false))
 	died.emit(self)
+	if has_meta("raider"): Uniform.strip(self)
 	rig.set_gun("")
 	rig.fabric.set_instance_shader_parameter("outfit", -1.0)
 	rig.bareheaded = true
@@ -900,6 +902,11 @@ func _run_home() -> void:
 	var encounter:=get_tree().get_first_node_in_group("raid")
 	if has_meta("rally") and encounter and encounter.active and not encounter.retreating and encounter.soldiers.any(func(s):return s.who==self):
 		remove_meta("rally")
+		rig.fabric.set_instance_shader_parameter("outfit",0.)
+		rig.bareheaded=false
+		var kit=get_meta("raider","rifle")
+		if kit=="rifle": rig.set_gun("hunting_rifle")
+		else: Uniform.equip(self,kit)
 		health.configure(stats)
 		health.health*=.5
 		state="advance"
@@ -962,11 +969,16 @@ func _after_knockout(delta: float) -> void:
 		move_and_slide()
 
 
+# Presentation only. The raid owns the launcher target and shot timing.
+var launcher_target:=Vector3.ZERO
+var launcher_pose:=0.
 var _pose_elapsed:=0.
 var _pose_frame:=-1
 func _animate(delta: float) -> void:
-	if _look.length() > 0.1:
-		visual.rotation.y = lerp_angle(visual.rotation.y, atan2(-_look.x, -_look.z), 1.0 - exp(-10.0 * delta))
+	launcher_pose=maxf(launcher_pose-delta,0.)
+	var facing=launcher_target-global_position if launcher_pose>0. else _look
+	if facing.length() > 0.1:
+		visual.rotation.y = lerp_angle(visual.rotation.y, atan2(-facing.x, -facing.z), 1.0 - exp(-10.0 * delta))
 	_flash = maxf(_flash - delta * 6.0, 0.0)
 	_flinch = maxf(_flinch - delta * 3.22, 0.0)
 	_kick = maxf(_kick - delta * 7.5, 0.0)
@@ -984,11 +996,11 @@ func _animate(delta: float) -> void:
 	_pose_frame=frame
 	var pose_delta:=_pose_elapsed
 	_pose_elapsed=0.
-	var engaging := state in ["engage","breach","cover"] and _sight != Vector3.ZERO
+	var engaging := launcher_pose>0. or (state in ["engage","breach","cover"] and _sight != Vector3.ZERO)
 	rig.update({
 		"crouch": _duck_pose, "cover": _duck_pose,
 		"velocity": velocity, "aiming": 1.0 if engaging else 0.0, "sprint": leaving,
-		"aim_point": _sight if engaging else aim_point()+_look*30.,
+		"aim_point": launcher_target if launcher_pose>0. else (_sight if engaging else aim_point()+_look*30.),
 		"plant": camera!=null and is_on_floor() and global_position.distance_squared_to(camera.global_position)<625.,
 		"ready": 1. if state in ["engage","cover","hunt","breach"] else 0.,
 		"reaction": _impact_side*_flinch_envelope(),
@@ -1011,6 +1023,7 @@ func _flinch_lean() -> float:
 	return .29 * k * from_front
 
 
+const Uniform=preload("res://scripts/anim/army_uniform.gd")
 const OFFICER := preload("res://assets/models/characters/cast/officer.scn")
 const SOLDIERS := [preload("res://assets/models/characters/cast/soldier_a.scn"),
 	preload("res://assets/models/characters/cast/soldier_b.scn"), preload("res://assets/models/characters/cast/soldier_c.scn")]

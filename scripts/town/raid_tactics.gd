@@ -3,7 +3,6 @@ extends RefCounted
 ## so waves, saves and casualties don't change a night's intended mix.
 const VL=preload("res://scripts/world/village_layout.gd")
 const Catalog=preload("res://scripts/build/piece_catalog.gd")
-const Bananas=preload("res://scripts/fx/banana_fx.gd")
 const FUSE_SECONDS:=4.
 const COMMAND_RADIUS:=15.
 const SLOTS:=["support","assault","raider","assault"]
@@ -79,32 +78,21 @@ static func inspire(soldiers:Array) -> void:
 		if in_ranks(s):
 			s.who.inspired=officers.any(func(a):return a!=s.who and a.global_position.distance_squared_to(s.who.global_position)<COMMAND_RADIUS*COMMAND_RADIUS)
 
-static func bundle(host:Node3D) -> Node3D:
-	var bomb=Node3D.new()
-	host.add_child(bomb)
-	bomb.position=Vector3(0,1.,-.34)
-	for i in 4:
-		var fruit=MeshInstance3D.new()
-		fruit.mesh=Bananas.banana()
-		bomb.add_child(fruit)
-		fruit.position=Vector3(.06*(i-1.5),0,0)
-		fruit.rotation.z=PI*.5
-		fruit.scale=Vector3.ONE*1.55
-	var strap=MeshInstance3D.new()
-	var belt=BoxMesh.new()
-	belt.size=Vector3(.1,.21,.22)
-	var red=StandardMaterial3D.new()
-	red.albedo_color=Color("b62525")
-	belt.material=red
-	strap.mesh=belt
-	bomb.add_child(strap)
-	return bomb
+static func plant(s:Dictionary) -> void:
+	s.bomb.reparent(s.who.visual,false)
+	s.bomb.rotation=Vector3.ZERO
+	s.bomb.position=Vector3(.28,.35,.36)
 
 static func disarm(s:Dictionary) -> void:
 	if is_instance_valid(s.get("bomb")): s.bomb.queue_free()
 	s.erase("bomb")
 	s.erase("bomb_at")
 	s.erase("fuse")
+	# Once the single charge is gone the raid records this unit as a rifleman.
+	if s.who.is_alive():
+		preload("res://scripts/anim/army_uniform.gd").strip(s.who)
+		s.who.rig.set_gun("hunting_rifle")
+	s.who.set_meta("raider","rifle")
 	if is_instance_valid(s.get("label")): s.label.text="SABOTEUR"
 
 ## An exposed demolitionist has to stay with the charge until the fuse
@@ -155,7 +143,7 @@ static func sabotage(raid,s:Dictionary,at:Vector2) -> bool:
 	# The blast originates on the first surface, including defensive walls.
 	s.bomb_at=wall.get("position",nearest)
 	s.fuse=FUSE_SECONDS
-	s.bomb.position=Vector3(.28,.35,.36)
+	plant(s)
 	who.hold=true
 	who.busy=true
 	who.errand=[]

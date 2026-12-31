@@ -39,17 +39,21 @@ class Flight extends Node3D:
 		tail.position = Vector3(0, 0, length * 0.5)
 
 ## A banana from `from` to `to`, then `land` (if given) when it gets there.
-static func shot(owner: Node, from: Vector3, to: Vector3, land := Callable(), size := 1.0) -> void:
+static func shot(owner: Node, from: Vector3, to: Vector3, land := Callable(), size := 1.0, visible_muzzle := Vector3.INF) -> void:
 	var root := Fx._scene_root(owner)
 	var d := from.distance_to(to)
 	if root == null or d < 0.3:
 		if land.is_valid():
 			land.call()
 		return
+	# Preserve flight time from the actual trace even on a long launcher.
 	var f := Flight.new()
+	f.time = d / SPEED
+	if visible_muzzle.is_finite() and from.distance_to(visible_muzzle)<d-.3:
+		from=visible_muzzle
+		d=from.distance_to(to)
 	f.from = from
 	f.to = to
-	f.time = d / SPEED
 	f.land = land
 	f.top_level = true
 	root.add_child(f)

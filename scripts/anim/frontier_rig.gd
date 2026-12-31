@@ -178,6 +178,7 @@ func set_gun(id: String) -> void:
 		gun.queue_free()
 		gun = null
 		muzzle = null
+		_drum = null
 	if id.is_empty():
 		return
 	rifle = Props.kind_of(id) == "rifle"
@@ -800,6 +801,10 @@ func _arms(aim: Vector3, pace: float, beat: float, recoil: float, reload_weight:
 				at = _hold(side,g*(Vector3(0.,-.048,.020)*prop_scale),b,.0165*prop_scale+.026*fist)
 			var weight := (1.-at_side if rifle else maxf(reach,_tuck*.93))*(1.-_draw)*(1.-slip)*(1.-reload_weight)
 			hand = hand.lerp(at,weight)
+			if soldier and not rifle:
+				# Sweep the free hand around the coat on the way to the pistol.
+				# Both endpoints stay exactly on the original grip and idle poses.
+				hand.z += (.132+girth)*4.*weight*(1.-weight)
 			palm = palm.slerp(b,weight)
 			pole = pole.lerp(Vector3(.55,-.85,-.10),weight)
 			gripping = weight

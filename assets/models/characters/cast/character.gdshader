@@ -15,6 +15,11 @@ instance uniform float dizzy = 0.;
 instance uniform float day = 1.;         // how much light there is to bounce: frontier_rig.gd reads the sun
 instance uniform vec4 plume : source_color = vec4(1.,1.,1.,0.);
 
+// Optional regimental dyes. Zero alpha leaves the original cloth, including
+// the rifleman's distance colours, intact on every other member of the cast.
+instance uniform vec4 coat_dye : source_color = vec4(0.);
+instance uniform vec4 facing_dye : source_color = vec4(0.);
+
 varying vec3 cut;
 varying float cavity;
 varying flat int style;
@@ -53,6 +58,16 @@ void vertex() {
 	if (style == 8 || style == 14 || style == 17)
 		VERTEX += NORMAL * (style == 14 ? .014 : .006) * smoothstep(12., 45., far);
 	COLOR.rgb = pow(COLOR.rgb, vec3(2.2));
+	if (coat_dye.a > .5 && style == 3) {
+		// Only the blue wool and the two scarlet shades. Medal ribbons,
+		// braid, leather, faces and the officer’s parrot keep their paint.
+		if (COLOR.b > COLOR.r * 5.) COLOR.rgb = coat_dye.rgb;
+		else if (COLOR.r > COLOR.g * 5.) COLOR.rgb = facing_dye.rgb * (COLOR.r > .35 ? 1. : .45);
+	}
+	if (coat_dye.a > .5 && style == 19) {
+		// Dark breeches on the skirmishers, with the original twill relief.
+		COLOR.rgb = mix(COLOR.rgb, coat_dye.rgb * .5, facing_dye.a);
+	}
 }
 
 vec3 eye(vec2 q, vec3 iris_colour, out float wet) {
@@ -112,7 +127,7 @@ void fragment() {
 			}
 		}
 	}
-	float carry = army * smoothstep(18., 60., far);
+	float carry = army * (1. - coat_dye.a) * smoothstep(18., 60., far);
 	if (carry > 0.) {
 		float blue = smoothstep(1.4, 2.4, base.b / max(base.r, .004)) * step(base.g, base.b);
 		float red = smoothstep(1.8, 3., base.r / max(base.g, .004)) * step(.06, base.r);

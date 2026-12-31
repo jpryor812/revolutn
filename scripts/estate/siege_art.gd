@@ -31,13 +31,13 @@ static func badge(piece,height):
 static func crew(piece,side):
 	var ashore=GUNNERS[int(side>0)].instantiate()
 	piece.add_child(ashore)
-	ashore.get_node("Tailored").set_instance_shader_parameter("plume", Color("f19b37"))
 	ashore.scale=Vector3.ONE*1.12
 	ashore.rotation.y=-side*.82
 	piece.rig=Rig.new()
 	piece.add_child(piece.rig)
 	piece.rig.setup(ashore,true)
 	piece.rig.set_gun("")
+	preload("res://scripts/anim/army_uniform.gd").dress(piece.rig,"gunner")
 	piece.rig.idles=false
 	piece.rig.set_mood("stern")
 	piece.rig.play_gesture("point" if side<0 else "hip",true)
