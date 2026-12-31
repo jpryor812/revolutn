@@ -153,18 +153,12 @@ static func _crate() -> Node3D:
 		_part(root, Bananas.banana(), "ffd52e", Vector3(-0.25 + 0.1 * (i % 6), 0.36 + 0.035 * (i % 3), -0.1 + 0.2 * (i / 6)), Vector3(0.2, 0.2 * (i % 4) - 0.3, 0), Vector3.ONE * 1.1)
 	return root
 
+static var _mulch: ArrayMesh
+
 static func mound_parts() -> Array:
-	var Batch=preload("res://scripts/build/component_mesh.gd")
-	if not Batch.cache.has("mulch"):
-		var root:=Node3D.new()
-		_tube(root,.486,.34,.118,"74492f",Vector3.UP*.031)
-		_tube(root,.249,.202,.026,"492b1e",Vector3.UP*.093)
-		for j in 15:
-			var a=j*TAU/15.
-			var at=Vector3(.343*sin(a),.091+.017*sin(2.*a),.343*cos(a))
-			_box(root,Vector3(.138,.028,.041),["ad7845","cb9758","82512d"][j%3],at,Vector3(.2,a+.21,.075))
-		Batch.store("mulch",root)
-	return [[Batch.cache.mulch.Housing,Transform3D.IDENTITY,null]]
+	if _mulch == null:
+		_mulch = preload("res://scripts/world/island_details.gd").new().mound()
+	return [[_mulch,Transform3D.IDENTITY,null]]
 
 # ---------------------------------------------------------------- cart and horse
 

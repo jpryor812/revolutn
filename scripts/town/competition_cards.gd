@@ -50,7 +50,30 @@ func show(section:String,id:=0) -> void:
 	if page=="Meet":
 		game.co.main.day.stop_waiting()
 		game.co.card.open(sheet,game.discover.bind(s.heroes[index],0))
+	elif page=="Offer":
+		game.co.main.day.stop_waiting()
+		game.co.card.open(sheet,_leave_offer.bind(index,false))
 	else: game.co.ui.show(sheet)
+
+# A player can pitch and pay deposits before setting a salary. Check both
+# the dossier's back button and closing the entire card with E or Esc.
+func _leave_offer(which:int,roster_after:bool) -> void:
+	if which<0 or which>=s.heroes.size(): return
+	var h:Dictionary=s.heroes[which]
+	if not game.open(h) or h.bids[0]>0 or not game.interested(h):
+		if roster_after: show("Specialists")
+		return
+	var leave:=show.bind("Specialists") if roster_after else Callable(game.co.card,"close")
+	game.co.card.open(func():return {
+		"title":"No salary offered","who":h.name,
+		"text":"Your %.2f points stay on file. Offer at least $1 a day by %s to qualify. Deposits are lost if you miss the signing."%[game.score(h,0),when(game.answers(h))],
+		"items":[{"text":"Offer a salary","do":_salary.bind(which)},{"text":"Leave without an offer","do":leave}],
+		"close":""})
+
+func _salary(which:int) -> void:
+	show("Offer",which)
+	pick_tab("Promises")
+	game.co.card.refresh()
 
 func btn(label:String,action:Callable,off:=false,on:=false,w:=106.) -> Dictionary:
 	return {"text":label,"do":action,"off":off,"on":on,"width":w}
@@ -93,7 +116,7 @@ func sheet() -> Dictionary:
 			title="An agreement"
 			pact(items,s.villages[index])
 			return {"title":title,"who":s.villages[index].name,"plain":true,"width":620.,"items":items}
-	return {"title":title,"map_toggle":page in ["Map","Council"],"plain":true,"width":1180. if page in ["Specialists","Meet","Offer"] else 900.,"items":items,"close":"Back to town","flip":flip,"keys":keys}
+	return {"title":title,"map_toggle":page in ["Map","Council"],"plain":true,"width":1180. if page in ["Specialists","Meet","Offer"] else 900.,"items":items,"close":"Finish recruiting" if page=="Offer" else "Back to town","flip":flip,"keys":keys}
 
 func keys(event:InputEvent) -> bool:
 	if page not in ["Specialists","Offer"] or _rows.is_empty() or not event.is_pressed(): return false
@@ -132,11 +155,12 @@ func roster() -> Array:
 	var out:Array=s.heroes.filter(game.open)
 	out.append_array(s.heroes.filter(func(h):return h.owner==0))
 	out.append_array(s.heroes.filter(func(h):return h.owner>0))
+	out.append_array(s.heroes.filter(func(h):return h.get("unsigned",false)))
 	return out
 
 ## The spreadsheet: one row for each specialist.
 func specialists(items:Array) -> void:
-	if s.back>0: items.append(row("Unpaid salaries   $%d"%s.back,"Their perks stop until you pay",[btn("Pay now",game.settle_back,game.t.money<s.back)]))
+	if s.back>0: items.append(row("Unpaid salaries   $%d"%s.back,"Personal perks pause until you pay. Company training stays.",[btn("Pay now",game.settle_back,game.t.money<s.back)]))
 	var list:=roster()
 	if list.is_empty(): items.append(text("Nobody found yet. Explore the outposts to meet specialists."))
 	else: items.append({"custom":table.bind(list)})
@@ -146,6 +170,11 @@ func specialists(items:Array) -> void:
 		if game.visited(k): items.append(line("Outpost   •   "+game.POSTS[k],"Someone is waiting   •   %d m away"%roundi(game.co.here.distance_to(game.place(game.post_key(k))))))
 		else: hidden+=1
 	if hidden>0: items.append(text("Word in town: %d specialist%s at outposts off the north road. Explore to find them."%[hidden," is" if hidden==1 else "s are"]))
+	var embassy:=Rules.embassy_problem(game.t)
+	if embassy=="Open": items.append(line("Embassy desk","Open   •   +3 recruiting points"))
+	else:
+		items.append(row("Embassy desk   •   +3 recruiting points","Office upgrade   •   $340, 12 wood, 8 stone and 5 metal",
+			[btn(embassy if embassy else "Open embassy",Rules.open_embassy.bind(game.t),embassy!="",false,195.)]))
 
 const COLS:=[74.,88.,0.,62.,68.,92.,58.]   # open, face, name, pitches, promises, interest, change; then one for each job
 const JOB_COL:=60.
@@ -183,14 +212,16 @@ func table(act:Callable,list:Array) -> Control:
 			_cell(ui,r,"%d/%d"%[pair[0],pair[1]] if racing else "—",pair[2],18 if racing else 14,P.LABEL_GREEN if racing and pair[0]>0 else P.PENCIL,racing and pair[0]>0,true)
 		if game.open(h):
 			var place:int=game.standing(h)
-			var on:bool=game.score(h,0)>0
-			_cell(ui,r,PLACES[place] if on else "Not in yet",COLS[5],18 if on else 14,[P.LABEL_GREEN,P.INK,P.INK,P.LABEL_RED][place] if on else P.PENCIL,on,true)
+			var on:bool=h.bids[0]>0
+			var rank_text:String=PLACES[place] if on else ("%.2f pts\nNo salary"%game.score(h,0) if game.interested(h) else "Open")
+			_cell(ui,r,rank_text,COLS[5],18 if on else 14,[P.LABEL_GREEN,P.INK,P.INK,P.LABEL_RED][place] if on else P.PENCIL,on,true)
 			var by:=change(h)
 			var arrow:=_cell(ui,r,"▲" if by>0 else ("▼" if by<0 else "▬"),COLS[6],20,P.LABEL_GREEN if by>0 else (P.LABEL_RED if by<0 else FLAT),true,true)
 			arrow.tooltip_text="Compared with this morning" if h.has("was") else "Your first day with them"
 			arrow.mouse_filter=Control.MOUSE_FILTER_PASS
-		elif h.owner==-1: _cell(ui,r,"Answer at\nmidnight",COLS[5]+COLS[6]+6,14,P.INK,true,true)
-		else: _cell(ui,r,"%.1f pts won"%game.score(h,h.owner) if h.has("final_scores") else "Signed",COLS[5]+COLS[6]+6,14,P.PENCIL,false,true)
+		elif h.owner==-1: _cell(ui,r,"Answer at\n11:59 pm",COLS[5]+COLS[6]+6,14,P.INK,true,true)
+		elif h.get("unsigned",false): _cell(ui,r,"No signing",COLS[5]+COLS[6]+6,14,P.PENCIL,false,true)
+		else: _cell(ui,r,"%.2f pts won"%game.score(h,h.owner) if h.has("final_scores") else "Signed",COLS[5]+COLS[6]+6,14,P.PENCIL,false,true)
 		for job in Rules.JOBS:
 			var lv:=job_level(h,job)
 			_cell(ui,r,str(lv),JOB_COL,18 if lv>1 else 15,P.LABEL_GREEN if job==game.wants(h) else (P.INK if lv>1 else P.KRAFT_DARK),lv>1,true)
@@ -216,7 +247,6 @@ func _cell(ui:Crew,parent:Control,words:String,width:float,size:int,ink:Color,bo
 func _face(parent:Control,h:Dictionary,px:float) -> void:
 	var pic:=Face.new()
 	pic.person=h
-	pic.live=px>=90
 	pic.clip_contents=true
 	pic.custom_minimum_size=Vector2(px,px)
 	pic.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
@@ -237,7 +267,7 @@ func change(h:Dictionary) -> int:
 	return int(h.was)-game.standing(h) if h.has("was") and int(h.bids[0])>0 else 0
 
 func left_text(h:Dictionary) -> String:
-	if game.deciding(h): return "answers at midnight"
+	if game.deciding(h): return "answers at 11:59 pm"
 	var turn:int=game.round_for(h)
 	return "day %d of %d"%[turn+1,Rules.RACE_DAYS] if turn<Rules.RACE_DAYS-1 else "last day, until 11:59 pm"
 
@@ -272,11 +302,13 @@ func world(items:Array) -> void:
 		var v:Dictionary=s.villages[k]
 		if not v.seen[0]: continue
 		var status:="%d/%d requests"%[game.completed(v),v.get("tasks",[]).size()]
-		if v.entry=="economic":status="Finance irrigation"
+		if v.owner<0:status="One task, then defend the flag"
 		if v.has("mine"): status=game.mine.objective(v)
 		if v.get("paid",false): status="Troops arrive "+when(v.defense_at)
 		if v.owner!=-1: status="Independent" if v.owner<0 else game.firm(v.owner)
-		if v.owner==0: status=v.get("trouble","") if v.get("trouble","")!="" else "Partner • +1 slot"
+		if v.owner==0: status=v.get("trouble","") if v.get("trouble","")!="" else "Partner • supply stop"
+		if v.has("picks"):status="Choose volunteers"
+		if v.has("vote"):status="Vote closes "+when(v.vote.until)
 		items.append(row(v.name,status,[btn("View",show.bind("Council",k))]))
 
 func map_view(_act:Callable) -> Control:
@@ -309,7 +341,9 @@ func file(items:Array,h:Dictionary) -> void:
 
 func request_action(v:Dictionary,q:Dictionary) -> Dictionary:
 	var action:Dictionary
-	if q.key in ["blight","wedding"]:
+	if q.key=="plant":
+		action=btn("Plant 3",game.finish_task.bind(v,q,false),game.donation_stock().size()<3 or not game.co.near(game.place(3+game.s.villages.find(v)),14.))
+	elif q.key in ["blight","wedding"]:
 		action=btn("Send %d"%game.donation_size(q),game.finish_task.bind(v,q,false),game.donation_stock().size()<game.donation_size(q))
 	elif q.key=="jobs":
 		action=btn("Hire two",game.finish_task.bind(v,q,false))
@@ -322,19 +356,13 @@ func council(items:Array,v:Dictionary) -> void:
 	if not v.seen[0]: return
 	items.append(lead(v.name))
 	game.Councils.initialize(game,v)
-	if v.has("mine") and v.owner==-1:
+	if v.has("mine") and v.owner==-1 and not v.get("paid",false):
 		game.mine.council(self,items,v)
 		return
 	if v.name=="San Plátano" and v.owner<0 and not v.get("paid",false):
-		var terms={
-			"military":"Help with the work below. When you’re ready, call the soldiers in and defend our flag. You’ll have 30 minutes to prepare.",
-			"service":"See to the work below, then choose Sign. We can settle this one without a fight.",
-			"economic":"The mill has plenty of hands. Our fields need water. Fund the irrigation works below and you have our vote."
-		}
-		items.append(text("Doña Luz   •   “%s”"%terms[v.entry]))
+		items.append(text("Doña Luz   •   Finish the request, then defend our flag. You’ll have one hour to prepare."))
 	items.append(text("Alliance • "+game.benefit_text(v)))
 	game.Councils.council(self,game,v,items)
-	if v.entry=="economic" and v.owner==-1 and not v.get("paid",false): return
 	var specialty=["Farming","Sales","Defense","Recruiting","Mining","Logging","Botany"][s.villages.find(v)%7]
 	if s.villages.find(v)==8 and v.has("bonus"):specialty="Recruiting"
 	if v.has("mine"):
@@ -348,9 +376,9 @@ func council(items:Array,v:Dictionary) -> void:
 		if v.has("picks"):
 			volunteers(items,v)
 			return
-		items.append(text("One extra contract slot • %d%% of completed sales"%(v.rate if v.rate else game.t.trade.partner_percent())+" • "+str(v.get("residents",[]).size())+" residents"))
+		items.append(text("Supply stop • %d%% of completed sales"%(v.rate if v.rate else game.t.trade.partner_percent())+" • "+str(v.get("residents",[]).size())+" residents"))
 		if v.get("trouble","")!="":
-			items.append(row(v.trouble,"Residents left. Reopen the contract slot." if v.get("returned",false) else "Contract slot closed. Residents leave Day %d."%(v.since+3),[btn("Help $35",game.resolve.bind(v),game.t.money<35)]))
+			items.append(row(v.trouble,"Residents left. Restore shipments." if v.get("returned",false) else "Shipments on hold. Residents leave Day %d."%(v.since+3),[btn("Help $70",game.resolve.bind(v),game.t.money<70)]))
 		return
 	if not v.seen[0]: return
 	if v.get("paid",false):
@@ -362,18 +390,16 @@ func council(items:Array,v:Dictionary) -> void:
 		items.append(text("Defend the flag at "+when(v.defense_at)+"   •   "+str(game.defending(index).size())+" fighting   •   They come from the "+game.bearing(game.raid_approach(v)).to_lower()))
 		items.append(_defenses_row(v))
 		return
-	items.append(text("%d/%d completed   •   Track one search on M. All field work counts automatically. Then finalize the agreement."%[game.completed(v),v.tasks.size()]))
+	items.append(text("%d/%d completed   •   Track one search on M. All field work counts automatically. Then prepare to defend."%[game.completed(v),v.tasks.size()]))
 	for q in v.tasks:
 		if q.done:
 			items.append(line(game.REQUESTS[q.key],"Complete"))
 			continue
 		var why=game.needs(v,q)
-		var price=game.village_price()
 		var action:=request_action(v,q)
-		items.append(row(game.REQUESTS[q.key],why,[action,btn("Skip $%d"%price,game.finish_task.bind(v,q,true),game.t.money<price)]))
-	if v.entry=="service": return
+		items.append(row(game.REQUESTS[q.key],why,[action]))
 	items.append(_defenses_row(v))
-	items.append(row("Defend "+v.name,"%d soldiers arrive in 30 minutes. Build first if needed."%(game.defense_size(v)),[btn("We're ready",game.buy_village.bind(v),not game.requests_done(v),false,160.)]))
+	items.append(row("Defend "+v.name,"%d soldiers arrive in one game hour. Build first if needed."%(game.defense_size(v)),[btn("We're ready",game.buy_village.bind(v),not game.requests_done(v),false,160.)]))
 
 func _defenses_row(v:Dictionary) -> Dictionary:
 	var k:int=s.villages.find(v)
@@ -401,6 +427,15 @@ func pact(items:Array,v:Dictionary) -> void:
 	if not v.has("picks") or n==0: return
 	items.append({"say":"\"We will give you %d of our citizens in exchange for %d%% of your future contract revenue. Do you agree?\""%[n,v.get("rate",0) if v.get("rate",0) else game.t.trade.partner_percent()],"color":P.INK,"size":21})
 	items.append({"say":", ".join(v.picks.filter(func(p):return p.on).map(func(p):return p.name)),"size":16})
+	var wages=0
+	for who in v.picks:
+		if who.on:wages+=int(game.t.wage_at(who.levels.get(who.talent,1)))
+	items.append(text("New wages • $0 until hired, then $%d per day if all take their preferred jobs."%wages))
+	items.append(lead("After the move • available / needed"))
+	for r in game.co.main.campaign.community.levels():
+		if r[0]=="Citizens":continue
+		var needed=int(r[2])+n*(2 if r[0]=="Happiness" else 1)
+		items.append(line(r[0],"%d / %d%s"%[r[1],needed,"   •   Short %d"%(needed-r[1]) if needed>r[1] else ""]))
 	items.append({"text":"Yes, welcome them","note":"They move in now","do":func():
 		game.welcome(v)
 		game.co.card.close()})
@@ -414,11 +449,14 @@ func lab(items:Array) -> void:
 	var tree:Dictionary=Lab.state(s)
 	var who:=[]
 	for src in Lab.sources(game.t): who.append("%s +%d"%[src[0],src[1]])
-	items.append(lead("+%d research points per day   •   %s"%[pts,", ".join(who) if who else "Hire a Botanist (Hiring tab) to start research"]))
+	if game.t.civic.get("charter",false):
+		items.append(lead("Research team   •   "+(", ".join(who) if who else "Build a research bench and staff it in Hiring")))
+		items.append(text("Base time is 20 days plus 10 per research row. Each botanist level above one saves three days. Switching projects preserves progress."))
+	else: items.append(lead("+%d research points per day   •   %s"%[pts,", ".join(who) if who else "Hire a Botanist (Hiring tab) to start research"]))
 	var target:String=tree.target
 	if target!="" and not Lab.known(s,target):
 		var cost:int=Lab.VARIETIES[target].cost
-		var days:int=Lab.days_left(s,target,pts)
+		var days:int=Lab.remaining(game.t,s,target) if game.t.civic.get("charter",false) else Lab.days_left(s,target,pts)
 		items.append({"custom":progress.bind(target,Lab.progress(s,target),cost,"%s unlocked in %s"%[target,("%d day%s"%[days,"" if days==1 else "s"]) if pts>0 else "— no research yet"])})
 	else: items.append(text("Every variety is bred. Replant its fruit to grow another tree."))
 	items.append({"custom":lab_view})
@@ -462,7 +500,10 @@ func progress(_act:Callable,name:String,have:int,need:int,words:String) -> Contr
 
 func freedom(items:Array) -> void:
 	items.append(lead("The race for the republic"))
-	items.append(text("Earn 20 marks, reach $5M in value and stake $500,000 for three days. See L → Revolution."))
+	if game.t.civic.get("charter",false):
+		items.append(text("Earn 20 of 25 marks with at least three from each group. Reach $1M in business value and stake $100,000 to start a three-day campaign. See L → Republic → Revolution."))
+	else:
+		items.append(text("Earn 20 marks, reach $1M in value and stake $100,000 for three days. See L → Revolution."))
 	items.append({"text":"Open Revolution","do":game.co.main.management.panel.open.bind("Revolution")})
 
 ## One specialist: face, stars, job levels and bonus across the top, then the three tabs.
@@ -481,7 +522,9 @@ func dossier(act:Callable,h:Dictionary) -> Control:
 	head.add_child(bio)
 	ui.label(bio,h.name,27,P.LABEL_GREEN,true)
 	ui.label(bio,"“%s”   •   %s"%[nick(h),game.profession(h)],17,P.INK)
-	ui.label(bio,"Perk     "+game.ROLES[h.role][0],15,P.INK,false,true)
+	var perk:String=Rules.PROFESSIONS[h.role]
+	var perk_label:="Learned" if game.t.civic.get("profession_perks",{}).has(perk) else "First hire"
+	ui.label(bio,perk_label+"   •   "+Rules.EFFECTS[perk],15,P.INK,false,true)
 	ui.label(bio,"Bonus   "+Rules.BONUS[h.bonus],15,P.INK,false,true)
 	var jobs:=ui.panel(head,ui.ROW,10)
 	jobs.get_parent().size_flags_horizontal=Control.SIZE_SHRINK_END
@@ -497,25 +540,32 @@ func dossier(act:Callable,h:Dictionary) -> Control:
 	ui.label(jobs,"♥ The job they want",12,P.PENCIL)
 	if page=="Meet": return box
 	if h.owner!=-1:
-		var where:String="Works for you   •   %s a day"%[game.t.wage_text(game.salary(h))] if h.owner==0 else "Signed by "+game.firm(h.owner)
-		if h.owner==0 and game.gone(h): where="Away from town. No salary and no perk until they're back."
+		var where:String="Works for you   •   %s a day"%[game.t.wage_text(game.salary(h))] if h.owner==0 else ("Signed by "+game.firm(h.owner) if h.owner>0 else "No signing")
+		if h.owner==0 and game.gone(h): where="Away from town. Pay and revenue share pause. The company keeps its training."
 		ui.label(box,where,19,P.LABEL_GREEN,true)
-		if h.has("reason"): ui.label(box,h.reason,15,P.PENCIL)
+		if h.has("reason"): ui.label(box,h.reason,15,P.PENCIL,false,true)
+		if h.owner!=0:
+			var lost:=0
+			for d in h.deals[0]: lost+=int(d.down)
+			if lost: ui.label(box,"Deposits forfeited   •   $%d"%lost,15,P.LABEL_RED)
+		elif not game.promised(h,"share").is_empty():
+			ui.label(box,"1% of gross contract payments while they are in town.",15,P.PENCIL)
 		if h.has("final_scores"): _ranking(ui,box,h)
 		else: ui.label(box,"Final points unavailable for this earlier signing.",15,P.PENCIL)
 		return box
 	if game.deciding(h):
-		ui.label(box,"The race is over. %s answers at midnight."%String(h.name).get_slice(" ",0),19,P.LABEL_GREEN,true)
+		ui.label(box,"The race is over. %s answers at 11:59 pm."%String(h.name).get_slice(" ",0),19,P.LABEL_GREEN,true)
 		_ranking(ui,box,h)
 		_owed(ui,box,h)
 		return box
 	var bar:=ui.line(box,6)
-	ui.button(bar,"‹ All",show.bind("Specialists"),false,70).set_meta("words","All specialists")
+	ui.button(bar,"‹ All",_leave_offer.bind(index,true),false,70).set_meta("words","All specialists")
 	for name in FILE_TABS:
 		var b:=ui.button(bar,name,pick_tab.bind(name),tab==name,130)
 		b.set_meta("words","Tab: "+name)
-	var on:bool=game.score(h,0)>0
-	var sum:=ui.label(bar,"%s     %.1f points"%[PLACES[game.standing(h)],game.score(h,0)] if on else "You're not in yet",20,P.LABEL_GREEN if on else P.PENCIL,true)
+	var on:bool=h.bids[0]>0
+	var rank_text:String=PLACES[game.standing(h)] if on else "No salary"
+	var sum:=ui.label(bar,"%s     %.2f points"%[rank_text,game.score(h,0)],19,P.LABEL_GREEN if on else P.LABEL_RED,true)
 	sum.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	match tab:
 		"Pitch": pitch_tab(ui,box,h)
@@ -525,20 +575,22 @@ func dossier(act:Callable,h:Dictionary) -> Control:
 
 func _ranking(ui:Crew,box:Control,h:Dictionary) -> void:
 	var list:=ui.panel(box,ui.ROW,10)
-	var order:=[0,1,2,3]
-	order.sort_custom(func(a,b):return game.score(h,a)>game.score(h,b) if game.score(h,a)!=game.score(h,b) else a<b)
+	var order:Array=game.ranking(h)
 	for place in 4:
 		var i:int=order[place]
 		var mine:bool=i==0
 		var points:float=game.score(h,i)
 		var entry:=ui.line(ui.panel(list,Color("cfe3c4") if mine else ui.LIGHT,7))
-		ui.label(entry,"%s    %s%s"%[PLACES[place],game.firm(i),"   (you)" if mine else ""],17,P.LABEL_GREEN if mine else P.INK,mine)
-		_cell(ui,entry,"%.1f"%points if points>0 else "Not in",90,18,P.INK if points>0 else P.PENCIL,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+		var position:String=PLACES[place] if h.bids[i]>0 else "—"
+		var note:String="   •   Finder" if h.by==i else ""
+		if h.bids[i]<=0: note+="   •   No salary"
+		ui.label(entry,"%s    %s%s"%[position,game.firm(i),note],16,P.LABEL_GREEN if mine else P.INK,mine,true)
+		_cell(ui,entry,"%.2f"%points,80,17,P.INK if points>0 else P.PENCIL,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 
 ## Where everybody stands, and what your points are made of.
 func overview_tab(ui:Crew,box:Control,h:Dictionary) -> void:
 	var turn:int=game.round_for(h)
-	ui.label(box,"Day %d of %d   •   Closes Day %d, 11:59 pm   •   %s answers %s"%[turn+1,Rules.RACE_DAYS,game.closes(h)/game.DAY-1,String(h.name).get_slice(" ",0),when(game.answers(h))],16,P.INK,true)
+	ui.label(box,"Day %d of %d   •   Closes Day %d, 11:59 pm   •   %s answers %s"%[turn+1,Rules.RACE_DAYS,game.closes(h)/game.DAY,String(h.name).get_slice(" ",0),when(game.answers(h))],16,P.INK,true)
 	var halves:=ui.line(box,12)
 	var left:=ui.column(4)
 	var right:=ui.column(4)
@@ -548,13 +600,13 @@ func overview_tab(ui:Crew,box:Control,h:Dictionary) -> void:
 	_ranking(ui,left,h)
 	var sheet:=ui.panel(right,ui.LIGHT,12)
 	ui.label(sheet,"YOUR POINTS",14,P.LABEL_GREEN,true)
-	if h.bids[0]==0: ui.label(sheet,"Offer a salary to sign. A pitch sets the minimum.",14,P.PENCIL)
+	if h.bids[0]==0: ui.label(sheet,"Open Promises to offer a salary of $1–$40 per day.",14,P.PENCIL)
 	_sum(ui,sheet,"Pitches   (%d of %d topics)"%[h.pitches[0].size(),Rules.TOPICS.size()],game.pitch_total(h,0))
 	_sum(ui,sheet,"Promises",game.promise_total(h,0))
 	_sum(ui,sheet,"Salary   ($%d a day)"%h.bids[0],Rules.PER_DOLLAR*int(h.bids[0]))
 	if h.by==0: _sum(ui,sheet,"You found them",Rules.FINDER)
 	var village_points=5*game.t.perk("talent")
-	if game.skill_points(0)>village_points: _sum(ui,sheet,"Your Recruiting skill",game.skill_points(0)-village_points)
+	if game.skill_points(0)>village_points: _sum(ui,sheet,"Recruiters & skills",game.skill_points(0)-village_points)
 	if village_points: _sum(ui,sheet,"Village recommendation",village_points)
 	var next:=ui.panel(right,ui.ROW,10)
 	var todo:=[]
@@ -566,14 +618,17 @@ func overview_tab(ui:Crew,box:Control,h:Dictionary) -> void:
 
 func _owed(ui:Crew,box:Control,h:Dictionary) -> void:
 	var rest:int=game.still_owed(h)
+	var deposit:=0
+	for d in h.deals[0]: deposit+=int(d.down)
+	if deposit: ui.label(box,"Deposits paid   •   $%d"%deposit,14,P.INK,true)
 	if rest<=0: return
 	var short:bool=game.t.money<rest
-	ui.label(box,"You owe $%d more if they sign.%s"%[rest,"  You only have $%d. Any promise you can't finish loses its points."%maxi(0,game.t.money) if short else ""],14,P.LABEL_RED if short else P.PENCIL,short,true)
+	ui.label(box,"You owe $%d more if they sign.%s"%[rest,"  You only have $%d. Unfunded gifts score zero until you can pay."%maxi(0,game.t.money) if short else ""],14,P.LABEL_RED if short else P.PENCIL,short,true)
 
 func _sum(ui:Crew,box:Control,name:String,value:float) -> void:
 	var r:=ui.line(box)
 	ui.label(r,name,15,P.INK)
-	_cell(ui,r,"%+.1f"%value if value!=0 else "0",80,15,P.INK,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	_cell(ui,r,"%+.2f"%value if value!=0 else "0",80,15,P.INK,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 
 ## Twelve topics. Interest stays unknown until you pitch. Unpitched ones come first, your best
 ## grades at the top.
@@ -588,7 +643,7 @@ func topics(h:Dictionary) -> Array:
 
 func pitch_tab(ui:Crew,box:Control,h:Dictionary) -> void:
 	var left:int=game.pitches_left(h)
-	ui.label(box,"%d of %d pitches left today. Points = how much they care × your grade today."%[left,Rules.PITCHES],15,P.INK,true)
+	ui.label(box,"%d of %d pitches left today. Interest stays fixed. Every revealed topic uses the latest grade, even at signing."%[left,Rules.PITCHES],15,P.INK,true)
 	var wide:=[0.,170.,250.,150.]
 	var head:=ui.line(box,6)
 	var titles:=["Category","Interest",game.firm(0),""]
@@ -599,22 +654,21 @@ func pitch_tab(ui:Crew,box:Control,h:Dictionary) -> void:
 		var i:=_rows.size()
 		var was:Array=game.pitched(h,k)
 		var grade:int=game.grade(0,k)
-		var have:int=game.amount(k)
+		var have:float=game.amount(k)
 		var can:bool=was.is_empty() and left>0
 		var go:=_pitch.bind(h,k)
 		_rows.append(go if can else Callable())
 		var r:=_row(ui,list,i,0.,3)
-		r.get_parent().get_parent().tooltip_text="You have %s. Next grade: %s"%[Rules.amount_text(k,have),Rules.next_step(k,have)]
 		_cell(ui,r,"  "+Rules.TOPICS[k].name,wide[0],16,P.INK,was.is_empty())
 		var like:int=h.likes[k]
 		_cell(ui,r,"Unknown" if was.is_empty() else Rules.INTEREST[like],wide[1],16,P.KRAFT_DARK if was.is_empty() else [P.INK,P.LABEL_RED,P.LABEL_RED,P.INK,P.LABEL_GREEN,P.LABEL_GREEN][like],not was.is_empty() and like!=3,true)
-		_cell(ui,r,"%s     (%s)"%[Rules.GRADES[grade],Rules.amount_text(k,have)],wide[2],16,P.INK,true,true)
+		_cell(ui,r,"%s   •   %s"%[Rules.GRADES[grade],Rules.amount_text(k,have)],wide[2],14,P.INK,true,true)
 		if was.is_empty():
 			var b:=ui.button(r,"Pitch",go,can and i==pick,wide[3])
 			b.set_meta("words","Pitch "+Rules.TOPICS[k].name)
 			b.custom_minimum_size.y=26
 			b.disabled=not can
-		else: _cell(ui,r,"%+.1f"%was[2],wide[3],18,P.LABEL_GREEN,true,true).custom_minimum_size.y=26
+		else: _cell(ui,r,"%+.2f"%was[2],wide[3],18,P.LABEL_GREEN,true,true).custom_minimum_size.y=26
 
 func _pitch(h:Dictionary,k:int) -> void:
 	game.pitch(h,k)
@@ -631,19 +685,21 @@ func promise_tab(ui:Crew,box:Control,h:Dictionary) -> void:
 	words.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	pay.add_child(words)
 	ui.label(words,"Salary   $%d a day"%bid,19,P.INK,true)
-	ui.label(words,"%d points a dollar. They won't take less than $%d. Once they sign it never goes down, and every level they gain adds 50¢ a day."%[Rules.PER_DOLLAR,game.least(h)],13,P.PENCIL)
+	ui.label(words,"Offer $1–$40 per day. Each dollar earns %d points. Pay stays fixed after signing, even if their job or level changes."%Rules.PER_DOLLAR,13,P.PENCIL)
 	for d in [-5,-1,1,5]:
 		var b:=ui.button(pay,"%+d"%d,game.offer.bind(h,d),false,52)
 		b.set_meta("words","Salary: %+d"%d)
 		b.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-		b.disabled=bid+d>99 or (d<0 and bid==0)
+		b.disabled=bid+d>Rules.MAX_SALARY or (d<0 and bid==0)
 	_cell(ui,pay,"+%d"%(bid*Rules.PER_DOLLAR),70,19,P.LABEL_GREEN,true,true)
 	ui.label(box,"%d of %d promises left today. You pay half now and half when they sign. If they sign with someone else, the first half is gone."%[left,Rules.PROMISES_A_DAY],15,P.INK,true,true)
 	var list:=ui.column(3)
 	box.add_child(list)
 	for p in Rules.PROMISES:
 		var i:=_rows.size()
-		var made:bool=not game.promised(h,p.id).is_empty()
+		var deal:Dictionary=game.promised(h,p.id)
+		var made:bool=not deal.is_empty()
+		var short:bool=made and deal in game.unfunded(h,0)
 		var down:=Rules.down(p.id)
 		var can:bool=not made and left>0 and game.t.money>=down
 		var go:=_promise.bind(h,p.id)
@@ -655,8 +711,8 @@ func promise_tab(ui:Crew,box:Control,h:Dictionary) -> void:
 		r.add_child(what)
 		ui.label(what,"  "+p.name,17,P.INK,true)
 		ui.label(what,"  "+(p.note%String(game.t.JOB_NAMES[game.wants(h)]).to_lower() if p.id=="job" else p.note),13,P.PENCIL)
-		_cell(ui,r,"Free" if p.id=="job" else ("2% of contracts" if p.id=="share" else "$%d\n$%d now, $%d later"%[p.cost,down,Rules.rest(p.id)]),190,15,P.INK,false,true)
-		_cell(ui,r,"+%d"%p.points,70,19,P.LABEL_GREEN,true,true)
+		_cell(ui,r,"Free" if p.id=="job" else ("1% of contracts" if p.id=="share" else "$%d\n$%d now, $%d later"%[p.cost,down,Rules.rest(p.id)]),190,15,P.INK,false,true)
+		_cell(ui,r,"+0" if short else "+%d"%int(deal.points if made else p.points),70,19,P.LABEL_RED if short else P.LABEL_GREEN,true,true)
 		var b:=ui.button(r,"✓ Promised" if made else "Promise",go,can and i==pick,130)
 		b.set_meta("words","Promise "+p.name)
 		b.size_flags_vertical=Control.SIZE_SHRINK_CENTER

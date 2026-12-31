@@ -127,7 +127,7 @@ func journal():
 			if title=="Production":
 				var content=words()
 				check("Grove" in content and "Storage" in content and "pier" in content,"Grove to shipping flow")
-				check("Farm to port" in content and "Tomorrow" in content and "Left in warehouse" in content,"Two-day stock ledger")
+				check("Farm to harbor" in content and "Opening inventory" in content and "Closing inventory" in content and ("Day %d"%(t.day+5)) in content,"Six-day stock ledger")
 			if title=="Logistics":check("Bahía" in words() and "Round trip" in words(),"Per-partner warehouse details")
 	check(t.trade.now()==stamp and paused,"Switching tabs while paused cannot advance time")
 	await mouse(panel.sections.Operations.get_global_rect().get_center())
@@ -156,7 +156,7 @@ func journal():
 	await mouse(panel.sections.Operations.get_global_rect().get_center())
 	await mouse(panel.tabs.Logistics.get_global_rect().get_center())
 	var before=t.money
-	check(await press("Buy $50") and t.money==before-50 and t.Freight.routes(t).size()==1,"Buy a pack donkey with the journal mouse control")
+	check(await press("Buy $100") and t.money==before-100 and t.Freight.routes(t).size()==1,"Buy a pack donkey with the journal mouse control")
 	if t.Freight.routes(t):
 		var id=t.Freight.routes(t).keys()[0]
 		var p=t.person("chencho")
@@ -175,7 +175,7 @@ func journal():
 	check(FileAccess.file_exists(main.save_path),"Save from the journal")
 	t.money=0
 	await key(KEY_F9)
-	check(not office.active and not paused and t.money==before-50 and t.Freight.routes(t).size()==1,"Reload restores purchased route and cash")
+	check(not office.active and not paused and t.money==before-100 and t.Freight.routes(t).size()==1,"Reload restores purchased route and cash")
 	await key(KEY_L)
 	await frames()
 	check(panel.page=="Ledger" and panel.visible,"On-foot shortcut returns to Ledger after reload")

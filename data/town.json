@@ -1,6 +1,6 @@
 {
   "_readme": "Day 1 prices, people and timings. Owned by the gameplay lane; the numbers are proven by tests/test_economy.gd and explained in docs/ECONOMY.md. Minutes are game minutes, seconds are real seconds (1 game minute = 1 real second).",
-  "money": {"expansion": 30, "donkey": 12, "start": 100, "plot": 50, "horse": 15, "wage": 1, "wood": 1, "cloth": 1, "scrap_metal": 2, "stone": 3, "hat": 3},
+  "money": {"expansion": 60, "donkey": 100, "start": 1000, "plot": 100, "horse": 30, "wage": 6, "wood": 2, "cloth": 2, "scrap_metal": 4, "stone": 6, "hat": 6},
   "market": {"prices": [4, 3, 2], "depth": [16, 12], "_note": "the first 16 crates of a day sell at $4, the next 12 at $3, the rest at $2"},
   "cart": {"cost": {"wood": 12, "scrap_metal": 4}, "capacity": 12, "speed": 3.4, "unload_seconds": 0.8},
   "shots_per_crate": 30,
@@ -8,7 +8,7 @@
     "38_revolver": {"cost": {"wood": 2, "scrap_metal": 5}, "shots": 0, "text": "Six bananas, double action. Kicks like a fruit bat."},
     "hunting_rifle": {"cost": {"wood": 6, "scrap_metal": 8}, "shots": 10, "text": "One banana at a time, but it arrives. For reaching the far bank."}
   },
-  "field": {"columns": 6, "rows": 8, "old_plants": [39, 44]},
+  "field": {"columns": 6, "rows": 8, "old_plants": [2, 3, 8, 9, 14, 15, 20, 21, 26, 27, 32, 33, 39, 44]},
   "growth": {
     "new_minutes": 360, "old_minutes_left": 95, "neglect": 1.0,
     "care_minutes": 100, "care_wanted": 45,
@@ -40,7 +40,7 @@
     {"id": "ines", "arrives": 99, "name": "Inés Caldera", "talent": "farmer", "art": "villager_d", "tint": "3f8f7a",
       "about": "Schoolteacher. The school roof fell in; the bananas fund the new one.",
       "line": "I will pick your fruit, Mister, and I will correct your ledger. Both need doing.",
-      "hired": "A dollar a day. I have written it down, in ink."},
+      "hired": "Pay on time. I have written it down, in ink."},
     {"id": "paloma", "arrives": 99, "name": "Paloma Quiñones", "talent": "shipper", "art": "villager_a", "tint": "c4567a",
       "about": "Muleteer. Never lost a load, a mule or an argument.",
       "line": "Buy me a decent horse. She and I will discuss you on the road.",

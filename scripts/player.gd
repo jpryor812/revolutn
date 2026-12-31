@@ -190,6 +190,7 @@ var _mantle_t := 0.0
 var _jump_key_last := false
 var _crouch_key_last := false
 var _reload_key_last := false
+var load_emplacement:=Callable()
 var _pad_last := {}          # button/trigger -> was down last frame
 var _pad_sprint := false     # L3 toggles sprint
 var _pad_full_tilt := 0.0
@@ -398,8 +399,8 @@ func _pad_edge(key: String, down: bool) -> bool:
 	return down and not was
 
 
-func _read_device(captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED) -> void:
-	var live := active and captured
+func _read_device() -> void:
+	var live := active and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	var dev := Pad.device() if active else -1
 	var combat_ok := not _building()
 	var move := Vector2.ZERO
@@ -450,6 +451,7 @@ func _read_device(captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED) -> 
 	var reload_key := mouse_combat and Input.is_physical_key_pressed(KEY_R)
 	intent.reload = (reload_key and not _reload_key_last) or (combat_ok and pad_reload_edge)
 	_reload_key_last = reload_key
+	if intent.reload and load_emplacement.is_valid() and load_emplacement.call(): intent.reload=false
 	# Switching guns: 0 / 9, 1-3, the mouse wheel, R1, or D-pad left / right.
 	var pick := -1
 	if mouse_combat:
@@ -812,7 +814,21 @@ func _physics_process(delta: float) -> void:
 		speed *= _wade_factor()
 		if global_position.z < -219.: speed *= preload("res://scripts/world/north_road.gd").pace(Vector2(global_position.x,global_position.z))
 		var target := Vector2(dir.x, dir.z) * speed
-		horizontal = _steer(horizontal, target, speed, on_floor, delta)
+		if on_floor:
+			var rate := GROUND_ACCEL if target.length() > 0.01 else GROUND_DECEL
+			if horizontal.dot(target) < 0.0:
+				rate *= 1.45  # plant the outside foot and cut back
+			elif aiming and horizontal.length() > speed:
+				rate = GROUND_DECEL
+			horizontal = horizontal.move_toward(target, rate * delta)
+		elif target.length() > 0.01:
+			# Steer in the air without losing momentum you already have.
+			var limit := maxf(horizontal.length(), speed)
+			var alignment := maxf(0.,horizontal.normalized().dot(target.normalized()))
+			if not aiming:
+				# A slide jump carries its launch speed while the stick points forward.
+				target = target.normalized()*maxf(target.length(),horizontal.length()*alignment)
+			horizontal = horizontal.move_toward(target, AIR_ACCEL * delta).limit_length(limit)
 		velocity.x = horizontal.x
 		velocity.z = horizontal.y
 
@@ -1131,27 +1147,6 @@ func _update_mantle(delta: float) -> void:
 		_was_on_floor = true
 
 
-func _steer(horizontal: Vector2, target: Vector2, speed: float, on_floor: bool, delta: float) -> Vector2:
-	if on_floor:
-		var rate := GROUND_ACCEL if target.length() > 0.01 else GROUND_DECEL
-		if horizontal.dot(target) < 0.0:
-			rate *= 1.45  # plant the outside foot and cut back
-		elif aiming and horizontal.length() > speed:
-			rate = GROUND_DECEL
-		horizontal = horizontal.move_toward(target, rate * delta)
-	elif target.length() > 0.01:
-		# Steer in the air without losing momentum you already have.
-		var limit := maxf(horizontal.length(), speed)
-		var alignment := maxf(0.,horizontal.normalized().dot(target.normalized()))
-		if not aiming:
-			# A slide jump carries its launch speed while the stick points forward.
-			target = target.normalized()*maxf(target.length(),horizontal.length()*alignment)
-		horizontal = horizontal.move_toward(target, AIR_ACCEL * delta).limit_length(limit)
-	return horizontal
-
-func _grounded() -> bool:
-	return is_on_floor()
-
 func _face(dir: Vector3, delta: float) -> void:
 	var yaw := visual.rotation.y
 	var strafe := not _building() and not sprinting and not sliding and (not weapon.is_empty() or aiming)
@@ -1224,7 +1219,7 @@ func _update_camera(delta: float) -> void:
 	# the centre ray unchanged. Fade it out before the sights settle.
 	_hurt_left = maxf(0.,_hurt_left-delta)
 	var travel_roll := 0.
-	if rig and _grounded() and not aiming and not cover and not sliding and not mantling and not climbing:
+	if rig and is_on_floor() and not aiming and not cover and not sliding and not mantling and not climbing:
 		travel_roll = (.0038+.004*rig.run)*sin(TAU*(rig.cycle-.12))*rig.stride
 	_stride_roll = lerpf(_stride_roll,travel_roll,1.-exp(-17.*delta))
 	var t := idle_time
@@ -1497,10 +1492,10 @@ func _crosshair_point() -> Vector3:
 	return hit.position if not hit.is_empty() and (hit.position - global_position).dot(-cam.basis.z) > .36 else to
 
 func current_spread() -> float:
-	if aiming and _since_shot >= FIRST_SHOT_PAUSE and Vector2(velocity.x, velocity.z).length() < 0.5 and _grounded():
+	if aiming and _since_shot >= FIRST_SHOT_PAUSE and Vector2(velocity.x, velocity.z).length() < 0.5 and is_on_floor():
 		return 0.0
 	var s := ADS_SPREAD if aiming else HIP_SPREAD
-	if not _grounded():
+	if not is_on_floor():
 		s *= AIR_SPREAD_SCALE
 	elif Vector2(velocity.x, velocity.z).length() > 0.5:
 		s *= MOVE_SPREAD_SCALE
@@ -1512,41 +1507,7 @@ func current_spread() -> float:
 ## How far off a shot can go, in degrees. Aiming down sights (the dot) is exact; from the
 ## hip it lands anywhere inside the crosshair, which widens as you run, jump and keep firing.
 func shot_spread() -> float:
-	return 0.0 if aiming and _grounded() else current_spread()
-
-# Terrain and damage adapters for the settlement and physics worlds.
-func _bullet_ray(origin: Vector3, end: Vector3) -> Dictionary:
-	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(origin, end, 1 | 4, [get_rid()]))
-
-func _apply_bullet(shot: Dictionary, mark: Dictionary) -> void:
-	var target = shot.collider
-	if target and target.has_method("take_damage"):
-		# A fatal hit removes the scout from its team immediately.
-		var enemy: bool = target.is_in_group("aliens")
-		var was_alive: bool = not target.has_method("is_alive") or target.is_alive()
-		var info := {"source": self, "kind": "bullet"}
-		if not mark.is_empty() and target == mark.alien:
-			info["head"] = mark.head
-		if target is WallDamage.Buildable:
-			WallDamage.strike(target, float(weapon.damage), shot.position, shot.normal, info)
-		else:
-			var amount=float(weapon.damage)*(1.+.3*int(founder_skill(9)))
-			if get_parent().get("campaign"):amount+=float(weapon.damage)*.15*get_parent().campaign.community.rank("Gunsmith")
-			if enemy and was_alive and not target.has_meta("opening_hit"):
-				target.set_meta("opening_hit",true)
-				if founder_skill(30) and target.get("target")==null:amount*=2
-				if founder_skill(7) and target.is_physics_processing():target.set_meta("trip",2.)
-				if founder_skill(36):
-					for other in get_tree().get_nodes_in_group("aliens"):
-						if other!=target and other.is_alive() and other.global_position.distance_to(target.global_position)<3.:
-							other.take_damage(amount*.5,other.global_position,Vector3.UP,{"source":self,"kind":"splash"})
-			target.take_damage(amount, shot.position, shot.normal, info)
-		hit_target.emit(target, float(weapon.damage))
-		if enemy and was_alive and hud and hud.has_method("hitmarker"):
-			var killed: bool = not is_instance_valid(target) or (target.has_method("is_alive") and not target.is_alive())
-			var kind := "kill" if killed else ("head" if info.get("head", false) else "hit")
-			hud.hitmarker(kind)
-			Sfx.play_ui(self, "hitmarker" if kind == "hit" else kind, -7.5 if killed else -10.0, 0.0 if killed else 0.06)
+	return 0.0 if aiming and is_on_floor() else current_spread()
 
 ## Fires one shot along the crosshair. Returns the hit (empty if nothing was hit).
 ## `mark` ({alien, point, head}, from focus.gd) sends it at that spot on that alien instead.
@@ -1560,6 +1521,7 @@ func fire(mark := {}) -> Dictionary:
 	sprinting = false
 	get_tree().call_group("combat_director", "gunshot", self, global_position)
 	bloom += BLOOM_PER_SHOT
+	var space := get_world_3d().direct_space_state
 	var cam := player_camera.get_camera_transform()
 	var aim := -cam.basis.z
 	if exhausted and mark.is_empty():
@@ -1570,7 +1532,8 @@ func fire(mark := {}) -> Dictionary:
 		var off := Vector2.from_angle(randf() * TAU) * tan(deg_to_rad(scatter)) * randf()
 		aim = (aim + cam.basis.x * off.x + cam.basis.y * off.y).normalized()
 	var reach := float(weapon.range)
-	var view := _bullet_ray(cam.origin, cam.origin + aim * (reach + spring.spring_length))
+	var exclude := [get_rid()]
+	var view := space.intersect_ray(PhysicsRayQueryParameters3D.create(cam.origin, cam.origin + aim * (reach + spring.spring_length), 1 | 4, exclude))
 	var target_point: Vector3 = view.position if not view.is_empty() else cam.origin + aim * (reach + spring.spring_length)
 	if not mark.is_empty():
 		target_point = mark.point
@@ -1581,13 +1544,13 @@ func fire(mark := {}) -> Dictionary:
 		# Shots start at the revolver's barrel, unless the gun pokes through a wall
 		# right in front of you; then they start from the body's line.
 		var gun_tip: Vector3 = rig.muzzle_position()
-		if (target_point-gun_tip).dot(aim) > 0.0 and _bullet_ray(muzzle, gun_tip).is_empty():
+		if (target_point-gun_tip).dot(aim) > 0.0 and space.intersect_ray(PhysicsRayQueryParameters3D.create(muzzle, gun_tip, 1 | 4, exclude)).is_empty():
 			muzzle = gun_tip
 	var shot_dir := (target_point-muzzle).normalized()
 	# A camera scraping cover behind the body should never reverse the shot.
 	if shot_dir.dot(aim) <= 0.:
 		shot_dir = aim
-	var shot := _bullet_ray(muzzle, muzzle+shot_dir*reach)
+	var shot := space.intersect_ray(PhysicsRayQueryParameters3D.create(muzzle, muzzle+shot_dir*reach,1 | 4,exclude))
 	# The body is a little wider than its collision capsule in some poses, so a marked shot
 	# that reaches its spot counts. Walls and other aliens in the way still take the bullet.
 	if not mark.is_empty() and is_instance_valid(mark.alien) and shot.get("collider") != mark.alien \
@@ -1608,7 +1571,33 @@ func fire(mark := {}) -> Dictionary:
 		Sfx.play(self, "splat", shot.position, -5.0, 0.15, 60.0)
 		if surface != "alien" and surface != "flesh":
 			Sfx.play(self, "impact_" + surface, shot.position, -13.0, 0.15, 60.0)
-		_apply_bullet(shot, mark)
+		if target and target.has_method("take_damage"):
+			# A fatal hit removes the scout from its team immediately.
+			var enemy: bool = target.is_in_group("aliens")
+			var was_alive: bool = not target.has_method("is_alive") or target.is_alive()
+			var info := {"source": self, "kind": "bullet"}
+			if not mark.is_empty() and target == mark.alien:
+				info["head"] = mark.head
+			if target is WallDamage.Buildable:
+				WallDamage.strike(target, float(weapon.damage), shot.position, shot.normal, info)
+			else:
+				var amount=float(weapon.damage)*(1.+.3*int(founder_skill(9)))
+				if get_parent().get("campaign"):amount+=float(weapon.damage)*.15*get_parent().campaign.community.rank("Gunsmith")
+				if enemy and was_alive and not target.has_meta("opening_hit"):
+					target.set_meta("opening_hit",true)
+					if founder_skill(30) and target.get("target")==null:amount*=2
+					if founder_skill(7) and target.is_physics_processing():target.set_meta("trip",2.)
+					if founder_skill(36):
+						for other in get_tree().get_nodes_in_group("aliens"):
+							if other!=target and other.is_alive() and other.global_position.distance_to(target.global_position)<3.:
+								other.take_damage(amount*.5,other.global_position,Vector3.UP,{"source":self,"kind":"splash"})
+				target.take_damage(amount, shot.position, shot.normal, info)
+			hit_target.emit(target, float(weapon.damage))
+			if enemy and was_alive and hud and hud.has_method("hitmarker"):
+				var killed: bool = not is_instance_valid(target) or (target.has_method("is_alive") and not target.is_alive())
+				var kind := "kill" if killed else ("head" if info.get("head", false) else "hit")
+				hud.hitmarker(kind)
+				Sfx.play_ui(self, "hitmarker" if kind == "hit" else kind, -7.5 if killed else -10.0, 0.0 if killed else 0.06)
 	Bananas.shot(self, muzzle, hit.position if not hit.is_empty() else muzzle + shot_dir * minf(reach, 70.0), land, 1.35 if rifle else 1.0)
 	var kick := minf(RECOIL_KICK * (1.72 if rifle else 1.0), maxf(0.,.55-orbit.rotation.x))
 	_recoil += kick
@@ -1663,9 +1652,9 @@ func _animate(delta: float) -> void:
 	crouch_amount = lerpf(crouch_amount, 1.0 if crouching else 0.0, 1.0 - exp(-14.0 * delta))
 	phase += delta * (horizontal_speed * 1.75 + 1.0)
 	var stride := sin(phase) * pace * (0.0 if sliding else 1.0)
-	var airborne := not _grounded() and not mantling
+	var airborne := not is_on_floor() and not mantling
 	if rig:
-		if visual.get_parent() == self: visual.position.y = .88 if riding else 0.0
+		visual.position.y = .88 if riding else 0.0
 		body_pivot.scale = Vector3.ONE
 		body_pivot.rotation = Vector3.ZERO
 		body_pivot.position = Vector3.ZERO
@@ -1674,7 +1663,7 @@ func _animate(delta: float) -> void:
 		_last_yaw = visual.rotation.y
 		rig.update({
 			"velocity": Vector3.ZERO if riding else velocity,
-			"plant": not riding and _grounded() and not mantling and not sliding,
+			"plant": not riding and is_on_floor() and not mantling and not sliding,
 			"draw": _draw_left/DRAW_TIME,
 			"mantle_phase": _mantle_t,
 			"aim_point": _crosshair_point() if aiming or _since_shot<.67 else global_position+_aim_forward()*50.+Vector3.UP*1.5,
@@ -1698,10 +1687,10 @@ func _animate(delta: float) -> void:
 		if burdened:
 			_hug()
 		_skid_timer = maxf(0.,_skid_timer-delta)
-		if sliding and _grounded() and horizontal_speed>3. and _skid_timer<=0.:
+		if sliding and is_on_floor() and horizontal_speed>3. and _skid_timer<=0.:
 			_skid_timer = .115
 			_scuff()
-		if rig.footfall and _grounded() and not sliding and not mantling and not climbing:
+		if rig.footfall and is_on_floor() and not sliding and not mantling and not climbing:
 			var volume := -16. if crouching else (-9. if horizontal_speed>5. else -12.)
 			Sfx.play(self,"step",global_position,volume,.066,40.)
 			if horizontal_speed>4.1:

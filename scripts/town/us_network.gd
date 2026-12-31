@@ -2,8 +2,8 @@ extends RefCounted
 ## Shared American rail. Only the final consignee changes; vessels stop at the gateway.
 const STANDARD={"memphis":50000,"st_louis":100000,"chicago":250000,"philadelphia":75000,"pittsburgh":100000}
 const PARENT={"memphis":"new_orleans","st_louis":"memphis","chicago":"st_louis","philadelphia":"new_york","pittsburgh":"philadelphia"}
-const RATE=.25
-const TOLL=8
+const RATE=.50
+const TOLL=16
 const BONUS=1.5
 const FIRMS=["Your company","Imperial Fruit","El Dorado","Paradise Produce"]
 const COLORS=["#339576","#c65b41","#498cc1","#c89028"]
@@ -62,7 +62,7 @@ static func toll(t,city,firm=0,n=1,settle=false)->int:
 
 static func rows(t,items):
 	refresh(t)
-	items.append({"say":"Shared US lines open the morning after financing. Ship to the gateway, then allow one extra day for rail. Inland bids pay 50% more. Each foreign segment costs $8 per crate on receipt."})
+	items.append({"say":"Shared US lines open the morning after financing. Ship to the gateway, then allow one extra day for rail. Inland bids pay 50% more. Each foreign segment costs $16 per crate on receipt."})
 	items.append({"custom":chart.bind(t)})
 	for city in PARENT:
 		var row=t.civic.us_links.get(city,{})

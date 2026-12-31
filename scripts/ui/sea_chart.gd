@@ -5,8 +5,8 @@ extends Control
 const Paper = preload("res://scripts/ui/paper.gd")
 var trade: RefCounted
 
-const SEA := Color("a9d2ca")
-const LAND := Color("f1dfaf")
+const SEA := Color("bcd7d0")
+const LAND := Color("e9dcb6")
 const COAST := Color("8a7a55")
 const HOME := Vector2(0.585, 0.835)
 ## Port positions, then the lane's turning points from home (all as fractions of the chart).
@@ -33,13 +33,11 @@ const CUBA := [Vector2(0.44, 0.62), Vector2(0.48, 0.61), Vector2(0.53, 0.62), Ve
 const SOUTH := [Vector2(0.45, 1.0), Vector2(0.47, 0.95), Vector2(0.53, 0.925), Vector2(0.62, 0.92),
 	Vector2(0.72, 0.93), Vector2(0.80, 0.955), Vector2(0.86, 1.0)]
 ## Which side of its dot each port's name sits on, so close neighbours don't collide.
-const LEFT := {"houston": true, "havana": true, "liverpool": true, "boston": true}
-const DROP := {"new_york": 16.0, "boston": -11.0, "houston": 20.0, "miami": 0.0,"havana": 13.0,"new_orleans": -12.0}
+const LEFT := {"houston": true, "havana": true, "liverpool": true}
+const DROP := {"new_york": 14.0, "boston": -6.0, "houston": 20.0, "miami": 4.0}
 const ISLES := [[Vector2(0.63, 0.70), 0.012], [Vector2(0.67, 0.685), 0.018], [Vector2(0.72, 0.70), 0.010]]
 
 func _ready() -> void:
-	texture_filter=TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	clip_contents=true
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	var t := Timer.new()
 	t.wait_time = 0.5
@@ -79,31 +77,7 @@ func _dashes(line: PackedVector2Array, col: Color, width: float) -> void:
 	var n := maxi(4, int(total / 9.0))
 	for k in n:
 		if k % 2 == 0:
-			draw_line(along(line, float(k) / n), along(line, float(k + 1) / n), col, width,true)
-
-func _compass(c:Vector2,r:float):
-	var ink=Color("29615c")
-	draw_circle(c,r*.73,Color("f7ebc6"),true,-1,true)
-	draw_circle(c,r*.78,ink,false,1.,true)
-	draw_circle(c,r*.64,COAST,false,1.,true)
-	for i in 8:
-		var axis=Vector2.UP.rotated(i*PI/4)
-		var tip=c+axis*r*(.6 if i%2 else 1.)
-		var side=c+axis*r*.2
-		var root_point=side+axis.orthogonal()*r*.14
-		draw_colored_polygon([c,root_point,tip],Color("bc542f") if not i else ink)
-		draw_colored_polygon([c,tip,2*side-root_point],Color("e5ab46"))
-		draw_polyline([root_point,tip,2*side-root_point],ink,1.,true)
-	draw_circle(c,r*.13,ink,true,-1,true)
-	draw_string(Paper.plate(),c+Vector2(-5,-r-3),"N",HORIZONTAL_ALIGNMENT_LEFT,-1,11,ink)
-
-func _coast(poly:PackedVector2Array):
-	var ring=poly.duplicate()
-	ring.append(poly[0])
-	draw_polyline(ring,Color("91bfb8"),10.,true)
-	draw_polyline(ring,Color("d7ead3"),6.,true)
-	draw_colored_polygon(poly,LAND)
-	draw_polyline(ring,COAST,1.2,true)
+			draw_line(along(line, float(k) / n), along(line, float(k + 1) / n), col, width)
 
 func _draw() -> void:
 	if trade == null: return
@@ -115,24 +89,22 @@ func _draw() -> void:
 		var y := size.y * (i + 0.5) / 5.0
 		draw_line(Vector2(0, y), Vector2(size.x, y), Color(0.2, 0.35, 0.35, 0.10), 1.0)
 	for shape in [MAINLAND, CUBA, SOUTH]:
-		_coast(_poly(shape))
-	for isle in ISLES:
-		var poly=PackedVector2Array()
-		for corner in [Vector2(-1.1,.23),Vector2(-.68,-.4),Vector2(-.25,-.27),Vector2(.25,-.67),Vector2(.92,-.2),Vector2(1.12,.14),Vector2(.2,.52),Vector2(-.36,.4)]:
-			poly.append(_p(isle[0])+corner*isle[1]*size.x)
-		_coast(poly)
-	_compass(_p(Vector2(.097,.75)),minf(size.x*.05,size.y*.105))
+		var poly := _poly(shape)
+		draw_colored_polygon(poly, LAND)
+		var ring := poly.duplicate()
+		ring.append(poly[0])
+		draw_polyline(ring, COAST, 1.2, true)
+	for isle in ISLES: draw_circle(_p(isle[0]), isle[1] * size.x, LAND)
 	var font: Font = Paper.plate()
 	var faint := Color(COAST, 0.75)
 	draw_string(font, _p(Vector2(0.24, 0.22)), "UNITED STATES", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, faint)
-	draw_string(font, _p(Vector2(0.16, 0.59)), "MEXICO", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, faint)
-	draw_string(font, _p(Vector2(0.55, 0.985)), "SOUTH AMERICA", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, faint)
+	draw_string(font, _p(Vector2(0.15, 0.60)), "MEXICO", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, faint)
+	draw_string(font, _p(Vector2(0.56, 0.985)), "SOUTH AMERICA", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, faint)
 	draw_string(font, _p(Vector2(0.75, 0.55)), "ATLANTIC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("6d8f8a"))
-	draw_string(font, _p(Vector2(0.06, 0.94)), "PACIFIC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("6d8f8a"))
+	draw_string(font, _p(Vector2(0.02, 0.80)), "PACIFIC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("6d8f8a"))
 	var busy := {}
 	for c in trade.open_contracts(): busy[String(c.port)] = true
 	var level: int = trade.sales_level()
-	var labels=[]
 	for p in trade.ports():
 		var id := String(p.id)
 		var locked: bool = int(p.get("level", 1)) > level or not trade.supports(id)
@@ -141,34 +113,25 @@ func _draw() -> void:
 		var lane := _lane(id)
 		_dashes(lane, col, 2.6 if lit else 1.3)
 		var at := lane[lane.size() - 1]
-		# Keep inactive lanes faint but their port requirements legible.
-		if locked:col=Color("5b5145")
-		draw_circle(at, 5.8 if not locked else 4.4, col,true,-1,true)
-		draw_circle(at, 3.2 if not locked else 2.2, Color("f3c623") if lit else Color("fff1ca"),true,-1,true)
-		var name := ("→ " if id=="liverpool" else "")+String(p.city).to_upper()
+		draw_circle(at, 5.0 if not locked else 3.5, col)
+		var name := String(p.city).to_upper()
 		var right: bool = not LEFT.has(id)
 		var w := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 		var dx := 8.0 if right else -w - 8.0
-		labels.append([at+Vector2(dx,-3+float(DROP.get(id,0.))),name,12,col,id])
-		var sub:String
-		if trade.has_method("lane_label"):
-			sub=trade.lane_label(p).to_upper()
+		if id == "liverpool":
+			draw_string(font, at + Vector2(-w - 2, -10), "→ " + name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
 		else:
-			sub=trade.CLASSES[trade.tier(id)].to_upper()+" • "+(("SALES LV %d"%int(p.level) if int(p.get("level",1))>level else "NOT OWNED") if locked else Paper.span(trade.voyage_minutes(p)).to_upper())
+			draw_string(font, at + Vector2(dx, -3 + float(DROP.get(id, 0.0))), name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+		var sub:String=trade.CLASSES[trade.tier(id)].to_upper()+" • "+(("SALES LV %d"%int(p.level) if int(p.get("level",1))>level else "NOT OWNED") if locked else Paper.span(trade.voyage_minutes(p)).to_upper())
 		var sw := font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
-		labels.append([at+Vector2(dx if right else -sw-8.,10+float(DROP.get(id,0.))),sub,9,col,id])
-	# A fine paper/sea halo keeps type legible over routes and shorelines.
-	for label in labels:
-		var halo=LAND if label[4] in ["boston","new_orleans","houston"] else SEA
-		draw_string_outline(font,label[0],label[1],HORIZONTAL_ALIGNMENT_LEFT,-1,label[2],2,halo)
-		draw_string(font,label[0],label[1],HORIZONTAL_ALIGNMENT_LEFT,-1,label[2],label[3])
+		draw_string(font, at + Vector2(dx if right else -sw - 8.0, 10 + float(DROP.get(id, 0.0))), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, col)
 	# Home: the Republic of Platanera.
 	var home := _p(HOME)
-	draw_circle(home, 11.0, Color("6f9a4b"),true,-1,true)
-	draw_circle(home + Vector2(5, -3), 6.0, Color("7fae58"),true,-1,true)
-	draw_circle(home, 4.0, Color("f3c623"),true,-1,true)
-	draw_arc(home, 13.0, 0, TAU, 36, Paper.INK, 1.5,true)
-	draw_string(font, home + Vector2(17, 12), "PLATANERA", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Paper.INK)
+	draw_circle(home, 11.0, Color("6f9a4b"))
+	draw_circle(home + Vector2(5, -3), 6.0, Color("7fae58"))
+	draw_circle(home, 4.0, Color("f3c623"))
+	draw_arc(home, 13.0, 0, TAU, 24, Paper.INK, 1.5)
+	draw_string(font, home + Vector2(-38, 28), "PLATANERA", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Paper.INK)
 	var drawn:={}
 	for v in trade.voyages:
 		var hull:int=v.get("hull",-1)
@@ -180,4 +143,4 @@ func _draw() -> void:
 		var s := along(lane, f)
 		preload("res://scripts/ui/boat_icon.gd").paint(self,v.get("boat","coaster"),s,.3)
 	draw_rect(Rect2(Vector2.ZERO, size), Paper.NAVY, false, 2.0)
-	draw_string(font, Vector2(size.x - 150, size.y - 32), "Hale's soundings, 1909", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(Paper.INK, 0.6))
+	draw_string(font, Vector2(size.x - 150, size.y - 8), "Hale's soundings, 1909", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(Paper.INK, 0.6))

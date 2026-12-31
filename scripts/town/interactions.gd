@@ -194,9 +194,9 @@ func options(at: Vector2) -> Array:
 		if town.cart.built and town.cart.state == "parked" and at.distance_to(town.cart_pos()) < 4.2 and town.count("cart") < town.cart_room():
 			where = "Put it on the cart  (%d of %d)" % [town.count("cart"), town.cart_room()]
 		elif town.near_store(at):
-			where = "Storage full • Put down outside" if town.count("store")>=town.storage_limit() else "Put it in storage"
+			where = "Storage full • Put down outside" if town.storage_free()<=0 and not town.in_storage(town.crate(world.carried)) else "Put it in storage"
 		elif at.distance_to(VL.DOCK) < 7.0 and town.civic.get("shipping", false):
-			where = story.dock_action()
+			where = "Put down • Only a staffed vehicle can deliver" if town.civic.get("charter",false) else story.dock_action()
 		out.append({"key": "down", "text": where, "at": at, "reach": 1.0, "hold": 0.0, "do": story.put_down, "alt": _open_alt(world.carried)})
 		return out
 	main.campaign.bay.interactions(add)
@@ -230,7 +230,9 @@ func options(at: Vector2) -> Array:
 			var side: Vector2 = town.cart_pos() + along * clampf((at - town.cart_pos()).dot(along), -1.4, 3.2)
 			add.call("cart", "The cart  (%d of %d aboard)" % [town.count("cart"), town.cart_room()], side, 2.8, 0.0, story.open_cart, -0.9 if town.count("cart") > 0 else 0.0)
 	elif town.plot_owned:
-		add.call("cart", "Build the horse cart", VL.CART_YARD, 3.6, 0.0, story.open_cart)
+		if town.civic.get("charter",false):
+			add.call("cart","Freight • Vehicles and drivers",VL.CART_YARD,3.6,0.0,main.campaign.open_tab.bind("Logistics"))
+		else: add.call("cart", "Build the horse cart", VL.CART_YARD, 3.6, 0.0, story.open_cart)
 	for c in town.crates_at("loose"):
 		add.call("crate_%d" % c.id, "Pick up Sun Gold" if c.get("gold",false) else "Pick up the crate", c.pos, 2.0, 0.0, story.pick_up.bind(int(c.id)), -0.6)
 		if not c.get("gold", false) and not out.is_empty() and out[-1].key == "crate_%d" % c.id: out[-1]["alt"] = _open_alt(int(c.id))
@@ -238,7 +240,7 @@ func options(at: Vector2) -> Array:
 	var waiting: Array = town.crates_at("ship")
 	if not waiting.is_empty():
 		var top: int = int(waiting[-1].id)
-		add.call("pier", "Take a crate back  (%d sail at midnight)" % waiting.size(), world.SHIPPED, 2.6, 0.0, story.pick_up.bind(top), -1.2)
+		add.call("pier", "Take a crate back  (%d staged for export)" % waiting.size(), world.SHIPPED, 2.6, 0.0, story.pick_up.bind(top), -1.2)
 		if not out.is_empty() and out[-1].key == "pier": out[-1]["alt"] = _open_alt(top)
 	if town.count("store") > 0 or town.plot_owned:
 		var pickup=VL.STOREHOUSE

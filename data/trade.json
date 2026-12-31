@@ -3,10 +3,10 @@
   "shelf_hours": 72,
   "sail_hour": 0,
   "fleet": {
-    "schooner": {"price":350, "hold":50, "time":1.0, "prestige":1, "upkeep":3},
-    "coaster": {"price":1500, "hold":250, "time":0.8, "prestige":2, "upkeep":20},
-    "freighter": {"price":25000, "hold":1000, "time":0.5, "prestige":3, "upkeep":200},
-    "liner": {"price":100000, "hold":3000, "time":0.5, "prestige":5, "upkeep":1000, "refrigerated":true}
+    "schooner": {"price":700, "hold":160, "time":1.0, "prestige":1, "upkeep":6, "level":1},
+    "coaster": {"price":3000, "hold":320, "time":0.8, "prestige":2, "upkeep":40, "level":2},
+    "freighter": {"price":20000, "hold":800, "time":0.65, "prestige":3, "upkeep":400, "level":5},
+    "liner": {"price":75000, "hold":1800, "time":0.4, "prestige":5, "upkeep":2000, "refrigerated":true, "level":8}
   },
   "slots": 2,
   "spot": {
@@ -20,7 +20,7 @@
     {
       "id": "havana",
       "city": "Havana",
-      "hours": 24,
+      "hours": 16,
       "buyers": [
         "Casa Montalvo & Hijos",
         "The Malecón Fruit Bar"
@@ -39,7 +39,7 @@
     {
       "id": "miami",
       "city": "Miami",
-      "hours": 24,
+      "hours": 22,
       "buyers": [
         "Flagler Hotel Kitchens",
         "Biscayne Fruit Stand"
@@ -58,7 +58,7 @@
     {
       "id": "new_orleans",
       "city": "New Orleans",
-      "hours": 48,
+      "hours": 32,
       "buyers": [
         "Gulf & Caribbean Fruit Co.",
         "Vaccaro's Wharf Exchange"
@@ -77,7 +77,7 @@
     {
       "id": "houston",
       "city": "Houston",
-      "hours": 48,
+      "hours": 36,
       "buyers": [
         "Bayou City Grocers",
         "Galveston Wharf Co."
@@ -96,7 +96,7 @@
     {
       "id": "new_york",
       "city": "New York",
-      "hours": 96,
+      "hours": 48,
       "buyers": [
         "Atlantic Banana Trust",
         "Delmonico's Kitchens"
@@ -115,7 +115,7 @@
     {
       "id": "boston",
       "city": "Boston",
-      "hours": 96,
+      "hours": 54,
       "buyers": [
         "Boston Fruit Exchange",
         "Harvard Club Breakfast Committee"
@@ -134,7 +134,7 @@
     {
       "id": "liverpool",
       "city": "Liverpool",
-      "hours": 192,
+      "hours": 80,
       "buyers": [
         "Elder, Dempster & Co.",
         "The Royal Fruit Auction"
@@ -164,7 +164,7 @@
       "id": "wax",
       "kind": "banana",
       "name": "Paraffin Dip",
-      "cost": 30,
+      "cost": 60,
       "shelf": 12,
       "text": "Every bunch dipped in hot wax. Keeps the air out and the shine in. +12 hours before it turns."
     },
@@ -172,7 +172,7 @@
       "id": "green",
       "kind": "banana",
       "name": "Pick Them Green",
-      "cost": 60,
+      "cost": 120,
       "shelf": 24,
       "rep": 1,
       "text": "Farmers cut the bunch a week before anyone would eat it. +24 hours on the road."
@@ -181,7 +181,7 @@
       "id": "ice",
       "kind": "ship",
       "name": "Ice Hold",
-      "cost": 90,
+      "cost": 180,
       "voyage_age": 0.5,
       "rep": 2,
       "text": "Sawdust, ice from Maine and a very cold purser. Fruit ages half as fast at sea."
@@ -190,16 +190,16 @@
       "id": "steam",
       "kind": "ship",
       "name": "Twin-Screw Steamer",
-      "cost": 120,
+      "cost": 240,
       "voyage": 0.7,
       "rep": 3,
-      "text": "Captain Hale charters something faster than prayer. Long voyages take 30% less time, in whole days. Havana and Miami still take one."
+      "text": "Captain Hale charters something faster than prayer. Long voyages take 30% less time, rounded up to the next quarter hour."
     },
     {
       "id": "hold",
       "kind": "ship",
       "name": "Second Hold",
-      "cost": 50,
+      "cost": 100,
       "hold": 20,
       "text": "Room for twenty more crates on every sailing."
     },
@@ -207,7 +207,7 @@
       "id": "wire",
       "kind": "office",
       "name": "Telegraph Line",
-      "cost": 70,
+      "cost": 140,
       "slots": 0,
       "offers": 1,
       "rep": 1,

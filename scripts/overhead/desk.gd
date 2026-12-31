@@ -358,7 +358,7 @@ func field(i: int) -> Dictionary:
 			if q.minder != "": state += "   /   "+town.person(q.minder).name
 		items.append({"line":"Plot %d" % (n+1),"value":state})
 		if not q.planted:
-			items.append({"text":"Plant here   •   "+("Queued crate" if town.suckers>0 else ("One stored crate" if town.count("store")>0 else "Buy from Hale for $%d"%town.CRATE_PRICE)),"off":"Harvest a crate first" if town.suckers==0 and town.count("store")==0 and not town.civic.get("shipping",false) else ("Need $%d"%town.CRATE_PRICE if town.suckers==0 and town.count("store")==0 and town.money<town.CRATE_PRICE else ""),"do":plant_here.bind(n)})
+			items.append({"text":"Plant here   •   "+("Queued crate" if town.suckers>0 else ("One stored crate" if town.count("store")>0 else "Buy from Hale for $%d"%town.crate_cost(""))),"off":"Harvest a crate first" if town.suckers==0 and town.count("store")==0 and not town.civic.get("shipping",false) else ("Need $%d"%town.crate_cost("") if town.suckers==0 and town.count("store")==0 and town.money<town.crate_cost("") else ""),"do":plant_here.bind(n)})
 		elif town.plants().size()>1:
 			var sure: bool = chopping==n
 			items.append({"text":"Really chop it down?" if sure else "Chop down this tree","note":"Gone for good, along with any fruit on it. A tree keeps its variety for life: chop it to plant a new one here.","do":func():

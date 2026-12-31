@@ -30,6 +30,10 @@ static func plan(t,o):
 	var daily=int(o.get("daily",0))
 	var start=due
 	if daily>0: start=due-ceili(float(n)/daily)+1
+	# A private buyer can pool several dates of remaining demand, with one
+	# booking at signing/award and a single convoy. This is not a distributor.
+	elif o.has("book_days"):
+		start=maxi(maxi(t.day,floori(o.get("award_time",0.)/1440.)+1)+1,due-int(o.book_days)+1)
 	elif not o.has("delivery_day"):
 		start=maxi(t.day+1,due-maxi(0,int(o.get("ship_by",t.day))-t.day-1))
 	var out={}

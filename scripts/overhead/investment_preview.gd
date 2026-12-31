@@ -45,7 +45,7 @@ func schedule():
 	show_comparison()
 
 func show_comparison():
-	as_of=journal.game.now() if journal.has_method("estate_preview") else journal.office.town.trade.now()
+	as_of=journal.office.town.trade.now()
 	popup=make_panel(explanation)
 	if not popup:
 		dismiss()
@@ -60,9 +60,6 @@ func show_comparison():
 	var anchor=get_global_rect()
 	var screen=get_viewport_rect().size
 	var size_needed=popup.get_combined_minimum_size()
-	if journal.has_method("estate_preview") and screen.x*.5>=size_needed.x+12:
-		popup.global_position=Vector2((screen.x*1.5-size_needed.x)*.5,maxf(6,(screen.y-size_needed.y)*.5))
-		return
 	var x=anchor.end.x+10
 	if x+size_needed.x>screen.x: x=anchor.position.x-size_needed.x-10
 	popup.global_position=Vector2(maxf(6,x),clampf(anchor.get_center().y-size_needed.y/2,6,maxf(6,screen.y-size_needed.y-6)))
@@ -199,10 +196,14 @@ static func compare(panel,request):
 			title=spec[0]
 			cost=Production.Catalog.get_def(id).price
 			var visits=sim.Shops.visitors(sim,id,1)
-			var units=sim.Shops.units_per_customer(id)*visits
+			var charter=sim.trade.charter()
+			var units=visits if charter else sim.Shops.units_per_customer(id)*visits
+			var per_crate=sim.Shops.UNITS if charter else spec[4]
+			var price=sim.Shops.unit_cents(sim,id)*.01 if charter else spec[3]*.5
+			if charter and sim.learned(31):price*=1.3
 			extras.append(["Visits / day at L1",0,visits])
-			extras.append(["Stock needed / day",0,"%d crates"%ceili(float(units)/spec[4])])
-			extras.append(["Gross / day at L1","$0","$%d"%int(units*spec[3]/2)])
+			extras.append(["Stock needed / day",0,"%d crates"%ceili(float(units)/per_crate)])
+			extras.append(["Gross / day at L1","$0","$%.2f"%(units*price)])
 		"fertilize":
 			title="Compost • next 24 hours"
 			if not sim.fertilize(): return {}
@@ -253,7 +254,7 @@ static func compare(panel,request):
 			for key in ["trees","plots","capacity","speed","defense"]:
 				if prior.get(key)!=site.get(key): extras.append([key.capitalize(),prior.get(key,1 if key=="speed" else 4),site[key]])
 			if kind in ["lease","rail"]: extras.append(["Track","Offline","Linked" if Freight.Track.path(sim,id) else "Upstream break"])
-			if kind=="estate" and request[2] in ["plant","replace"]: extras.append(["New trees ready","—","24h"])
+			if kind=="estate" and request[2] in ["plant","replace"]: extras.append(["New trees ready","—","6h"])
 		"market":
 			title="Finance "+sim.trade.US.city_name(id)
 			if not sim.trade.US.buy(sim,id): return {}
@@ -311,7 +312,7 @@ static func display(key,v):
 
 func make_panel(original:String) -> PanelContainer:
 	if change.is_empty() or not is_instance_valid(journal): return null
-	var result=journal.estate_preview(change) if journal.has_method("estate_preview") else compare(journal,change)
+	var result=compare(journal,change)
 	if result.is_empty(): return null
 	var panel=PanelContainer.new()
 	panel.add_theme_stylebox_override("panel",Paper.sheet(Color("fff8e6"),Color("175446"),2,12,5))
@@ -338,7 +339,7 @@ func make_panel(original:String) -> PanelContainer:
 			else: cell.size_flags_horizontal=SIZE_EXPAND_FILL
 			grid.add_child(cell)
 	stack.add_child(HSeparator.new())
-	for line in [original,result.note,result.get("footnote","Daily profit averages today and four forecast days. Excludes upfront costs and future offers.")]:
+	for line in [original,result.note,"Daily profit averages today and four forecast days. Excludes upfront costs and future offers."]:
 		if line=="" or line=="Compare before deciding": continue
 		var note=Paper.label(line,12,Color("655942"),ThemeDB.fallback_font,true)
 		note.custom_minimum_size.x=345

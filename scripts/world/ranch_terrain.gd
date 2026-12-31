@@ -571,11 +571,47 @@ func _rock(batches: Array, xf: Transform3D, tall: bool, solid: bool) -> void:
 	body.add_child(collider)
 	add_child(body)
 
+# Short fans of broken limestone and ferns at the toe of the earthworks.
+# No bodies, and nothing on the ramp, shooting platform or wagon track.
+func _bank_details(batches: Array) -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 6203
+	var fronds := []
+	for bank in Pass.BANKS:
+		var center := RL.to_world(bank[0])
+		for i in 24:
+			var dir := Vector2.from_angle(i*TAU/24. + r.randf_range(-.09,.09))
+			if dir.dot(bank[3]) > .46 or r.randf() < .32: continue
+			var radius: float = bank[2]+bank[1]/1.9
+			var p := center+dir*(radius+r.randf_range(-.38,.15))
+			if absf(Pass.offset(p)) < 2.6: continue
+			var h := ground_height(p.x,p.y)
+			if h > RL.HILL+bank[1]-.65: continue
+			var width := r.randf_range(.28,.62)
+			var turn := Basis(Vector3.UP,-dir.angle())
+			var slab := turn.scaled_local(Vector3(width*.81,width*.67,width*1.48))
+			batches[i%3].append(Transform3D(slab,Vector3(p.x,h-.12,p.y)))
+			for j in 4:
+				var q := p+dir*r.randf_range(.34,1.28)+dir.orthogonal()*r.randf_range(-.55,.55)
+				if absf(Pass.offset(q)) < 2.55: continue
+				var at := Vector3(q.x,ground_height(q.x,q.y)-.05,q.y)
+				var size := r.randf_range(.08,.24)
+				var rot := Basis(Vector3.UP,r.randf()*TAU)
+				if j==0:
+					fronds.append(Transform3D(rot.scaled(Vector3.ONE*(.50+size)),at))
+				else:
+					batches[j%3].append(Transform3D(rot.scaled(Vector3(1.,.8,1.4)*size),at))
+	if not fronds.is_empty():
+		var fern = preload("res://assets/models/nature/plants/fern_1.res")
+		var plants := _make_multimesh("BankFerns",fern,foliage_material,fronds,0,72)
+		plants.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 ## Mossy volcanic boulders: the cover along the road from the north, some in the jungle,
 ## some half in the creek and along the headland shores.
 func _build_stones() -> void:
 	var batches: Array = [[], [], [], [], [], []]
 	Pass.stones(self, batches)
+	_bank_details(batches)
 	var r := RandomNumberGenerator.new()
 	r.seed = 190047
 	var place := func(p: Vector2, size: float, solid: bool) -> void:

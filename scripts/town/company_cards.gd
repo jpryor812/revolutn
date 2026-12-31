@@ -66,7 +66,7 @@ func council() -> Dictionary:
 	else:
 		var o: Dictionary=s.offer
 		items.append({"say":"$%d grant paid   •   $%d per worker per day   •   %d of %d jobs guaranteed   •   %d%% of red banana sales"%[o.cash,o.wage,co.north.hired().size(),o.jobs,o.share]})
-		items.append({"text":"Settle arrears & pay $12 in dividends","note":"%s$%d owed. Restores trust and happiness."%["On strike   •   " if s.strike else "",s.owed],"do":co.settle,"off":"Insufficient funds" if co.home.money<12+s.owed else ""})
+		items.append({"text":"Settle arrears & pay $24 in dividends","note":"%s$%d owed. Restores trust and happiness."%["On strike   •   " if s.strike else "",s.owed],"do":co.settle,"off":"Insufficient funds" if co.home.money<24+s.owed else ""})
 		items.append({"text":"Open a clinic","note":("Promised by Day %d, 6 pm   •   "%s.deadline if s.deadline else "")+"14 wood, 6 metal, 4 cloth. Faster recovery and +12 happiness.","do":co.finish.bind("clinic"),"off":co.problem("clinic")})
 	items.append({"say":"Local supplies   •   %d wood, %d metal, %d cloth. Unload saddlebags in Supplies."%[co.stock.count("wood"),co.stock.count("scrap_metal"),co.stock.count("cloth")]})
 	var names:={"bridge":"Repair the crossing","mill":"Reopen the sawmill","food":"Donate three crates","beds":"Shelter two families"}
@@ -110,7 +110,7 @@ func stores(view_north:=false) -> Dictionary:
 	for id in co.PACK:
 		items.append({"row":id.capitalize()+"   •   %d in stock   /   %d packed"%[wh.count(id),s.pack[id]],"buttons":[button("Pack",co.pack_item.bind(id,false),not here or not s.invited or wh.count(id)==0 or s.pack[id]>=co.PACK[id]),button("Unload",co.pack_item.bind(id,true),not here or s.pack[id]==0)]})
 	var off: bool=local or not here or not s.invited or s.quests.has("food")
-	items.append({"row":"Relief crates   •   %d / 3"%s.food,"note":"%d stored at the capital. Reserve three before farmers carry them to the dock."%co.home.count("store"),"buttons":[button("Pack",co.food.bind(true),off),button("Return",co.food.bind(false),off)]})
+	items.append({"row":"Relief crates   •   %d / 3"%s.food,"note":"%d stored at the capital. Reserve three before the cart departs for the dock."%co.home.count("store"),"buttons":[button("Pack",co.food.bind(true),off),button("Return",co.food.bind(false),off)]})
 	items.append({"row":"Capital reserve   •   %d"%co.home.reserve,"buttons":[button("Keep 3",co.home.set_reserve.bind(3)),button("Ship all",co.home.set_reserve.bind(0))]})
 	return sheet("Saddlebags   /   "+("San Plátano" if local else "Capital"),items)
 func promote(i: int) -> void:
@@ -160,7 +160,7 @@ func route() -> Dictionary:
 	if not c.is_empty(): status=("To capital" if c.out else "Returning")+"   •   %d min"%ceili(c.left)
 	return sheet("Mountain freight",[
 		{"line":status,"value":"Depot   •   %d red crates, %d wood"%[s.fruit,co.stock.count("wood")]},
-		{"say":"Farmers harvest every 4h. E at an open plot plants the charter’s free cutting or one reserved crate. New trees mature in 24h. The capital sells red fruit at the dock for $3 extra."},
+		{"say":"Trees produce one crate every six hours, ten minutes faster per farmer level. E at an open plot plants the charter’s free cutting or one reserved crate. New trees use the same cycle. The capital sells red fruit at the dock for $3 extra."},
 		switch(s,"route","Automatic dispatch","Up to 12 crates or 120 wood per trip. Current journeys always finish."),
 		stepper(s,"keep","Keep this much wood",0,100,5),stepper(s,"hold","Keep this many red crates",0,12),
 		switch(s,"supplies","Return with cloth and metal","Top up to 4 cloth and 6 metal, leaving at least 2 cloth and 4 metal in the capital."),

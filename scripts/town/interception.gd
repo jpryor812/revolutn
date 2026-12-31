@@ -21,8 +21,8 @@ static func resolve(t,r,how):
 	var farm=t.civic.estates.get(r.threat.site,{})
 	var rescued=how=="escort" and r.get("escort",false)
 	if how=="rescue":
-		if t.trade.now()>r.threat.until or t.money<15: return false
-		t.book(-15,"fleet_cost","Convoy rescue")
+		if t.trade.now()>r.threat.until or t.money<30: return false
+		t.book(-30,"fleet_cost","Convoy rescue")
 		rescued=true
 	if not rescued:
 		r.cargo.clear()
@@ -41,12 +41,12 @@ static func provision(t,r):
 	var tx="escort:%s:%d"%[key,t.day]
 	if r.get("escort",false):
 		r.escort=false
-	elif t.money>=3 or t.civic.transactions.has(tx):
-		t.book(-3,"fleet_cost","Escort • first shift",tx)
+	elif t.money>=6 or t.civic.transactions.has(tx):
+		t.book(-6,"fleet_cost","Escort • first shift",tx)
 		r.escort=true
 static func reinforce(t,v):
-	if t.money<50 or v.defense>=12: return
-	t.book(-50,"civic","Protection • "+v.name)
+	if t.money<100 or v.defense>=12: return
+	t.book(-100,"civic","Protection • "+v.name)
 	v.capital=v.get("capital",0)+50
 	v.defense+=3
 static func watch(t):
@@ -73,5 +73,5 @@ static func watch(t):
 			var line=t.civic.get("track",{}).get(key,{})
 			if line and not line.get("broken",false):
 				line.broken=true
-				alert(t,"Rail cut at %s • repair in Logistics for $100"%v.name)
+				alert(t,"Rail cut at %s • repair in Logistics for $200"%v.name)
 			alert(t,"%s raided • lost %d crates and 15 loyalty. L → Logistics to reinforce."%[v.name,taken])

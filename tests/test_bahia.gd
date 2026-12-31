@@ -77,24 +77,24 @@ func run():
 	b.use()
 	await physics_frame
 	await physics_frame
-	assert(b.fleet.left()==50 and b.gun.rounds==150 and g.turrets.scope.current)
+	assert(b.fleet.left()==30 and b.fleet.crew.size()==30 and b.gun.rounds==150 and g.turrets.scope.current)
 	print("PASS scope and landings")
 	var f=b.fleet
 	var a=f.crew[0].body
 	g.turrets.scope.look_at(a.aim_point())
 	for i in 2:g.turrets.shoot(b.gun,a.aim_point(),g.player,10)
-	assert(f.left()==49)
+	assert(f.left()==29)
 	var hull=f.boats[0].body.global_position
 	g.turrets.scope.look_at(hull)
 	for i in 20:g.turrets.shoot(b.gun,hull,g.player,10)
-	assert(f.left()==49 and b.gun.rounds==128 and not f.boats[0].body.has_meta("launch"))
+	assert(f.left()==29 and b.gun.rounds==128 and not f.boats[0].body.has_meta("launch"))
 	print("PASS passenger hit and 20 harmless hull hits")
 	await physics_frame
 	for i in 6:f.advance(.25)
 	assert(f.crew[0].state=="swim")
 	assert(absf(f.boats[0].body.rotation.z)>0.001)
 	for i in 209:f.advance(.25)
-	assert(f.left()==49 and f.crew.all(func(man):return man.state=="dock"))
+	assert(f.left()==29 and f.crew.all(func(man):return man.state=="dock"))
 	print("PASS both launches moor and survivors disembark")
 	for man in f.crew.duplicate():
 		man.body.take_damage(1)
@@ -116,6 +116,10 @@ func run():
 	for i in 10:await physics_frame
 	g.quests.finish("alcazar")
 	assert(g.town.person("nena").job=="farmer")
+	g.town.set_facilities({"warehouse":1})
+	var dock_id=g.town.Freight.buy_cart(g.town)
+	for p in g.town.field_farmers():
+		if g.town.Freight.assign(g.town,dock_id,p.id): break
 	g.sign_lesson()
 	assert(g.c.has("guidance") and "Captain Hale" in g.export_hint())
 	g.c.guidance=30.
@@ -128,7 +132,7 @@ func run():
 	assert(m.company.competition.active and m.day.prologue())
 	m.story.card.close()
 	g.town.minute=1350
-	for i in 4:g.town._sell(g.town._new_crate("store",b.VL.STOREHOUSE))
+	for i in 20:g.town._sell(g.town._new_crate("rig",b.VL.DOCK,dock_id))
 	g.town.next_day()
 	assert(not g.town.trade.voyages.is_empty())
 	g.town.trade._land(g.town.trade.voyages[0])
@@ -137,8 +141,8 @@ func run():
 	assert(m.company.competition.active and g.c.sharing==1)
 	print("PASS housing and competition")
 	for i in 100:f.advance(.25)
-	assert(g.c.drops.size()==56 and f.crew.is_empty())
-	assert(g.c.drops.filter(func(bag):return bag.get("deck_height",0)>1.15).size()==49)
+	assert(g.c.drops.size()==36 and f.crew.is_empty())
+	assert(g.c.drops.filter(func(bag):return bag.get("deck_height",0)>1.15).size()==29)
 	assert(g.c.drops.filter(func(bag):return is_equal_approx(bag.get("deck_height",0.),.76)).size()==1)
 	assert(f.boats.size()==2 and f.boats.all(func(boat):return boat.body.position.z==b.Dock.z-2.))
 	var bag=g.c.drops.back()
@@ -146,6 +150,6 @@ func run():
 	f.reset()
 	f.restore_loot(g,b.Dock)
 	assert(f.boats.size()==2 and f.crew.is_empty())
-	assert(g.c.drops.size()==55)
-	print("PASS beach retreats, 56 loot drops and no duplicate on restore")
+	assert(g.c.drops.size()==35)
+	print("PASS beach retreats, 36 loot drops and no duplicate on restore")
 	quit()

@@ -1,59 +1,59 @@
 extends Control
-## A shared silhouette on the fleet list, in Operations and on the chart.
-const Art=preload("res://scripts/ui/journal_art.gd")
+## One side elevation per class. The sea chart and fleet list share the same drawings.
 var kind="schooner"
-
-func _ready():
-	texture_filter=TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+const INK=Color("1f3642")
+const IVORY=Color("fff2cd")
+const RED=Color("ad4430")
+const GOLD=Color("e6a638")
 
 func _draw():
 	paint(self,kind,size*.5,minf(size.x/100.,size.y/58.))
 
 static func paint(canvas:CanvasItem,id:String,center:Vector2,scale_factor:float):
-	var texture=Art.plate("fleet/"+id,illustrate.bind(id),100,58,3)
-	var extent=Vector2(100,58)*scale_factor
-	canvas.draw_texture_rect(texture,Rect2(center-extent*.5,extent),false)
-
-static func illustrate(id:String)->String:
-	var liner=id=="liner"
-	var sail=id=="schooner"
-	var cargo=id=="freighter"
-	var art="""<ellipse cx="49" cy="51" rx="45" ry="2.4" fill="#73aaa0"/>
-	<path d="M14 54h17m4 1h31m4-1h12" fill="none" stroke="#418e89" stroke-width="1.3"/>
-	<g stroke="#213b42" stroke-width="1.25">"""
-	if sail:
-		art+='''<path d="M4 39L25 12 49 6 73 13 97 39M23 38L47 8 71 38" fill="none" stroke-width=".8"/>
-		<path d="M48 4Q55 1 62 5L58 7 61 10Q54 7 48 10" stroke="none" fill="#c4432c"/>'''
-		for pair in [[25,10],[48,4],[71,11]]:
-			var x=pair[0]
-			var y=pair[1]
-			art+='<path d="M%d 40V%d" stroke-width="2"/>'%[x,y]
-			art+='<path d="M%d %d Q%d 21 %d 36 Q%d 33 %d 36Z" fill="%s"/>'%[x-2,y+3,x-23,x-21,x-12,x-2,"url(#hull)" if x==48 else "url(#linen)"]
-			art+='<path d="M%d 32q8-2 16 0" stroke="#eca632" stroke-width="2.6" fill="none"/>'%(x-19)
-		art+='''<path d="M74 15Q80 26 92 35L74 35Z" fill="url(#linen)"/>
-		<path d="M39 16L44 23 39 29 34 23Z" fill="url(#brass)" stroke="none"/>'''
+	canvas.draw_set_transform(center-Vector2(50,29)*scale_factor,0,Vector2.ONE*scale_factor)
+	var rect=func(x,y,w,h,col): canvas.draw_rect(Rect2(x,y,w,h),col)
+	var line=func(x,y,u,v,w,col=INK): canvas.draw_line(Vector2(x,y),Vector2(u,v),col,w,true)
+	var shape=func(points,color):
+		var poly=PackedVector2Array(points)
+		canvas.draw_colored_polygon(poly,color)
+		poly.append(poly[0])
+		canvas.draw_polyline(poly,INK,1.1,true)
+	var hull=INK
+	if id=="schooner":
+		hull=Color("00675e")
+		for x in [30,53,75]:
+			line.call(x,40,x-2,4,1.6)
+			shape.call([Vector2(x-4,9),Vector2(x-19,18),Vector2(x-20,36),Vector2(x-2,37)],Color("008c85") if x==53 else IVORY)
+			line.call(x-19,32,x-3,33,2.6,Color("ffc526"))
+			line.call(x-19,35,x-3,36,1.8,hull)
+		shape.call([Vector2(42,16),Vector2(48,23),Vector2(42,30),Vector2(36,23)],Color("ffc526"))
+		shape.call([Vector2(75,12),Vector2(93,35),Vector2(78,36)],IVORY)
+		line.call(82,42,99,34,2)
+		rect.call(40,4,11,4,Color("f54c35"))
 	else:
-		art+='<path d="M12 39V14L31 38M84 39V15L96 39" fill="none"/>'
-		if cargo:
-			art+='<path d="M12 31L28 17M84 31L67 17" stroke="#b06b2b" stroke-width="2.4"/><path d="M28 17V29M67 17V29" fill="none"/>'
-			for x in [14,27,54,67]:
-				art+='<rect x="%d" y="30" width="13" height="9" fill="url(#oak)"/>'%x
-		for x in ([32,47,62] if liner else [43]):
-			art+='''<g transform="translate(%d 0)"><path d="M0 26L-3 6H6L9 26Z" fill="url(#brass)"/>
-			<path d="M-3 6H6L7 11H-2Z" fill="#163844"/><path d="M-1 14H6" stroke="#c0422b" stroke-width="3"/></g>'''%x
-		var decks=4 if liner else 3
-		for n in decks:
-			var x=(10 if liner else (35 if cargo else 19))+n*5
-			var w=(79 if liner else (27 if cargo else 61))-n*8
-			var y=33-n*6
-			art+='<rect x="%d" y="%d" width="%d" height="7" rx="1" fill="url(#linen)"/>'%[x,y,w]
-			for j in range(x+3,x+w-3,6):
-				art+='<path d="M%d %dh2" stroke-width="2.3"/>'%[j,y+3]
-		art+='<path d="M12 14l10 2-10 3" fill="#c33f2a" stroke="none"/>'
-	art+='''<path d="M3 37Q40 41 98 36L87 49Q60 52 14 49Z" fill="url(#hull)" stroke-width="1.6"/>
-	<path d="M7 39Q46 43 94 38" stroke="#f8c44b" fill="none" stroke-width="1.6"/>
-	<path d="M14 48Q50 50 87 48" stroke="#cb5230" fill="none" stroke-width="2"/>
-	<path d="M8 51H32M45 52H61M76 51H93" stroke="#f9f4ce" fill="none"/></g>'''
-	for x in range(18,86,7):
-		art+='<circle cx="%d" cy="44" r="1.22" fill="#fff1bc"/>'%x
-	return art
+		var liner=id=="liner"
+		var cargo=id=="freighter"
+		if liner: hull=Color("fffefa")
+		for x in [17,80]:
+			line.call(x,43,x,11 if cargo or liner else 21,1.6)
+			if cargo:
+				line.call(x,31,x+14,18,2,GOLD)
+				line.call(x,12,x+14,18,1)
+				rect.call(x-9,37,19,4,RED)
+			else: line.call(x,15 if liner else 22,3 if x<50 else 95,40,1)
+		var w=28 if cargo else (76 if liner else 60)
+		for i in (3 if liner else 2):
+			var left=50-w*.5+5*i
+			rect.call(left,31-7*i,w-10*i,10,IVORY)
+			rect.call(left-2,30-7*i,w+4-10*i,2,INK)
+			for j in range(3,w-10*i-2,6): rect.call(left+j,33-7*i,3,3,INK)
+		var width=10 if liner else 6
+		rect.call(43,5,width,18,INK if not liner else GOLD)
+		rect.call(43,7,width,4,RED)
+		rect.call(43,4,width,3,INK)
+	shape.call([Vector2(4,39),Vector2(68,40),Vector2(96,37),Vector2(85,50),Vector2(16,50)],hull)
+	line.call(13,47,87,47,2.5,RED if id!="schooner" else GOLD)
+	for x in range(18,86,7): canvas.draw_circle(Vector2(x,43),1.25,INK if id=="liner" else IVORY)
+	line.call(7,52,91,52,2,Color("428787"))
+	line.call(26,56,69,56,1.5,Color("67a3a1"))
+	canvas.draw_set_transform(Vector2.ZERO)

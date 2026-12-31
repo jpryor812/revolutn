@@ -17,8 +17,6 @@ signal gesture_done(which: String)
 const Gestures := preload("res://scripts/anim/gestures.gd")
 const Props := preload("res://scripts/combat/weapon_models.gd")
 const Tails := preload("res://scripts/anim/coat_tails.gd")
-## Each villager has a different native smile and ratio of lower lip to jaw.
-const REST_JAW := {"villager_a":-.197,"villager_b":-.147,"villager_c":-.431,"villager_d":-.31}
 ## What each mood does to a face: lid (0 wide awake, 1 shut), brow (up, metres), tilt (inner ends up, radians),
 ## skew (one brow higher), jaw (open, radians), up / wide (mouth corners, metres), tongue (0 in, 1 lolling).
 const MOODS := {
@@ -48,10 +46,6 @@ var _tails := .50
 var girth := 0.                       # how far a stout body holds its arms out, metres
 var cloth: RefCounted                 # coat_tails.gd, when the body has tail joints
 var mood := ""                        # set_mood(); "" picks one from what the body is doing
-var portrait_expression := {}         # close-up performance, empty on the estate
-var _moods := MOODS
-var rest_jaw := 0.
-var rest_lid := .13
 var _mood_left := 0.
 var _flinch_now := 0.
 var _land_now := 0.
@@ -140,18 +134,7 @@ func setup(actor: Skeleton3D, scout := false) -> void:
 	girth = float(sk.get_meta("girth",0.))
 	fist = float(sk.get_meta("fist",1.))
 	pocket = float(sk.get_meta("pocket",.10))
-	var model := String(sk.get_meta("name",""))
-	person = Gestures.PEOPLE.get(model,{})
-	if model in REST_JAW:
-		rest_jaw=REST_JAW[model]
-		if model=="villager_c":rest_lid=.275
-		_moods=MOODS.duplicate()
-		_moods.calm={"lid":rest_lid,"jaw":rest_jaw,"wide":-.002,"up":-.004}
-		_moods.pleased={"lid":rest_lid,"jaw":rest_jaw*.68,"brow":.002,"up":-.001}
-		_moods.talking={"lid":rest_lid*.8,"jaw":rest_jaw*.45,"brow":.004,"tilt":.06}
-		_face.jaw=rest_jaw
-		_face.lid=rest_lid
-		_blink_left=1.35+fmod(float(get_instance_id()%191)*.65,3.)
+	person = Gestures.PEOPLE.get(String(sk.get_meta("name","")),{})
 	_next_idle = 2.+fmod(float(get_instance_id()%997)*.37,float(person.get("often",6.)))
 	_scan = fmod(float(get_instance_id()%97)*.013,.4)
 	add_to_group("cast_rigs")
@@ -296,14 +279,13 @@ var _sun_check := 0.
 
 ## Tells the cloth how bright the day is, twice a second.
 func _daylight(dt: float) -> void:
-	if not portrait_expression.is_empty(): return
 	_sun_check -= dt
 	if _sun_check > 0. or not is_inside_tree(): return
 	_sun_check = .5
 	if not is_instance_valid(_sun) or not _sun.is_inside_tree():
 		_sun = null
 		for l in get_tree().root.find_children("*","DirectionalLight3D",true,false):
-			if l.visible and l.get_world_3d() == get_world_3d(): _sun = l; break
+			if l.visible: _sun = l; break
 		if not _sun: _sun_check = 3.; return
 	fabric.set_instance_shader_parameter("day",clampf(_sun.light_energy,.12,1.1))
 
@@ -626,13 +608,13 @@ func _dress(dt: float, look := Vector3.ZERO) -> void:
 		_lag = _lag.limit_length(.075)
 		_mood_left -= dt
 		if _mood_left <= 0.: mood = ""
-		var feeling: Dictionary = portrait_expression if not portrait_expression.is_empty() else _moods.get(_feeling(),{})
+		var feeling: Dictionary = MOODS.get(_feeling(),{})
 		var ease_in := 1.-exp(-11.*dt)
 		for key in _face: _face[key] = lerpf(_face[key],feeling.get(key,0.),ease_in)
 		if cloth: cloth.step(self,dt)
 	_head_at = at
 	var l := (sk.global_basis*head.basis).orthonormalized().inverse()*_lag
-	var talk := maxf(0.,sin(clock*17.)*sin(clock*5.3)+.25)*.16 if portrait_expression.is_empty() and _feeling()=="talking" else 0.
+	var talk := maxf(0.,sin(clock*17.)*sin(clock*5.3)+.25)*.16 if _feeling()=="talking" else 0.
 	var droop: float = _knock.droop if _knock else 0.
 	for key: String in _extra:
 		var b := Basis.IDENTITY

@@ -8,6 +8,11 @@ const LIST={
 	"arms":["Banana Repeaters",8,3,24,3],
 	"bakery":["Village bakery",3,1,4,4],
 	"chips":["Banana chips",4,1,4,5]}
+const LAB=preload("res://scripts/town/lab_tree.gd")
+# Base cents and price increment per research row. Keep the original IDs
+# so a shopkeeper, sales history and the actual building stay linked.
+const LOCAL={"arms":[100,25],"rum":[75,15],"stand":[50,10],"canoe":[600,0],"bakery":[100,25],"chips":[200,0]}
+const UNITS:=30
 const GOODS=["bananas","rum glasses","canoes","repeaters","loaves","chip bags"]
 
 static func lock_reason(id,level,rank):
@@ -20,8 +25,13 @@ static func lock_reason(id,level,rank):
 static func visitors(t,id:="rum",level:=0):
 	var workers=t.with_job(id)
 	if level==0:
-		if workers.is_empty() or workers[0].state in ["bonked","driving"]: return 0
+		if workers.is_empty() or workers[0].arrives>t.day or workers[0].state in ["bonked","driving"]: return 0
+		if t.civic.get("charter",false) and not t.civic.get("shops",{}).has(id): return 0
 		level=t.level(workers[0],id)
+	if t.civic.get("charter",false):
+		var nearby=int(t.civic.get("known_customers",0))
+		var demand=t.present().size()+t.Freight.customers(t)+(nearby+int(t.day%2==0))/2
+		return mini(UNITS*(4+level),demand)
 	var partners=2*int(t.civic.get("partners",0))
 	var row=t.civic.get("shop_sales",{}).get(id,{})
 	var luck=int(row.get("luck",0)) if row.get("day",0)==t.day else SPREAD/2
@@ -36,6 +46,9 @@ static func crate_budget(t,id,remaining=true):
 	if not t.civic.get("shops",{}).has(id) or t.with_job(id).is_empty(): return 0
 	var row=t.civic.get("shop_sales",{}).get(id,{})
 	var sold=int(row.get("sales",0)) if remaining and row.get("day",0)==t.day and t.minute<CLOSE else 0
+	if t.civic.get("charter",false):
+		var open_units=remaining_units(t) if remaining else 0
+		return maxi(0,ceili((visitors(t,id)-sold-open_units)/float(UNITS)))
 	var need=(visitors(t,id)-sold)*units_per_customer(id)-int(row.get("left",0) if remaining else 0)
 	return maxi(0,ceili(float(need)/LIST[id][4]))
 
@@ -70,6 +83,12 @@ static func processing_demand(t) -> int:
 
 static func wanted(t,remaining=true) -> int:
 	var n:=0
+	if t.civic.get("charter",false):
+		for id in t.civic.get("shops",{}):
+			var row=t.civic.get("shop_sales",{}).get(id,{})
+			var sold=int(row.get("sales",0)) if remaining and row.get("day",0)==t.day and t.minute<CLOSE else 0
+			n+=maxi(0,visitors(t,id)-sold)
+		return maxi(0,ceili((n-(remaining_units(t) if remaining else 0))/float(UNITS)))
 	for id in t.civic.get("shops",{}): n+=crate_budget(t,id,remaining)
 	return n
 
@@ -80,7 +99,84 @@ static func stand_crates(t) -> int:
 const OPEN:=480.
 const CLOSE:=1200.
 
+# Independent customer pools share one FIFO inventory. An opened crate is
+# no longer available for exports. Preserve its age, identity and variety.
+static func remaining_units(t) -> int:
+	var part=t.civic.get("retail_lot",{})
+	return 0 if not part or t.trade.rotten(part) else int(part.units)
+
+static func unit_cents(t,id,fruit="") -> int:
+	var tier=int(LAB.VARIETIES.get(fruit,{}).get("row",0))
+	return LOCAL[id][0]+tier*LOCAL[id][1]
+
+static func _open(t,id):
+	var c=t.civic
+	var stock=t.crates_at("store")
+	if stock.size()<=t.reserve:return false
+	stock=stock.filter(func(x):return x.get("reserved","")=="" and not t.trade.rotten(x))
+	if stock.size()<=t.reserve:return false
+	if c.get("routing","shops")=="export" and t.trade.planned():return false
+	stock.sort_custom(func(a,b):
+		var left=t.trade.expiry(a)
+		var right=t.trade.expiry(b)
+		return a.id<b.id if left==right else left<right)
+	var x=stock.front()
+	t._move(x,"retail")
+	c.retail_lot={"id":x.id,"born":x.born,"packed":x.get("packed",x.born),"origin":x.get("origin","home"),"strain":x.get("strain",""),"units":UNITS,"at":"retail"}
+	c.shop_sales[id].used+=1
+	return true
+
+static func local_sales(t):
+	var c=t.civic
+	if c.has("retail_lot") and remaining_units(t)==0:
+		c.retail_spoiled=int(c.get("retail_spoiled",0))+int(c.retail_lot.units)
+		c.erase("retail_lot")
+	if t.alarm or t.minute<OPEN or t.minute>=CLOSE:return
+	if not c.has("shop_sales"): c.shop_sales={}
+	var queues:={}
+	for id in LIST:
+		if not c.get("shops",{}).has(id):continue
+		var buyers=visitors(t,id)
+		if buyers<=0:continue
+		if c.shop_sales.get(id,{}).get("day",0)!=t.day:
+			c.shop_sales[id]={"day":t.day,"sales":0,"income":0,"used":0}
+		var row=c.shop_sales[id]
+		# The last quarter hour includes all customers. Running this twice at
+		# the same time never replays already served visits.
+		var expected=mini(buyers,1+floori((t.minute-OPEN)*buyers/(CLOSE-OPEN-15.)))
+		if row.sales<expected: queues[id]={"buyers":buyers,"expected":expected}
+	# Merge the visit queues by arrival time. Larger forecast steps must give
+	# the last units and the fractional dollar to the same tills as live play.
+	var takings:={}
+	var multiplier:=13 if t.learned(31) else 10
+	while queues:
+		var id=""
+		for shop in queues:
+			if id=="" or c.shop_sales[shop].sales*queues[id].buyers<c.shop_sales[id].sales*queues[shop].buyers:
+				id=shop
+		if not c.has("retail_lot") and not _open(t,id):break
+		var row=c.shop_sales[id]
+		var n=1 if queues.size()>1 else mini(int(c.retail_lot.units),queues[id].expected-int(row.sales))
+		var value=n*unit_cents(t,id,c.retail_lot.strain)*multiplier+int(c.get("retail_fraction",0))
+		var amount=int(value/1000)
+		c.retail_fraction=value%1000
+		takings[id]=int(takings.get(id,0))+amount
+		row.income+=amount
+		if id=="bakery":c.bread_day=t.day
+		if id=="arms" and not row.sales:c.anger=int(c.get("anger",0))+1
+		row.sales+=n
+		if row.sales>=queues[id].expected: queues.erase(id)
+		c.retail_lot.units-=n
+		if not c.retail_lot.units:c.erase("retail_lot")
+	for id in takings:
+		var product=GOODS[LIST.keys().find(id)]
+		if takings[id]:t.book(takings[id],"sales",LIST[id][0]+" • "+product)
+		t.happened.emit("customer",{"shop":id,"product":product})
+
 static func run(t):
+	if t.civic.get("charter",false):
+		local_sales(t)
+		return
 	if t.alarm or t.minute<OPEN or t.minute>=CLOSE: return
 	var c=t.civic
 	for id in c.get("shops",{}):
@@ -88,7 +184,7 @@ static func run(t):
 		if workers.is_empty() or workers[0].state in ["bonked","driving"]: continue
 		if not c.has("shop_sales"): c.shop_sales={}
 		if c.shop_sales.get(id,{}).get("day",0)!=t.day:
-			c.shop_sales[id]={"day":t.day,"sales":0,"income":0,"left":int(c.shop_sales.get(id,{}).get("left",0)),"baked":c.shop_sales.get(id,{}).get("baked",false),"luck":randi_range(0,SPREAD)}
+			c.shop_sales[id]={"day":t.day,"sales":0,"income":0,"left":int(c.shop_sales.get(id,{}).get("left",0)),"baked":c.shop_sales.get(id,{}).get("baked",false),"luck":absi(hash([t.day,id,"customers"]))%(SPREAD+1)}
 		var row=c.shop_sales[id]
 		var customers=visitors(t,id)
 		if row.sales>=mini(customers,1+floori((t.minute-480)*customers/720.)): continue
@@ -124,10 +220,10 @@ static func run(t):
 		t.book(dollars,"sales",spec[0]+" • "+product)
 		t.happened.emit("customer",{"shop":id,"product":product})
 		if id=="arms" and row.sales==1: c.anger=int(c.get("anger",0))+1
-		if id=="rum" and row.sales==1 and randi_range(1,4)==1:
-			if t.money>=5:
-				t.book(-5,"mishap","Rum fine")
-				row.fine=5
+		if id=="rum" and row.sales==1 and absi(hash([t.day,id,"fine"]))%4==0:
+			if t.money>=10:
+				t.book(-10,"mishap","Rum fine")
+				row.fine=10
 			else: row.left=0
 			t.happened.emit("collector",{})
 
@@ -144,4 +240,7 @@ static func rows(t,items):
 			if row.get("day",0)!=t.day: row={}
 			why="L → Hiring • Assign "+t.JOB_NAMES[id] if staff.is_empty() else "%s • %d/%d customers • $%d today"%[staff[0].name,row.get("sales",0),visitors(t,id),row.get("income",0)]
 		items.append({"line":spec[0],"value":why})
+	if t.civic.get("charter",false):
+		items.append({"say":"Open 8 am–8 pm. Each clerk can sell five crates a day at level 1 and one more per additional level. Shops share the oldest available fruit and respect your reserve."})
+		return
 	items.append({"say":"Open 8 am–8 pm. Nothing sells without a worker. Shops use stored crates above reserve. Sales skill, population and partners drive foot traffic. Old fruit becomes bread and chips. Rum risks a fine. Selling guns adds one soldier per sales day."})

@@ -1,6 +1,6 @@
 extends RefCounted
 ## The banana lab: a research tree of nine real varieties. Botanists earn research points each
-## morning (one per level, hired specialists included, so a cost is days for a level 1 botanist). You pick the variety to
+## morning. Charter research keeps fractional progress when a team changes. You pick the variety to
 ## research toward; once it is bred, new harvests can grow it. Each variety changes what a crate
 ## fetches at the dock and how long it keeps. State lives in the league save: s.tree.
 const VARIETIES := {
@@ -41,7 +41,7 @@ static func known(s: Dictionary, name: String) -> bool:
 
 ## Every parent bred, and not bred itself yet.
 static func open(s: Dictionary, name: String) -> bool:
-	if known(s, name):
+	if not VARIETIES.has(name) or known(s, name):
 		return false
 	for parent in VARIETIES[name].needs:
 		if not known(s, parent):
@@ -59,10 +59,10 @@ static func choose(s: Dictionary, name: String) -> void:
 static func sources(t: RefCounted) -> Array:
 	var out: Array = []
 	if not t.facility("research_bench") and not t.civic.get("legacy_lab",false): return []
-	if not t.with_job("botanist").any(func(p):return p.state!="bonked"): return []
 	for p in t.with_job("botanist"):
-		if p.state=="bonked": continue
+		if p.arrives>t.day or p.state in ["bonked","driving"]: continue
 		out.append(["%s  •  Botanist level %d" % [p.name, t.level(p, "botanist")], t.level(p, "botanist")])
+	if out.is_empty(): return []
 	if t.perk("lab"): out.append(["Village greenhouse",3*t.perk("lab")])
 	var base=0
 	for row in out: base+=row[1]
@@ -75,16 +75,52 @@ static func per_day(t: RefCounted) -> int:
 	for row in sources(t): n += int(row[1])
 	return n
 
+## Charter time is in exploration days. Each additional job level above
+## level one saves three days. The work already done keeps its original units.
+static func research_days(t,name:String) -> int:
+	if not VARIETIES.has(name) or name=="Gros Michel" or not t.facility("research_bench"): return 0
+	var active:=0
+	var bonus:=0
+	for p in t.with_job("botanist"):
+		if p.arrives>t.day or p.state in ["bonked","driving"]: continue
+		active+=1
+		bonus+=maxi(0,t.level(p,"botanist")-1)
+	if active==0:return 0
+	bonus+=t.perk("lab")
+	return duration_days(name,bonus,t.learned(26),t.civic.get("profession_perks",{}).has("botanist"))
+
+static func duration_days(name:String,bonus:int,breeding:bool,expert:bool) -> int:
+	var duration:=float(maxi(1,20+10*int(VARIETIES[name].row)-3*bonus))
+	if breeding: duration/=1.15
+	if expert: duration*=.85
+	return maxi(1,roundi(duration))
+
+static func remaining(t,s:Dictionary,name:String) -> int:
+	var duration:=research_days(t,name)
+	if duration<=0:return -1
+	var ratio:=float(state(s).progress.get(name,0.))/float(VARIETIES[name].cost)
+	return maxi(0,ceili((1.-ratio)*duration-.000001))
+
+static func charter_day(t,s:Dictionary,day:int) -> String:
+	var tree:=state(s)
+	if int(tree.get("last_day",-1))>=day:return ""
+	tree.last_day=day
+	var target:String=tree.target
+	var duration:=research_days(t,target)
+	if duration<=0: return ""
+	return advance(s,float(VARIETIES[target].cost)/duration)
+
 ## The morning's research. Returns the variety bred today, or "".
-static func advance(s: Dictionary, points: int) -> String:
+static func advance(s: Dictionary, points: float) -> String:
 	var st := state(s)
 	var target: String = st.target
 	if target == "" or not open(s, target) or points <= 0:
 		return ""
-	var now: int = progress(s, target) + points
-	st.progress[target] = mini(now, int(VARIETIES[target].cost))
-	if now < int(VARIETIES[target].cost):
+	var now:=float(st.progress.get(target,0.))+points
+	st.progress[target] = minf(now, float(VARIETIES[target].cost))
+	if now+.000001 < int(VARIETIES[target].cost):
 		return ""
+	st.progress[target]=VARIETIES[target].cost
 	st.known.append(target)
 	st.target = ""
 	for name in VARIETIES:   # aim at the next open variety, cheapest first

@@ -11,7 +11,6 @@ var stiff := 34.
 var room := 1.                       # how far the cloth keeps off the legs; a skirt already goes round them
 var _fresh := true
 var on_bench := false
-var fitted := false
 
 func _init(rig: Node3D, hem_y: float) -> void:
 	for j in 2:
@@ -80,14 +79,6 @@ func step(rig: Node3D, dt: float) -> void:
 		m.z = minf(m.z, -.02); m.y = minf(m.y, -.02)
 		var t: Vector3 = inv*(at[a+1]-at[a])
 		t.y = minf(t.y, .04); t.z = minf(t.z, m.z*.2+.03)
-		if fitted:
-			# Limit sideways flare on the founder during sharp turns and starts.
-			# Keep the trailing swing and leave room to fold when crouching.
-			var drop := clampf((root.y-floor_y)/(l0+l1),0.,1.)
-			m.x = clampf(m.x,-long[a]*.32,long[a]*.32)
-			t.x = clampf(t.x,-long[a+1]*.45,long[a+1]*.45)
-			m.y = minf(m.y,-long[a]*.70*drop)
-			t.y = minf(t.y,-long[a+1]*.46*drop)
 		bend[a] = _swing(rest[a], m)
 		bend[a+1] = _swing(rest[a+1], t)
 	_fresh = false

@@ -60,7 +60,7 @@ func staffing_totals(jobs:Array) -> Array:
 		match job:
 			"farmer":
 				output="Every "+Town.span(t.grow_minutes()).replace("min","m").replace(" hours"," h")
-				tip="How often each grown tree bears a crate: six hours, less 10 minutes per field farmer and 5 per extra level. Two hours at the fastest."
+				tip="Each farmer level trims ten minutes from the six-hour harvest cycle. Assign one farmer to drive a dock route in Logistics."
 			"shipper":
 				output="+%d%% pay"%t.sales_bonus()
 				tip="How much more new contracts pay with this team."
@@ -111,7 +111,7 @@ func balance() -> int:
 func next_step() -> Array:
 	var guards:int=t.with_job("guard").size()
 	var quests:Node=story.main.campaign.quests
-	if not t.plot_owned: return ["Start with Doña Remedios","Talk to her in the plaza with E. Keep money for the field and two guards. Later, banana sales fund wages, a donkey and farm upgrades."]
+	if not t.plot_owned: return ["Start with Doña Remedios","Talk to her in the plaza with E. Your 12 employees are already on payroll. Keep $100 for the field. Later, banana sales fund wages, a donkey and farm upgrades."]
 	if not story.has("raid_1"):
 		if guards<2: return ["First defense   •   %d / 2 guards"%guards,"Choose Guard for Lupe and Beto. Each draws one collector away from you. Wait until after the raid to expand payroll."]
 		return ["Defense staffed   •   %d guards"%guards,"Close this book and defend the road. Afterwards, speak to Don Chencho to open trade. Save the first two crates for planting."]
@@ -119,7 +119,7 @@ func next_step() -> Array:
 		if not quests.heard("chencho"): return ["Speak to Don Chencho","Press E beside him to start restoring the grove."]
 		return ["Grove   •   %d / 2 planted"%quests.planted(),"Make Chencho and Tomás farmers. They will plant both crates automatically."]
 	if t.alarm: return ["Raid in progress","Workers take cover until the all clear. Keep two guards on duty to protect the harvest."]
-	if t.with_job("farmer").is_empty(): return ["Start harvesting","Assign a farmer to cut ripe fruit every six hours and carry it to the dock."]
+	if t.with_job("farmer").is_empty(): return ["Start harvesting","Assign a farmer to pick fruit for your warehouse."]
 	if t.civic.get("briefed",false) and guards<2:
 		return ["Staff the village   •   %d / 2 guards"%guards,"Keep a farmer working. Assign two guards to protect the grove, then open Shipping in L."]
 	if not t.auto_cart: return ["Delivery paused","Open Sales & profit and turn automatic delivery on to move surplus crates to the pier."]
@@ -196,7 +196,7 @@ func savings(available:int) -> String:
 		var cost:int=quests.bill()
 		return "Family cottage  •  Hale sells the missing supplies for $%d. %s"%[cost,"Covered after wages." if available>=cost else "$%d still needed."%(cost-available)]
 	if not story.main.company.s.horse: return "Next goal  •  Save $%d after wages to buy Canela from Remedios and travel faster."%Town.price("donkey")
-	if t.general_capacity()<12: return "When the grove fills up, spend $%d in L to expand the field."%t.expansion_price()
+	if t.expansion_price()>0: return "When the grove fills up, spend $%d in L to expand the field."%t.expansion_price()
 	return "Use profit to reach more buyers with shipping upgrades in O, or share it through dividends in L."
 
 func job_block(p:Dictionary,job:String) -> String:
@@ -277,7 +277,7 @@ func roster(box:VBoxContainer) -> void:
 		var footer=line(rows,6)
 		for col in totals[k].size():
 			total_cell(footer,totals[k][col],totals[2][col] if k==0 or col==0 else "Daily wages for this job",k==0,col==0,width)
-	label(box,"★ Natural talent      ✓ Assigned      Gold = suggested job      •      Idle workers still earn $1/day.",15,P.PENCIL)
+	label(box,"★ Natural talent      ✓ Assigned      Gold = suggested job      •      Idle workers still earn $6/day.",15,P.PENCIL)
 	var preview_box:=panel(box,ROW,10)
 	heading=label(preview_box,"",16,GREEN,true)
 	detail=label(preview_box,"",15,P.INK,false,true)
@@ -299,7 +299,7 @@ func preview_job(title:String,text:String) -> void:
 		detail.text=text
 
 func reset_hint() -> void:
-	preview_job("Compare a job   •   Point at a job to preview its cost","Farmers harvest and carry to the dock. Salespeople get better pay on contracts. The galley pays up to $%d/day. After village wages that leaves %s. Use Sales & profit for bigger orders and Payroll to plan upgrades."%[quota()*trade.spot_price(),P.dollars(balance())])
+	preview_job("Compare a job   •   Point at a job to preview its cost","Farmers harvest, or drive vehicles to the dock. Salespeople get better pay on contracts. The galley pays up to $%d/day. After village wages that leaves %s. Use Sales & profit for bigger orders and Payroll to plan upgrades."%[quota()*trade.spot_price(),P.dollars(balance())])
 
 func person(box:VBoxContainer) -> void:
 	var p:Dictionary=t.person(selected)
@@ -358,14 +358,14 @@ func sales(box:VBoxContainer) -> void:
 	button(controls,"Keep none",t.set_reserve.bind(0),false,150).disabled=t.reserve==0 or not selling()
 	var first:=panel(box,LIGHT,12)
 	label(first,"1    Grow and move the fruit" if selling() else "Preview    /    Dock closed until Chencho’s grove is restored",18,GREEN,true)
-	first.tooltip_text="Farmers harvest, store crates and walk the surplus to the dock. Salespeople talk up the price. Keep reserves for planting or guards."
+	first.tooltip_text="Farmers harvest and store crates. Assign a driver in Logistics to supply the dock. Salespeople talk up the price. Keep reserves for planting or guards."
 	var spot:=panel(box,LIGHT,12)
 	var rate:int=trade.spot_price()
 	label(spot,"2    Quick cash   /   $%d per crate   •   %d of %d sold today"%[rate,trade.spot_today,quota()],18,GREEN,true)
 	label(spot,"With no contract loading, the galley pays on delivery. After %d crates the rest wait for export. Daily maximum $%d for regular fruit. After village wages, %s before other costs."%[quota(),rate*quota(),P.dollars(balance())],16,P.INK,false,true)
 	var export_box:=panel(box,LIGHT,12)
 	var head:=line(export_box)
-	label(head,"3    Export contracts   /   Ships leave at midnight",18,GREEN,true)
+	label(head,"3    Export contracts   /   Full convoys sail when ready",18,GREEN,true)
 	if trade.loading: button(head,"Resume galley",trade.set_loading.bind(0),false,150)
 	button(head,"Cable Office   O",story.main.cables.open.bind("board" if trade.loading else "cables"),true,175).disabled=not selling()
 	label(export_box,"Choose a source and sign in O. Check which order is loading. The galley can buy surplus crates. Get the full order there fresh and on time for full pay. Miss it and delivered fruit earns only a quarter.",16,P.INK,false,true)
@@ -407,7 +407,7 @@ func payroll(box:VBoxContainer) -> void:
 	metric(strip,"Total cash change",P.dollars(books.net))
 	var pay:=panel(box,LIGHT,14)
 	label(pay,"How wages work",19,GREEN,true)
-	label(pay,"Pay day one on hiring, then at midnight daily. Each worker earns $1 plus 50¢ per level above one. Idle workers cost $1. Select a name to release them. After three missed paydays, partner harvests pause and a worker may leave. Clear arrears to recover.",16,P.INK,false,true)
+	label(pay,"Pay day one on hiring, then at 11:59 pm daily. Each worker earns $4 plus $2 per job level. Idle workers cost $6. Select a name to release them. After three missed paydays, partner harvests pause and a worker may leave. Clear arrears to recover.",16,P.INK,false,true)
 	var cap:int=quota()*trade.spot_price()
 	var cost:=daily()
 	label(pay,"Can today's crew pay for itself?",19,GREEN,true)
@@ -415,8 +415,8 @@ func payroll(box:VBoxContainer) -> void:
 	label(pay,estimate+" Galley sales top out at $%d per day. Keep cash for wages until exports land. Cash change also includes supplies, projects and loot."%cap,16,P.INK,false,true)
 	var guide:=panel(box,P.FORM,14)
 	label(guide,"Where the next dollar helps",19,GREEN,true)
-	label(guide,"Trees bear every %s. Add a farmer if ripe fruit waits on trees or crates sit on the ground. Guards protect stock. Check for idle staff after new residents join. Levels don’t change with work: bring in better people with the radio, partner villages and specialists."%Town.span(t.grow_minutes()),16,P.INK,false,true)
-	label(guide,"Save $12 for Canela to travel faster, $30 for a larger field when space runs out, or buy shipping upgrades in O to reach distant buyers. Spend spare cash on dividends in L to boost happiness.",16,P.INK,false,true)
+	label(guide,"Trees bear every %s. Add a farmer if ripe fruit waits on trees or crates sit on the ground. Guards protect stock. Check for idle staff after new residents join. Workers train on the job. Changing roles preserves their progress in each trade."%Town.span(t.grow_minutes()),16,P.INK,false,true)
+	label(guide,"Save $100 for Canela to travel faster, expand the field when space runs out, or buy ships in L → Fleet to reach distant buyers. Spend spare cash on dividends in L to boost happiness.",16,P.INK,false,true)
 	if story.main.company.s.signed: label(guide,"Capital crew rates shown. San Plátano separately owes $%d from the same cash box. K opens its payroll."%story.main.company.payroll_due(),15,RED,false,true)
 
 func column(gap:int) -> VBoxContainer:

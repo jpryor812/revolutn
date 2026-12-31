@@ -336,30 +336,7 @@ func away_events(home):
 				t._move(crate,"spoiled" if t.trade.rotten(crate) else "store",VL.STOREHOUSE)
 			m.story.wire.notice("CANELA ARRIVED","Crates delivered. Any overflow is beside the warehouse.")
 		if (home or t.learned(17)) and t.trade.now()>=c.pack_eta: c.erase("pack_eta")
-	if c.get("bay","race")!="race" or home or m.town_world.raid.active or t.day<3 or t.day%2==0 or c.get("theft_day",0)==t.day: return
-	c.theft_day=t.day
-	var route="road" if t.day==3 or rng.randf()<.5 else "dock"
-	var guards=t.home_guards().filter(func(p):return p.bonked<=0 and t.gun_of(p)!="" and ("road" if p.post!=-1 else p.get("watch","road"))==route)
-	var stopped=0
-	var stolen=0
-	var crates=t.crates_at("store")+t.crates_at("ship")
-	crates=crates.filter(func(x):return not t.trade.rotten(x))
-	var spot=VL.DOCK if route=="dock" else VL.PLAZA+Vector2(0,-18)
-	for i in t.day+1:
-		var down=false
-		for guard in guards:
-			if rng.randf()<t.guard_accuracy(guard):
-				down=true
-				break
-		if down:
-			stopped+=1
-			m.campaign.drop(spot+Vector2.from_angle(i*2.4)*(1.+i%4))
-		elif not crates.is_empty():
-			t._move(crates.pop_back(),"stolen")
-			stolen+=1
-	if stopped and m.company.competition.active:
-		m.company.competition.raid_event({"sent":t.day+1,"knocked_out":stopped,"guard_kos":stopped})
-	m.story.wire.notice("CRATE RAID   /   "+route.to_upper(),"%d soldiers • %d stopped • %d crates stolen. "%[t.day+1,stopped,stolen]+("No armed guard posted." if guards.is_empty() else "Check the approach for loot." if stopped else "The thieves slipped past."))
+	# DayCycle schedules small raids at home and while out exploring.
 
 func clock_tick():
 	union_check()
@@ -571,7 +548,7 @@ func defeat():
 
 func shop_event(kind,info):
 	if kind=="collector":
-		m.hud.toast("Rum inspection • $5 fine or a barrel seized")
+		m.hud.toast("Rum inspection • $10 fine or a barrel seized")
 	if kind!="customer" or m.story.sleeping: return
 	var shops=m.campaign.community.structures.get(info.shop,[])
 	if shops.is_empty() or not is_instance_valid(shops[0]): return
@@ -683,14 +660,14 @@ func search(i):
 			var stock=int(b.get("remaining",2))
 			var n=mini(2-t.count("pack")-int(m.town_world.carried>0),stock)
 			if n<=0:
-				m.story.say("Pack full. Unload at the dock or storehouse first.")
+				m.story.say("Pack full. Unload at the warehouse first.")
 				return
 			recover(n,"pack")
 			b.remaining=stock-n
 			if b.remaining>0:
 				m.story.say("Packed one crate. Unload and return for the other.")
 				return
-			m.story.say("%d crates packed. "%n+("Step away and press E to send Canela home." if m.company.s.horse and not c.has("pack_eta") else "Press E near the dock or storehouse to unload."))
+			m.story.say("%d crates packed. "%n+("Step away and press E to send Canela home." if m.company.s.horse and not c.has("pack_eta") else "Press E at the warehouse to unload."))
 		"cash":
 			t.book(int(b.hidden_cash),"finds","Money in a tent")
 			m.story.say("Found $%d under the cot."%b.hidden_cash)
@@ -701,7 +678,7 @@ func search(i):
 func unload(pier):
 	for x in t.crates_at("pack"):
 		if t.trade.rotten(x): t._move(x,"spoiled")
-		elif pier: t.trade.receive(x)
+		elif pier and not t.civic.get("charter",false): t.trade.receive(x)
 		else: t._move(x,"store",VL.STOREHOUSE)
 	m.hud.toast("Pack unloaded. Spoiled fruit discarded.")
 
@@ -715,7 +692,7 @@ func interactions(add):
 		var at=m.survivor.global_position
 		if m.company.s.horse and not c.has("pack_eta") and not at_home():
 			add.call("send_pack","Send %d crates home with Canela   •   1 h"%t.count("pack"),Vector2(at.x,at.z)-VL.RL.CENTER,2.,0.,dispatch_pack,5.)
-		for pier in [false,true]:
+		for pier in ([false] if t.civic.get("charter",false) else [false,true]):
 			add.call("pack"+str(pier),"Unload %d recovered crates"%t.count("pack"),VL.DOCK if pier else VL.STOREHOUSE,7.,0.,unload.bind(pier),-4.)
 	trail.interactions(add)
 
@@ -749,6 +726,7 @@ func pins():
 		out.append([at(b),"%s %d"%( [b.kind,i+1] ),"9f4331" if not b.clear else "e7e3cd",status])
 	var league=m.company.competition
 	if league.active:
+		league.missions.map_rows(league,out)
 		for i in league.posts.places:
 			if league.s.firms[i].get("visited_office",false):
 				out.append([league.posts.places[i],league.firm(i)+" HQ",league.posts.COLORS[i],league.posts.metric(i)])

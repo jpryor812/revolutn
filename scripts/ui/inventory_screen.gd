@@ -343,7 +343,7 @@ func _show_detail() -> void:
 		value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.add_child(value)
 		_detail.add_child(line)
-	if tab == 0 and not entry.get("wanted", false):
+	if tab == 0:
 		var held := String(player.weapon.get("id", "")) == String(entry.id)
 		_detail.add_child(_button("IN HAND" if held else "TAKE IN HAND  (E)", 17, held, equip))
 		var slots := HBoxContainer.new()

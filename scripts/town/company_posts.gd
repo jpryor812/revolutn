@@ -4,8 +4,9 @@ const D=preload("res://scripts/town/district_art.gd")
 const Guest=preload("res://scripts/town/bystander.gd")
 const Sites=preload("res://scripts/world/rival_sites.gd")
 const Yard=preload("res://scripts/town/company_yard.gd")
+const Ships=preload("res://scripts/world/industrial_ships.gd")
 const VL=Sites.VL
-const COLORS=["","ab3d30","285989","803e88"]
+const COLORS=["","bd543e","e4a438","268d89"]
 const AGENTS=["","Inés Costa","Tomás Sierra","Rosa Vega"]
 const UNIT=["","DISPATCH","RAIL & LAND","NURSERY"]
 var g
@@ -56,6 +57,7 @@ func _process(dt):
 			f.visited_office=true
 			g.print_news("Headquarters discovered • "+g.firm(i)+"   /   E to speak with "+AGENTS[i],true)
 		var row=posts[i]
+		moor(row,f)
 		var count=activity(i)
 		if row.count!=count:
 			row.count=count
@@ -92,7 +94,7 @@ func build(i):
 	var halo
 	var lamp
 	for part in home.starter_parts:
-		if not is_instance_valid(part):continue
+		if not is_instance_valid(part) or part.is_in_group("steamship"):continue
 		var copy=part.duplicate(0)
 		village.add_child(copy)
 		copy.visible=true
@@ -105,20 +107,6 @@ func build(i):
 		if part is OmniLight3D:
 			if not lamp:lamp=copy
 			else:copy.visible=false
-		if part.is_in_group("steamship"):
-			copy.mesh=home._kit.boat_schooner
-			copy.position=VL.at(VL.SHIP)
-			copy.position.y=VL.RL.SEA
-			copy.rotation=Vector3(0,-PI*.5,0)
-			var hull=copy.get_node("Solid")
-			hull.collision_layer=1
-			hull.set_meta("impact_surface","wood")
-			var shape=hull.get_child(0)
-			# The player can replace the original ship or sell it while away.
-			shape.shape=BoxShape3D.new()
-			shape.shape.size=preload("res://scripts/world/industrial_ships.gd").DIMENSIONS.schooner
-			shape.position.y=shape.shape.size.y*.5-.75
-			shape.disabled=false
 	# The office, well and warehouse originate in a different imported scene.
 	var ranch=m.world.ranch_buildings.duplicate(0)
 	n.add_child(ranch)
@@ -164,8 +152,42 @@ func build(i):
 		if j==5:pos.y=home.DECK
 		worker.setup("",["villager_b","villager_c","villager_a","villager_d"][j%4],paint,n.to_global(pos),facing+j*1.4,m.survivor)
 	D.bake(n,190.)
-	posts[i]={"root":n,"count":-1,"board":board,"units":units,"halo":halo,"lamp":lamp,
+	posts[i]={"root":n,"harbor":D.node(n),"ships":[],"count":-1,"board":board,"units":units,"halo":halo,"lamp":lamp,
 		"worker":porter,"time":0.,"start":porter.position,"end":n.to_global(VL.at(Vector2(9.,44.)))}
+
+	moor(posts[i],g.s.firms[i])
+
+# Physical berths stay put when a ship leaves. Sailing and collection dates
+# differ on inland orders. The ship is visible again on its sea return.
+func moor(row,f):
+	var fleet=f.get("fleet",["schooner"])
+	var at=g.t.trade.now()
+	for j in fleet.size():
+		if j>=row.ships.size():
+			var ship=MeshInstance3D.new()
+			ship.name="Berth"+str(j)
+			row.harbor.add_child(ship)
+			row.ships.append(ship)
+			ship.rotation.y=-PI*.5
+			g.co.main.world.village._solid(ship,Vector3.ZERO,Ships.DIMENSIONS[fleet[j]])
+		var boat=row.ships[j]
+		if boat.get_meta("hull","")!=fleet[j]:
+			boat.set_meta("hull",fleet[j])
+			boat.mesh=preload("res://scripts/world/village.gd").mesh_of("boat_"+fleet[j])
+			var size=Ships.DIMENSIONS[fleet[j]]
+			# Opposite liners need extra clearance across the central channel.
+			var offset=maxf(16.,size.z*.5+2.)
+			boat.position=VL.at(Vector2(offset if j%2==0 else -offset,VL.SHIP.y+floori(j/2.)*16.))
+			boat.position.y=VL.RL.SEA
+			var collider=boat.get_node("Solid").get_child(0)
+			collider.shape.size=size
+			collider.position.y=size.y*.5-(.95 if fleet[j] in ["freighter","liner"] else .75)
+			boat.get_node("Solid").set_meta("impact_surface","wood" if fleet[j]=="schooner" else "metal")
+		boat.visible=not f.has("hull_ids") or f.back[j]<=at
+		boat.get_node("Solid").collision_layer=1 if boat.visible else 0
+	for j in range(fleet.size(),row.ships.size()):
+		row.ships[j].visible=false
+		row.ships[j].get_node("Solid").collision_layer=0
 
 func meeting(i):
 	if not g.co.near(places[i],5.):return
@@ -174,7 +196,8 @@ func meeting(i):
 	f.visited_office=true
 	g.co.card.open(func():
 		var greeting=["","You can hear the winches all night. The buyers remember who gets to port first.","We survey every road twice. Once for the rails and once for whoever thinks they own it.","That little green row behind me? Those are tomorrow’s orders."][i]
-		var items=[{"line":"Fleet","value":str(fleet_count(f))+(" ship" if fleet_count(f)==1 else " ships")},{"line":"Partner villages","value":str(g.s.villages.filter(func(v):return v.owner==i).size())},{"line":"Varieties grown","value":str(g.Lab.state(f).known.size())},{"line":"Contracts completed","value":str(f.orders)},{"line":"Specialists signed","value":str(g.s.heroes.filter(func(h):return h.owner==i).size())}]
+		var items=[{"line":"Fleet","value":str(fleet_count(f))+(" ship" if fleet_count(f)==1 else " ships")},{"line":"Partner villages","value":str(g.s.villages.filter(func(v):return v.owner==i).size())},{"line":"Varieties grown","value":str(g.Lab.state(f).known.size())},{"line":"Specialists signed","value":str(g.s.heroes.filter(func(h):return h.owner==i).size())}]
+		items.push_front({"text":"Negotiate with "+g.firm(i),"do":g.co.main.management.panel.meet_firm.bind(i)})
 		return {"title":g.firm(i),"who":AGENTS[i]+"    /    "+UNIT[i],"text":greeting,"items":items,"close":"Leave headquarters"})
 
 func interactions(add):

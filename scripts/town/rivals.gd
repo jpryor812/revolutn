@@ -261,6 +261,9 @@ static func dispatch(t,f,i,d):
 	f.stock=f.stock.filter(func(x):return x.n>0)
 
 static func morning(race,d,i):
+	if race.t.civic.get("charter",false):
+		preload("res://scripts/town/rival_ledger.gd").operate(race,d,i)
+		return
 	var f=race.s.firms[i]
 	if f.get("business_day",-1)>=d: return
 	f.business_day=d

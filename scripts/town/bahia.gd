@@ -104,7 +104,7 @@ func use():
 		"fish":
 			dialog("The General’s catch","YOU   We’re starting a banana company. Interested in paid work?\n\nEMILIO   I’d settle for keeping a fish. The General owns the boats, the catch and, apparently, this conversation. Three sentries along the beach. Three more in the boathouse. Those three stick together.\n\nYOU   We sent his collectors home in their underwear. Let’s see if these six are wearing matching pairs.","Clear the boathouse",begin)
 		"radio":
-			dialog("Two launches inbound","WIRE   Post silent. Send two launches with 25 men each. Retake the pier.\n\nEMILIO   We have a hand crank, six barrels and two crates of bananas. No weapons. No ammunition.\n\nYOU   Emilio, you just counted a hundred and fifty weapons.\n\nEMILIO   Then build it on the rise. We’ll carry the crates.","Take the parts",build_order)
+			dialog("Two launches inbound","WIRE   Post silent. Send two launches with 15 men each. Retake the pier.\n\nEMILIO   We have a hand crank, six barrels and five crates of bananas. No weapons. No ammunition.\n\nYOU   Emilio, you just counted a hundred and fifty weapons.\n\nEMILIO   Then build it on the rise. We’ll carry the crates.","Take the parts",build_order)
 		"build":
 			phase="load"
 			place_gun()
@@ -144,7 +144,7 @@ func choices()->Dictionary:
 		var data=CREW[i]
 		picks.append({"name":data[0]+" del Mar","on":i in c.get("crew",[]),"star":false,"levels":{data[1]:3}})
 	g.main.company.competition.ui.volunteers(items,{"seats":2,"picks":picks},self)
-	return {"title":"Our first partnership","who":"BAHÍA BONITA   /   %d%% OF CONTRACT SALES"%g.town.trade.partner_percent(),"text":"Choose two villagers to join your workforce. Confirming makes Bahía Bonita your first partner. The village keeps %d%% of every contract payment before expenses, even when you sell fruit grown at home.\n\nPartners keep their own farms. Send a driver to collect their harvest and protect their fields. Bahía adds one contract slot and cuts fleet upkeep by 15%%. Build your new hires a cottage, then assign jobs in Settlement → Hiring."%g.town.trade.partner_percent(),"items":items,"width":870.}
+	return {"title":"Our first partnership","who":"BAHÍA BONITA   /   %d%% OF CONTRACT SALES"%g.town.trade.partner_percent(),"text":"Choose two villagers to join your workforce. Confirming makes Bahía Bonita your first partner. The village keeps %d%% of every contract payment before expenses, even when you sell fruit grown at home.\n\nPartners keep their own farms. Send a driver to collect their harvest and protect their fields. Use Logistics to send a cart for fruit and fishing supplies. Build your new hires a cottage, then assign jobs in Settlement → Hiring."%g.town.trade.partner_percent(),"items":items,"width":870.}
 
 func pick(i:int):
 	if not c.has("crew"):c.crew=[]
@@ -162,7 +162,7 @@ func welcome():
 	apply_crew()
 	g.main.company.competition.refresh()
 	g.community.earn("Bahía Bonita",15)
-	g.main.story.wire.notice("BAHÍA BONITA   /   PARTNERS","%d%% share • +1 contract slot. Meet your two new hires by the bench in your plaza."%g.town.trade.partner_percent())
+	g.main.story.wire.notice("BAHÍA BONITA   /   PARTNERS","%d%% share • Fishing supplies available in Logistics. Meet your two new hires by the bench in your plaza."%g.town.trade.partner_percent())
 
 func apply_crew():
 	for j in 2:
@@ -202,7 +202,7 @@ func _physics_process(dt):
 		if not company.competition.active and (settled or g.capital_beds().size()>=2):
 			company.s.invited=true
 			company.competition.launch()
-			g.main.story.wire.notice("COTTAGE BUILT   /   THE ROAD IS OPEN","Explore inland now. M opens the map. K shows specialists. Three rival companies are on the move.")
+			g.main.story.wire.notice("COTTAGE BUILT   /   THE ROAD IS OPEN","Meet the crew. Build a warehouse, buy a donkey cart and assign a farmer to the dock route. Three rival companies are on the move.")
 		if settled and g.town.trade.contracts.any(func(o):return o.state=="done"):
 			g.main.day.release_prologue()
 			phase="race"

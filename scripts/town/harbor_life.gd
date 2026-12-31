@@ -282,19 +282,15 @@ func sail(skiff,index):
 	batch(skiff,null,220.)
 	bobbing.append([skiff,skiff.position.y])
 
-static func make_gull() -> ArrayMesh:
+func birds():
 	var mold=Node3D.new()
 	for side in [-1,1]:
 		Art._box(mold,Vector3(.62,.047,.21),Buff,Vector3(side*.36,.10,0),Vector3(0,0,side*.26))
 		Art._box(mold,Vector3(.27,.046,.13),Ink,Vector3(side*.76,.135,.02),Vector3(0,0,-side*.31))
 	Art._tube(mold,.12,.06,.53,Buff,Vector3.ZERO,Vector3(PI/2,0,0))
 	Art._tube(mold,.071,.008,.19,Yellow,Vector3(0,0,-.31),Vector3(-PI/2,0,0))
-	var mesh=Bake.bake(mold.get_children())
+	gull_mesh=Bake.bake(mold.get_children())
 	mold.free()
-	return mesh
-
-func birds():
-	gull_mesh=make_gull()
 	for i in 6:
 		var gull=MeshInstance3D.new()
 		gull.mesh=gull_mesh

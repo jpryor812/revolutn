@@ -28,7 +28,7 @@ func setup(w):
 func _process(dt):
 	if not world.live:return
 	var routes=t.civic.get("routes",{})
-	if not paths and (routes or t.civic.get("track",{})):
+	if not paths and (routes or t.civic.get("track",{}) or Freight.has(t,"station")):
 		paths=Paths.new()
 		paths.setup(world._terrain,self)
 	if not paths:return
@@ -76,11 +76,12 @@ func show_trip(key,r,eye,dt):
 		return
 	var a="" if step==0 else stops[step-1]
 	var b="" if step>=stops.size() else stops[step]
-	var signature=[a,b,paths.track_key if train else "",paths.site(t,a),paths.site(t,b)]
+	var bridge=r.get("north_bridge",t.civic.get("north_bridge",true))
+	var signature=[a,b,paths.track_key if train else "",paths.site(t,a),paths.site(t,b),bridge]
 	if scene.signature!=signature:
 		var legs=paths.itinerary(t,a,b,train)
 		scene.signature=signature
-		scene.path=paths.route(t,legs,train) if legs else null
+		scene.path=paths.route(t,legs,train,bridge) if legs else null
 		scene.meters=-1.
 	if not scene.path or scene.path.point_count<2:
 		park_offscreen(scene)

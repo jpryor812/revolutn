@@ -23,7 +23,7 @@ func run():
 		world.add_child(piece)
 		piece.setup(Catalog.get_def(id))
 		weapons.append(piece)
-	check(weapons.map(func(p):return p.def.price)==[60,150,200],"Build prices")
+	check(weapons.map(func(p):return p.def.price)==[120,300,400],"Build prices")
 	check(weapons.map(func(p):return Turrets.reach(p))==[45.,35.,80.],"Weapon ranges")
 	var targets=[]
 	for d in [25.,26.,29.,35.]:

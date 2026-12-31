@@ -12,12 +12,13 @@ const VL = preload("res://scripts/world/village_layout.gd")
 const Road = preload("res://scripts/world/north_road.gd")
 
 ## What can raise each need. [piece id, points each]. Defense points come from the piece's own data.
+const Economy=preload("res://scripts/town/company_rules.gd")
 const SOURCES := {
-	"Food": [["coop", 4], ["dairy", 6], ["butcher", 8], ["peeler", 2]],
-	"Water": [["well_house", 6], ["water_pump", 6], ["purifier", 12]],
+	"Food": [["coop", Economy.COOP], ["dairy", 6], ["butcher", 8], ["peeler", 2]],
+	"Water": [["well_house", Economy.WELL], ["water_pump", Economy.PUMP], ["purifier", Economy.PURIFIER]],
 	"Defense": [["guard_tower", 0], ["hand_peel", 0], ["auto_peel", 0], ["barricade", 0], ["stone_wall", 0]],
-	"Happiness": [["park", 5], ["pitch", 10]],
-	"Beds": [["cottage", 2], ["bed", 1]]}
+	"Happiness": [["park", 4], ["pitch", 6]],
+	"Beds": [["cottage", 3], ["bed", 1]]}
 ## What the village has before you build anything.
 const BASE := {"Food": ["Village gardens", 4, "Plants"], "Water": ["Village well", 6, "Water"], "Happiness": ["Church", 8, "Happiness"], "Beds": ["Village huts", 8, "Shelter"]}
 const FACES_SHOWN := 5
@@ -167,17 +168,20 @@ func _need(key: String, row: Array) -> void:
 	var c: Node = g.community
 	if BASE.has(key):
 		var b: Array = BASE[key]
-		var amount: int = int(b[1]) if key != "Beds" else 2 * VL.HUTS.size()
+		var amount: int = int(b[1]) if key != "Beds" else 2 * (VL.HUTS.size()-int(g.town.civic.get("burned_huts",0)))
 		have.add_child(_tile(null, b[0], "+%d" % amount, "%s\nAlready here: +%d %s" % [b[0], amount, key.to_lower()], b[2]))
 	if key == "Defense":
 		var guards: Array = g.town.with_job("guard")
 		if not guards.is_empty():
 			have.add_child(_tile(null, "Guards ×%d" % guards.size(), "+%d" % Stats.guard_points(g.town), "Each guard with a gun adds 1, and 1 more at levels 3, 5, 7 and 9.\n%s" % ", ".join(guards.map(func(p): return "%s (%s)" % [p.name, "no gun" if g.town.gun_of(p) == "" else "level %d" % g.town.level(p, "guard")])), "Defense"))
-	if key=="Food" and g.town.perk("fish"): have.add_child(_tile(null,"Fish","+6","Fishing village","Food"))
+	if key=="Food":
+		var fish:int=g.town.Freight.food_bonus(g.town)
+		if fish: have.add_child(_tile(null,"Fish","+%d"%fish,"Active fishing villages","Food"))
+		if g.c.get("bread_day",0)==g.town.day: have.add_child(_tile(null,"Bread","+3","Today’s supply","Food"))
 	if key == "Happiness":
-		have.add_child(_tile(null,"Productivity","+%d%%"%g.town.productivity(),"Every 10 spare happiness adds 5% to grove growth, mining, wood, lab and radio speed. Maximum 20%.","Happiness"))
+		have.add_child(_tile(null,"Productivity","+%d%%"%g.town.productivity(),"Every 10 spare happiness adds 5% productivity, up to 20% before temporary bonuses.","Happiness"))
 		if g.town.perk("festival"): have.add_child(_tile(null,"Festival","+5","Partner village","Happiness"))
-		if int(g.town.civic.get("bonus_until", 0)) >= g.town.day: have.add_child(_tile(null, "Bonus", "+4", "A bonus paid this week cheers everyone up: +4", "Happiness"))
+		if int(g.town.civic.get("bonus_until", 0)) >= g.town.day: have.add_child(_tile(null, "Bonus", "+4", "A recent bonus adds 4 happiness", "Happiness"))
 		if g.town.owed > 0: have.add_child(_tile(null, "Unpaid wages", "−4", "Owed wages cost 4 happiness until paid.", "Happiness"))
 	for s in SOURCES[key]:
 		var id: String = s[0]
@@ -267,7 +271,6 @@ func _tile(def, title: String, points: String, tip: String, icon_kind := "") -> 
 	pic.mouse_filter = Control.MOUSE_FILTER_PASS
 	if def is Dictionary:
 		var shot := TextureRect.new()
-		shot.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		shot.texture = Thumbs.of(def, self)
 		shot.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		shot.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -295,17 +298,16 @@ func _tile(def, title: String, points: String, tip: String, icon_kind := "") -> 
 class Thumbs:
 	static var _cache: Dictionary = {}
 
-	static func of(def: Dictionary, near: Node, factory:=Callable()) -> Texture2D:
+	static func of(def: Dictionary, near: Node) -> Texture2D:
 		var id: String = String(def.get("base_id", def.id))
-		if _cache.has(id):return _cache[id]
+		if _cache.has(id) and is_instance_valid(_cache[id]): return _cache[id].get_texture()
 		var studio: Node = near.get_tree().root.get_node_or_null("IconStudio")
 		if studio == null:
 			studio = Node.new()
 			studio.name = "IconStudio"
 			near.get_tree().root.add_child(studio)
 		var vp := SubViewport.new()
-		vp.size = Vector2i(288, 216)
-		vp.msaa_3d = Viewport.MSAA_4X
+		vp.size = Vector2i(148, 120)
 		vp.own_world_3d = true
 		vp.transparent_bg = true
 		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
@@ -313,60 +315,28 @@ class Thumbs:
 		var env := WorldEnvironment.new()
 		env.environment = Environment.new()
 		env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		env.environment.ambient_light_color = Color("d6e4ef")
-		env.environment.ambient_light_energy = 0.54
+		env.environment.ambient_light_color = Color("fff2d8")
+		env.environment.ambient_light_energy = 0.75
 		vp.add_child(env)
 		var sun := DirectionalLight3D.new()
-		sun.rotation_degrees = Vector3(-43, -26, 0)
-		sun.light_color = Color("fff1d7")
-		sun.light_energy = 1.05
-		sun.shadow_enabled = true
-		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-		sun.directional_shadow_blend_splits = false
+		sun.rotation_degrees = Vector3(-50, 35, 0)
+		sun.light_energy = 1.25
 		vp.add_child(sun)
 		var model := Node3D.new()
 		vp.add_child(model)
-		if factory.is_valid():model.add_child(factory.call())
-		else:Catalog.build_meshes(model, def, null)
+		Catalog.build_meshes(model, def, null)
 		var box := AABB()
 		var first := true
-		for m in model.find_children("*", "VisualInstance3D", true, false):
-			if not (m is MeshInstance3D or m is MultiMeshInstance3D) or not m.is_visible_in_tree():continue
-			var b: AABB = m.global_transform * m.get_aabb()
+		for m in model.find_children("*", "MeshInstance3D", true, false):
+			var b: AABB = (m as MeshInstance3D).global_transform * (m as MeshInstance3D).get_aabb() if m.is_inside_tree() else (m as MeshInstance3D).get_aabb()
 			box = b if first else box.merge(b)
 			first = false
 		var cam := Camera3D.new()
 		cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 		var centre: Vector3 = box.get_center()
 		var reach: float = maxf(box.size.length(), 0.5)
-		cam.far = reach * 4.
-		sun.directional_shadow_max_distance = cam.far
+		cam.size = reach * 0.92
 		vp.add_child(cam)
 		cam.look_at_from_position(centre + Vector3(1.0, 0.8, 1.25).normalized() * reach * 2.0, centre, Vector3.UP)
-		# Fit the projected bounds, including slender buildings and wide fields.
-		var half := Vector2.ZERO
-		for i in 8:
-			var point := cam.global_basis.inverse() * (box.get_endpoint(i) - centre)
-			half = half.max(Vector2(point.x, point.y).abs())
-		cam.size = maxf(0.1, maxf(half.y, half.x * vp.size.y / vp.size.x) * 2.08)
-		# Bake once so opening all build categories doesn't retain a lit world
-		# and shadow atlas per item. Every preview shares the same texture.
-		var blank=Image.create(vp.size.x,vp.size.y,true,Image.FORMAT_RGBA8)
-		var plate=ImageTexture.create_from_image(blank)
-		_cache[id]=plate
-		if DisplayServer.get_name()=="headless":
-			vp.queue_free()
-		else:
-			_finish(vp,plate)
-		return plate
-
-	static func _finish(vp:SubViewport,plate:ImageTexture):
-		await RenderingServer.frame_post_draw
-		if not is_instance_valid(vp):return
-		var image=vp.get_texture().get_image()
-		if image and not image.is_empty():
-			image.convert(Image.FORMAT_RGBA8)
-			image.fix_alpha_edges()
-			image.generate_mipmaps()
-			plate.update(image)
-		vp.queue_free()
+		_cache[id] = vp
+		return vp.get_texture()

@@ -51,6 +51,7 @@ func setup(the_main: Node, the_world: Node3D) -> void:
 	dispatch.layer=12
 	add_child(dispatch)
 	wire.town=town
+	wire.game=main
 	dispatch.add_child(wire)
 	main.day.bugle.connect(_on_bugle)
 	main.day.payday.connect(_on_payday)
@@ -68,6 +69,10 @@ func setup(the_main: Node, the_world: Node3D) -> void:
 
 ## After your first contract: time to see what's out there, on a donkey.
 func _on_trade_news(kind: String, _info: Dictionary) -> void:
+	if kind=="proposal":
+		wire.notice("TRADE LETTER   /   "+_info.kind.to_upper(),"A rival has written with an offer. Open L → Republic → Trade before midnight.")
+	if kind=="bid_results" and town.civic.get("shipping",false) and town.civic.get("bid_history",[])[0].results.any(func(o):return o.mine>0):
+		wire.notice("COMPETITIVE BIDS   /   DAY %d"%_info.day,"%d awards for your company. Review the results in L → Commerce → Competitive bids."%_info.wins)
 	if kind=="urgent":
 		wire.notice("URGENT   /   "+_info.city.to_upper(),"%s   •   Sail at midnight. Sign by %s in L → Shipping."%[town.trade.sum_text(_info),preload("res://scripts/ui/paper.gd").when(_info.expires)])
 	if kind != "accepted" or town.civic.get("first_signed", false): return
@@ -76,10 +81,10 @@ func _on_trade_news(kind: String, _info: Dictionary) -> void:
 		town.civic.guidance=0.
 		say(main.campaign.export_hint(),9.)
 		return
-	var donkey := "" if main.company.s.horse else " Buy Canela the donkey from Doña Remedios first ($12, G to ride)."
+	var donkey := "" if main.company.s.horse else " Buy Canela the donkey from Doña Remedios first ($100, G to ride)."
 	card.open(func() -> Dictionary:
 		return {"title": "Contract signed", "who": "DOÑA REMEDIOS", "text": "\"Good. The ship will carry what the farmers pick. Follow the north road. Search bandit tents for cash, intercept supply wagons for materials, and rescue people to join our village. M marks places you’ve discovered.%s\"" % donkey,
-			"items": [{"say": "M opens the map. Villages and specialists appear as you find them."}] + ([{"say": "Havana wants six more crates on the ship after. The order is waiting in L → Shipping."}] if town.trade.offers.any(func(o): return o.get("starter", false)) else []), "close": "Will do"})
+			"items": [{"say": "M opens the map. Villages and specialists appear as you find them."}] + ([{"say": "Check L → Shipping for the next order."}] if town.trade.offers.any(func(o): return o.get("starter", false)) else []), "close": "Will do"})
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and is_instance_valid(bench): bench.free()   # it lives outside the tree
@@ -207,7 +212,7 @@ func talk_elder() -> void:
 
 func _elder() -> Dictionary:
 	if main.company and not main.company.s.invited and main.company.unlocked():
-		return {"title":"Beyond the plantation","who":"Doña Remedios","text":"A safe home brings people here. Find other villages yourself to meet their families. Look for gold flags and lone specialists at outposts. K opens specialists, M the map, L → Lab the banana lab.","items":[{"text":"Open the company and ride out" if main.company.s.horse else "Buy Canela   $12   •   Open the company","off":"Keep $12 beyond wages" if not main.company.s.horse and town.money<12+town.wages_due() else "","do":main.company.invite}],"close":"Later"}
+		return {"title":"Beyond the plantation","who":"Doña Remedios","text":"A safe home brings people here. Find other villages yourself to meet their families. Look for gold flags and lone specialists at outposts. K opens specialists, M the map, L → Lab the banana lab.","items":[{"text":"Open the company and ride out" if main.company.s.horse else "Buy Canela   $100   •   Open the company","off":"Keep $100 beyond wages" if not main.company.s.horse and town.money<Town.price("donkey")+town.wages_due() else "","do":main.company.invite}],"close":"Later"}
 	if town.civic.accepted and main.campaign.current() == "remedios":
 		return main.campaign.quests.card("remedios")
 	if town.civic.accepted and main.company.competition.active:
@@ -216,15 +221,15 @@ func _elder() -> Dictionary:
 	return _first_meeting()
 
 func _company_elder() -> Dictionary:
-	return {"title":"Doña Remedios", "who":"VILLAGE MATRIARCH", "text":"“You keep the books. Pay the first day on hire, then every day at midnight: a dollar a day, and fifty cents more for each level they've earned.”",
-			"items":[{"text":"Read the village requests", "do":main.campaign.open_book}] + ([] if main.company.s.horse else [{"text":"Buy Canela the donkey   •   $12","note":"G to ride or dismount. Keep enough for payroll.","off":"Short of cash after wages" if town.money<Town.price("donkey")+town.wages_due() else "","do":main.company.purchase}]) + _sucker_items(), "close":"Back to work"}
+	return {"title":"Doña Remedios", "who":"VILLAGE MATRIARCH", "text":"“You keep the books. The founding crew earns its first pay at 11:59 pm. New hires get their first day on signing. Each worker earns $4 plus $2 per level, so level two pays $8.”",
+			"items":[{"text":"Read the village requests", "do":main.campaign.open_book}] + ([] if main.company.s.horse else [{"text":"Buy Canela the donkey   •   $100","note":"G to ride or dismount. Keep enough for payroll.","off":"Short of cash after wages" if town.money<Town.price("donkey")+town.wages_due() else "","do":main.company.purchase}]) + _sucker_items(), "close":"Back to work"}
 
 func _first_meeting() -> Dictionary:
-	return {"title":"The last two trees", "who":"DOÑA REMEDIOS   /   VILLAGE MATRIARCH", "width":740.0,
-		"text":"“%s, our family planted four banana trees. Under General Bombardón’s socialist quota we hand over the fruit every day. His men cut two trees down. Yesterday they took the fruit from my grandchild’s lunch.”\n\n“You want to build a corporate state here, %s and all. You call it capitalism. I call it keeping lunch. Pay $50 for the field, give my people paid jobs and share the profits when we ship our fruit. First, help us turn the collectors away.”" % [town.civic.name,town.civic.company],
-		"items":[{"text":"Defend the village   ·   Buy the field for $50" if not town.plot_owned else "Defend the village",
-			"note":"The soldiers will be here in one game hour (60 seconds). I’ll leave the kit at the workbench. Use these 20 bananas for your Banana Revolver. Press L, open Hiring and make Lupe and Beto guards.",
-			"off":"" if town.plot_owned else _broke(50), "do":_accept}], "close":"Give me a minute"}
+	return {"title":"The surviving grove", "who":"DOÑA REMEDIOS   /   VILLAGE MATRIARCH", "width":740.0,
+		"text":"“%s, your charter brings $1,000 and a schooner. Our family planted sixteen banana trees. Under General Bombardón’s socialist quota we hand over the fruit every day. His men cut two trees down. Yesterday they took the fruit from my grandchild’s lunch.”\n\n“You want to build a corporate state here, %s and all. You call it capitalism. I call it keeping lunch. Pay $100 for the field, give my people paid jobs and share the profits when we ship our fruit. First, help us turn the collectors away.”" % [town.civic.name,town.civic.company],
+		"items":[{"text":"Defend the village   ·   Buy the field for $100" if not town.plot_owned else "Defend the village",
+			"note":"The soldiers will be here in one game hour (40 seconds). I’ll leave the kit at the workbench. Use these 20 bananas for your Banana Revolver. Lupe and Beto are already guarding the village. Review your 12 employees in L → Hiring.",
+			"off":"" if town.plot_owned else _broke(Town.price("plot")), "do":_accept}], "close":"Give me a minute"}
 
 func _accept() -> void:
 	if town.civic.accepted or (not town.plot_owned and not town.buy_plot()):
@@ -248,7 +253,7 @@ func _sucker_items() -> Array:
 	var full: bool = town.plants().size() + town.suckers >= town.capacity()
 	var off := "Buy the field first" if not town.plot_owned else ("Field full" if full else "")
 	var upgrades: Array=[]
-	if town.general_capacity()<12:
+	if town.expansion_price()>0:
 		upgrades.append({"text":"Expand field   •   %d to %d trees   $%d"%[town.capacity(),town.capacity()+4,town.expansion_price()],"note":"Open more planting mounds. Keep enough for payroll.","off":"Keep wage money aside" if town.money<town.expansion_price()+town.wages_due() else off if not town.plot_owned else "","do":town.expand})
 	return upgrades+[{"text":"Set aside one crate for planting", "note":"%d stored • %d reserved. A farmer plants it, or hold E at a mound. First bunch in 24 game hours." % [town.count("store"), town.suckers],
 		"off":off if off != "" else ("Store a full crate first" if town.count("store") < 1 else ""), "do":town.earmark},
@@ -315,6 +320,15 @@ func _job_buttons(p: Dictionary, jobs: Array = ["farmer", "shipper", "guard", "l
 
 ## The pencil note beside a job tag: what this person would actually do in it.
 func _job_tip(p: Dictionary, job: String) -> String:
+	if town.civic.get("charter",false):
+		var grade:int=town.level(p,job)
+		if job in Town.Shops.LIST:
+			return "Serves %d customers a day at most, 8 am–8 pm. Each crate supplies 30 units at $%.2f each before variety bonuses."%[(4+grade)*30,Town.Shops.unit_cents(town,job)*.01]
+		match job:
+			"farmer": return "Up to %d crates per day before travel. Driving a route takes the farmer out of the field."%(65+15*grade)
+			"shipper": return "Adds %d%% to the price and quantity of new private offers after seven full days of export duty."%grade
+			"botanist": return "Needs a research bench. Each level above one cuts three days from base research time."
+			"recruiter": return "Needs a powered radio tower. One arrival per %.2f days with current bonuses."%(main.campaign.community.radio_period(town,p)/1440.)
 	if job=="stand":
 		var crowd:Vector2i=town.Shops.crowd(town,p)
 		return "Sells bananas at $0.50 each, 8 am to 8 pm. At sales level %d, %d–%d people stop by each day and buy two apiece. Each level brings five more. Uses about a crate for every five customers."%[town.level(p,job),crowd.x,crowd.y]
@@ -322,7 +336,7 @@ func _job_tip(p: Dictionary, job: String) -> String:
 	var lv:int=town.level(p,job)
 	match job:
 		"farmer":
-			return "Cuts ripe fruit, plants, and carries crates to the storehouse and the dock. Makes every tree bear %d minutes sooner, and farmers add up: trees bear every %s now. %s"%[5*(lv+1),Town.span(town.grow_minutes()),"Can mix Sun Gold." if lv>=3 else "Sun Gold needs a level 3 farmer."]
+			return "Plants and harvests for the warehouse. Can drive a freight vehicle instead. Makes every tree bear %d minutes sooner, and farmers add up: trees bear every %s now. %s"%[10*lv,Town.span(town.grow_minutes()),"Can mix Sun Gold." if lv>=3 else "Sun Gold needs a level 3 farmer."]
 		"shipper":
 			return "Gets buyers to pay %d%% more on every new contract. Salespeople add up. Your best salesperson's level also opens bigger ports, and from level 3 new orders get an extra day."%town.sales_cut(p)
 		"guard":
@@ -354,7 +368,7 @@ func talk_person(id: String) -> void:
 		return
 	card.open(func() -> Dictionary:
 		var p: Dictionary = town.person(id)
-		var out := {"width":820.0,"title": p.name, "who": ("%s  ·  %s" % [Town.JOB_NAMES[p.job], _doing(p)]).to_upper() if p.hired else "LOOKING FOR WORK  ·  $1 A DAY, 50¢ MORE PER LEVEL", "corner": _money(town.money),
+		var out := {"width":820.0,"title": p.name, "who": ("%s  ·  %s" % [Town.JOB_NAMES[p.job], _doing(p)]).to_upper() if p.hired else "LOOKING FOR WORK  ·  $8 A DAY PLUS $4 PER LEVEL", "corner": _money(town.money),
 			"text": p.about + ("" if String(p.get("gun","")) == "" else "\nCarries a %s." % GUNS[p.gun]) + "\n\n\"" + (p.thanks if p.hired else p.line) + "\""}
 		if not town.plot_owned:
 			out.items = [{"say": "Buy the field first: Doña Remedios is in the plaza."}]
@@ -441,7 +455,7 @@ func _toggle_shipping() -> void:
 	if not town.auto_cart: town.cancel_send()
 
 func _shipping_item() -> Dictionary:
-	return {"row":"Automatic delivery","note":"Farmers walk it to the dock. %d crates held in storage." % town.reserve,
+	return {"row":"Automatic delivery","note":"Staff a dock vehicle in Logistics. %d crates held in storage." % town.reserve,
 		"buttons":[{"text":"On" if town.auto_cart else "Off","on":town.auto_cart,"do":_toggle_shipping}]}
 
 func open_cart() -> void:
@@ -489,6 +503,9 @@ func _cart_state() -> String:
 	return "Parked. The horse has eaten one banana and is being very open about it."
 
 func open_storehouse() -> void:
+	if town.civic.get("charter",false) and not town.storage_limit():
+		main.campaign.open_tab("Production")
+		return
 	card.open(func() -> Dictionary:
 		var n: int = town.count("store")
 		return {"title": "The storehouse", "who": "%d / %d CRATES  ·  %s" % [n,town.storage_limit(), _store_age()], "corner": _money(town.money),
@@ -496,7 +513,7 @@ func open_storehouse() -> void:
 				_sucker_items()[0],
 				_shipping_item(),
 				_ammo_item(),
-				{"text": "Pick one up", "note": "Carry it to the cart, or all the way to the dock: the captain pays the same.", "do": func():
+				{"text": "Pick one up", "note": "Stock the warehouse. A farmer drives your cart to the docks.", "do": func():
 					if n > 0 and world.carried == 0:
 						pick_up(int(town.crates_at("store")[-1].id))
 						card.close(), "off": "Visit in person to carry a crate" if world.overhead else "There's nothing here yet" if n == 0 else ("Your hands are full" if world.carried > 0 else "")},
@@ -518,7 +535,7 @@ func dock_action() -> String:
 	if town.trade.rotten(crate): return "Discard spoiled fruit"
 	if crate.get("bought",false) and town.trade.loading==0: return "Put down purchased crate"
 	if town.trade.galley_open(): return "Sell to the galley  (+$%d now)"%town.offer(crate)
-	if not town.trade.loadable([crate]).is_empty(): return "Load for midnight  •  Paid on arrival"
+	if not town.trade.loadable([crate]).is_empty(): return "Load for departure  •  Paid on return"
 	return "No matching boat   •   Send to storage"
 
 func open_dock() -> void:
@@ -553,7 +570,7 @@ func open_dock() -> void:
 			if Town.SALES.has(id): buttons.append(_sell_button(id,1,n))
 			items.append({"row":id.capitalize(),"note":"You have %d. %s"%[n,{"necklace":"Take it apart at a workbench for a crystal.","watch":"Take it apart at a workbench for a gear.","gear":"A generator needs three.","crystal":"A generator needs two."}[id]],"buttons":buttons})
 		if not _repeater_item().is_empty(): items.append(_repeater_item())
-		items.append({"text":"Buy a banana crate   •   $%d"%Town.CRATE_PRICE,"note":"Goes straight into your hands. Carry it to an empty mound and hold E to plant it.","off":"Visit in person to carry a crate" if world.overhead else ("Your hands are full" if world.carried>0 or town.count("pack")>=2 else _broke(Town.CRATE_PRICE)),"do":buy_crate})
+		items.append({"text":"Buy a banana crate   •   $%d"%town.crate_cost(""),"note":"Goes straight into your hands. Carry it to an empty mound and hold E to plant it.","off":"Visit in person to carry a crate" if world.overhead else ("Your hands are full" if world.carried>0 or town.count("pack")>=2 else _broke(town.crate_cost(""))),"do":buy_crate})
 		for fruit in town.civic.get("varieties",[]):
 			if fruit=="Gros Michel": continue
 			var price=town.crate_cost(fruit)
@@ -585,7 +602,7 @@ func _material_rows(buying: bool) -> Array:
 		var cost: int = town.material_bill(id,LOT)
 		var buttons := []
 		if buying:
-			var off: String = "Set aside $50 for the field" if not town.plot_owned and town.money-cost < Town.price("plot") else _broke(cost)
+			var off: String = "Set aside $100 for the field" if not town.plot_owned and town.money-cost < Town.price("plot") else _broke(cost)
 			buttons.append({"text": "Buy %d   $%d" % [LOT, cost], "width": 124.0, "off": off != "", "tip": off, "do": func():
 				if town.buy_material(id, LOT): Sfx.play_ui(self, "cash", -10.0)})
 		buttons.append(_sell_button(id, 1, have))
@@ -606,7 +623,7 @@ func _captain() -> String:
 	var t: RefCounted = town.trade
 	var c: Dictionary = t.contract(t.loading)
 	if c.get("state", "") == "open":
-		return "Loading for %s. We sail at midnight. %d crates on my pier. Bring me fruit that'll still be yellow when it gets there." % [c.city, town.count("ship")]
+		return "Loading for %s. We sail as soon as the full order is aboard. %d crates on my pier. Bring me fruit that'll still be yellow when it gets there." % [c.city, town.count("ship")]
 	return "I can buy %d more crates today at $%d each. Extra fruit waits for an export order. L → Shipping shows contracts." % [int(t.data().spot.per_day)-t.spot_today, t.spot_price()]
 
 # ---------------------------------------------------------------- the player's own two hands
@@ -633,7 +650,7 @@ func put_down() -> String:
 	if went == "dock":
 		match town.crate(id).get("at",""):
 			"sold": main.hud.toast("Galley sale   •   $%d"%town.trade.spot_price())
-			"ship": main.hud.toast("Loaded for departure at midnight")
+			"ship": main.hud.toast("Cargo staged for the next departure")
 			"store": main.hud.toast("Returned to storage")
 			"loose": main.hud.toast("Storage full • Crate beside warehouse")
 			"spoiled": main.hud.toast("Spoiled crate discarded")
@@ -650,7 +667,7 @@ func _on_happened(kind: String, info: Dictionary) -> void:
 		"timber":
 			main.hud.toast("%s delivered %s" % [info.who, "%d stone and %d metal" % [town.data().work.mine_stone, town.data().work.mine_metal] if info.get("job","")=="miner" else "%d wood" % town.data().work.lumber_yield])
 		"low_cash":
-			tell("That leaves $%d for $%d due at midnight. Three missed paydays pause partner harvests and a worker may quit. Click again to spend anyway." % [info.left, info.bill], 7.0)
+			tell("That leaves $%d for $%d due at 11:59 pm. Three missed paydays pause partner harvests and a worker may quit. Click again to spend anyway." % [info.left, info.bill], 7.0)
 		"walked_out":
 			tell("%s quit for good. You were $%d short on wages." % [info.name, info.missing], 10.0)
 		"unarmed":

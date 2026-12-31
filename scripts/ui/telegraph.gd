@@ -23,6 +23,7 @@ var news := false        # good news rather than soldiers: no clock to run down
 var waiting: Array = []  # more of it, shown one after the other
 
 func _ready():
+	process_mode=Node.PROCESS_MODE_ALWAYS
 	hide()
 	set_process(false)
 	mouse_filter=MOUSE_FILTER_IGNORE
@@ -42,6 +43,7 @@ func _ready():
 	stack.add_child(foot)
 
 ## Good news off the wire, in green. Soldiers on the way go first.
+var game
 var town
 func record(title,details):
 	if not town: return
@@ -84,7 +86,7 @@ func warn(cycle:Node,details:String):
 	_process(0.)
 
 func _process(delta):
-	elapsed+=delta
+	if news or not get_tree().paused: elapsed+=delta
 	if not news:
 		var remaining:=maxi(0,ceili(deadline-day.clock.minute))
 		if remaining!=last_minute:
@@ -100,6 +102,8 @@ func _process(delta):
 		return
 	var screen=get_viewport_rect().size
 	var w=clampf(screen.x*.43, minf(395.,screen.x-132.),560.)
+	var journal=news and game and game.management and game.management.active and game.management.panel.visible
+	if journal: w=maxf(210.,screen.x-game.management.panel.size.x-116.)
 	tape.size=Vector2(w,0)
 	var h=maxf(106.,tape.size.y)
 	slot.size=Vector2(w,h)
@@ -108,6 +112,7 @@ func _process(delta):
 	var exit=smoothstep(duration-.35,duration,elapsed)
 	var feed=smoothstep(.23,.97,elapsed)*(1.-exit)
 	position=Vector2(lerpf(-115.,14.,enter*(1.-exit)),maxf(76.,screen.y*.105) if not news else maxf(140.,screen.y*.165))
+	if journal: position=Vector2(screen.x-w-108.,screen.y-h-94.)
 	tape.position=Vector2(roundf(w*(feed-1.)),(h-tape.size.y)*.5)
 	if pulse<PULSES.size() and elapsed>=PULSES[pulse]:
 		Sfx.play_ui(self,"wire_dash" if pulse==2 else "wire_dot",-17.)
