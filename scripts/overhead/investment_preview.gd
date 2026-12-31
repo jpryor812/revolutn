@@ -119,7 +119,9 @@ static func metrics(panel,t):
 		if minutes>0 and is_finite(minutes): daily_pickup+=floori(Freight.capacity(rig)*1440./minutes)
 	var paid=0
 	for o in tr.open_contracts():
-		if planning or f.plan[o.id].left==0: paid+=tr.total(o)-o.get("paid",0)
+		if planning or f.plan[o.id].left==0:
+			var gross=roundi(o.crates*Production.Exchange.expected(panel.office.town,o)/100.) if planning and Production.Exchange.ranged(o) else tr.total(o)
+			paid+=gross-o.get("paid",0)
 	var values={
 		"Home plots":t.capacity(),"Crates / harvest":t.yield_size(),"Reserve":t.reserve,
 		"Vehicle slots":slots,"Vehicle upkeep / day":upkeep,"Drivers":drivers,"Haul limit / day":daily_pickup,
@@ -132,6 +134,8 @@ static func metrics(panel,t):
 		"Fruit aging at sea":"%d%%"%roundi(tr.sea_ageing()*100),
 		"Fleet capacity":capacity,"Fleet / day":tr.daily_cost(tr.next_sailing())}
 	if planning:
+		values.erase("Gross due on full orders")
+		values["Est. gross if filled"]=paid
 		values.erase("New orders after 15m")
 		values["New order bonus"]=sales
 		values["Scouts"]=t.with_job("scout").size()
@@ -190,12 +194,17 @@ static func compare(panel,request):
 				sim.trade.offers.push_front(tender)
 			if kind=="starter":
 				sim.route_harvest(false)
-				var lesson=sim.trade.starter(0,sim.trade.sure_day(4))
-				sim.trade.offers.push_front(lesson)
-				id=lesson.id
+				if sim.trade.charter():
+					var offers=sim.trade.offers.filter(func(o):return o.get("starter",false))
+					if not offers: return {}
+					id=int(offers[0].id)
+				else:
+					var lesson=sim.trade.starter(0,sim.trade.sure_day(4))
+					sim.trade.offers.push_front(lesson)
+					id=lesson.id
 			title=("If awarded • " if kind=="bid" else "Sign • ")+sim.trade.contract(id).city
 			if not sim.trade.accept(id): return {}
-			keep.append("Gross due on full orders")
+			keep.append("Est. gross if filled" if sim.civic.has("estate") else "Gross due on full orders")
 		"cancel":
 			title="Cancel • "+sim.trade.contract(id).city
 			var old_rep=sim.trade.rep
@@ -317,7 +326,7 @@ static func compare(panel,request):
 
 static func display(key,v):
 	if key in ["New orders after 15m","New order bonus"]: return "+%d%%"%v
-	if key in ["Cash","Gross due on full orders","Vehicle upkeep / day","Staff wages / day","Fleet / day","Est. profit / day"]:
+	if key in ["Cash","Est. gross if filled","Gross due on full orders","Vehicle upkeep / day","Staff wages / day","Fleet / day","Est. profit / day"]:
 		return ("−" if v<0 else "")+Town.wage_text(absf(v))
 	return str(v)
 

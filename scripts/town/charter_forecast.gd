@@ -124,6 +124,11 @@ static func run(source, days:int, trials:Array, hulls:Array, deliveries:Array, r
 		tr.contracts.append(o)
 		orders.append(o)
 		if tr.loading==0: tr.loading=o.id
+	for o in orders:
+		if tr.Exchange.ranged(o):
+			# Use only the information available at planning time. The
+			# missed-sailing fee still uses the signed rate, not the forecast.
+			o.estimate_cents=tr.Exchange.expected(source.town,o)
 	var start:float=tr.now()
 	var origin:int=t.day
 	var horizon:float=(origin-1+days)*1440.

@@ -1,4 +1,5 @@
 extends RefCounted
+const Exchange=preload("res://scripts/estate/exchange.gd")
 ## Journal view models. Use the dispatcher itself for all upcoming loads.
 const Paper=preload("res://scripts/ui/paper.gd")
 const Catalog=preload("res://scripts/build/piece_catalog.gd")
@@ -241,7 +242,9 @@ static func overview(g,t):
 		if fit.eta<payment:
 			payment=fit.eta
 			invoices=0
-		if fit.eta==payment: invoices+=tr.total(o)-o.get("paid",0)
+		if fit.eta==payment:
+			var gross=roundi(o.crates*Exchange.expected(t,o)/100.) if Exchange.ranged(o) else tr.total(o)
+			invoices+=gross-o.get("paid",0)
 	var picked=int(t.civic.get("harvest_today",0))
 	var today=picked+staffed
 	var panel=g.main.management.panel
@@ -268,9 +271,9 @@ static func overview(g,t):
 		rows=export_steps(g,t)+panel.SupplyBook.capacity(panel)+panel.SupplyBook.forecast(panel)
 		if cap and stock>=cap: rows.append({"band":"Warehouse full • expand storage or dispatch an order","alert":true})
 	else: rows.append(book)
-	rows.append(section("Shipping","Full convoys leave when ready",go(g,"Shipping")))
+	rows.append(section("Shipping","Full orders sail the day after signing" if t.civic.has("estate") else "Full convoys leave when ready",go(g,"Shipping")))
 	if status.orders: rows.append(table(["Order","Still to ship","This sailing","Ship by","Forecast"],status.orders))
-	rows.append({"line":"Next payment   •   "+Paper.when(payment) if invoices else "Next payment","value":"$%d gross"%invoices if invoices else "No full delivery forecast"})
+	rows.append({"line":"Next payment   •   "+Paper.when(payment) if invoices else "Next payment","value":"Est. $%d gross"%invoices if invoices else "No full delivery forecast"})
 	rows.append({"line":"In transit","value":"%d at sea   /   %d awaiting payment"%[t.count("sea"),t.count("transit")]})
 	var price=t.yield_price()
 	rows.append(section("Harvest • %d per tree"%t.yield_size(),"General plots %d / %d"%[t.general_capacity(),t.Industrial.GENERAL_LIMIT],action("Increase yield   $%d"%price,t.upgrade_yield,false,not t.plot_owned or t.money<price+t.wages_due(),"Leave enough for payroll.",["yield",0]) if price>0 else {}))

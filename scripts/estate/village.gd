@@ -1,4 +1,5 @@
 extends Node
+const MorningNews=preload("res://scripts/estate/morning_news.gd")
 ## The clock, payroll, transport, combat and recruiting systems still own their
 ## simulation. Only the standalone schedule and desk live here. Persist scalars
 ## and indices in civic.estate so manual and morning saves use the same state.
@@ -65,7 +66,12 @@ func begin():
 	clock.hold_at = INF
 	m.company.front.state.start = clock.day
 	m.company.s.invited = true
+	t.trade.Auction.refresh(t)
 	league.launch()
+	# The first planning turn starts after the clock's morning signal.
+	# Let all firms commit ships before the player buys a report.
+	league.race.morning(t.day)
+	MorningNews.daily(self,t.day)
 	m.survivor.global_position = m.town_world._on_ground(VL.PLAZA+Vector2(2.5,-4))+Vector3.UP*.12
 	m.survivor.spawn_point = m.survivor.global_position
 	m.survivor.velocity = Vector3.ZERO
@@ -115,6 +121,7 @@ func end_day():
 	Turn.end(self)
 
 func restored():
+	t.trade.Auction.refresh(t)
 	siege.restore()
 	resolving=false
 	clock.running=false
@@ -338,6 +345,7 @@ func new_day(day):
 	state.net = t.money-state.start_cash
 	state.closed = day-1
 	state.start_cash = t.money
+	MorningNews.daily(self,day)
 	if not league.won:
 		m.updates.post("Day %d closed   •   Cash change $%+d   •   %s tonight"%[day-1,state.net,route(day)])
 

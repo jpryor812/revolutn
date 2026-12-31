@@ -1,4 +1,5 @@
 extends RefCounted
+const Exchange=preload("res://scripts/estate/exchange.gd")
 ## The port's daily order book. Prices remain in cents through signing.
 const Economy=preload("res://scripts/town/company_rules.gd")
 const Markets = preload("res://scripts/town/markets.gd")
@@ -110,6 +111,16 @@ static func _player_offers(t, day:int, firm:Dictionary={}) -> Array:
 		o.price_cents=roundi(cents*rare*pow(1.05,premium)*(1.+sales*.01))
 		o.price=o.price_cents/100.
 		board.append(o)
+	if t.civic.has("estate"):
+		Exchange.open_day(t,day)
+		for order in board: Exchange.quote(t,order,day)
+		# Rush telegrams are offered after the raid. Never turn declined rush
+		# orders into auctions or treat tomorrow's harvest as spare inventory.
+		if mine and day%7 in [2,5]:
+			var rush=_offer(t,0,10,1250,2,day)
+			rush.emergency=true
+			Exchange.quote(t,rush,day)
+			board.push_front(rush)
 	return board
 
 static func _rng(t, day:int, id:int, purpose:String) -> RandomNumberGenerator:
@@ -117,9 +128,13 @@ static func _rng(t, day:int, id:int, purpose:String) -> RandomNumberGenerator:
 	rng.seed=hash([int(t.civic.get("market_seed",1910)),day,id,purpose])
 	return rng
 
+const Strategy=preload("res://scripts/estate/rival_markets.gd")
+
 static func _rival_offers(t, firm:int, day:int) -> Array:
 	var f=_firm(t,firm)
-	return _player_offers(t,day,f if f else {"grove":14})
+	var board=_player_offers(t,day,f if f else {"grove":14})
+	if t.civic.has("estate") and f: Strategy.rank_orders(t,board,firm)
+	return board
 
 # Retain declined orders until the next midnight, just like the player's board.
 static func open_firm(t,id:int,day:int):
@@ -127,8 +142,19 @@ static func open_firm(t,id:int,day:int):
 	if not f or f.get("board_day",0)>=day: return
 	f.board_day=day
 	f.passed=[]
-	for o in _rival_offers(t,id,day):
-		if _fits(t,f,o) and _accept_rival(t,id,o,day): continue
+	var board=_rival_offers(t,id,day)
+	var reserved=[]
+	if t.civic.has("estate") and f.has("company_id"):
+		board.append_array(Strategy.competing_lots(t,f,day+1))
+		Strategy.rank_orders(t,board,id)
+	for o in board:
+		var fits=_fits(t,f,o) and (reserved.is_empty() or Strategy.room(t,f,o,reserved))
+		if o.has("passed_by"):
+			# Only a provisional reservation. The sealed draw at close
+			# still determines the winner, with no guarantee of a sale.
+			if fits: reserved.append(o)
+			continue
+		if fits and _accept_rival(t,id,o,day): continue
 		f.passed.append(o)
 
 static func _capacity(t,f,o) -> int:
@@ -141,6 +167,8 @@ static func _fits(t,f,o) -> bool:
 	if not f or f.get("cash",0)<0 or _capacity(t,f,o)<o.crates: return false
 	if o.strain!="Gros Michel" and o.strain not in f.get("tree",{}).get("known",[]): return false
 	if o.crates>f.get("room",_capacity(t,f,o)): return false
+	if Exchange.ranged(o) and f.has("company_id"):
+		return Strategy.room(t,f,o) and Strategy.score(t,o,int(f.company_id))>0.
 	var output=int(f.get("daily_supply",f.grove*4))
 	var room=mini(3*output+int(f.get("storage",0)),_capacity(t,f,o))
 	for claim in f.get("cargo",[]): room-=int(claim.left)
@@ -161,9 +189,14 @@ static func _accept_rival(t, firm:int, o:Dictionary, day:int) -> bool:
 		"strain":o.strain,"left":o.crates,"owed":o.crates,"crates":o.crates,
 		"total":roundi(o.price_cents*o.crates/100.),"price_cents":o.price_cents,
 		"daily":0,"bulk":false,"competitive":o.get("competitive",false)})
+	if o.has("sail_day"):
+		var cargo=f.cargo.back()
+		Exchange.copy_terms(o,cargo)
+		cargo.due=o.sail_day
+		cargo.due_minutes=o.sail_day*1440.-1.
 	return true
 
-static func _pass(o:Dictionary, firm:int, day:int) -> Dictionary:
+static func _pass(o:Dictionary, firm:int, day:int,t=null) -> Dictionary:
 	var lot=o.duplicate(true)
 	lot.erase("starter")
 	lot.erase("private_order")
@@ -177,6 +210,7 @@ static func _pass(o:Dictionary, firm:int, day:int) -> Dictionary:
 	lot.award_time=lot.expires
 	lot.due=Fleet.close_at(lot.expires+lot.window_minutes)
 	lot.note="Passed by "+FIRMS[firm]
+	if t and t.civic.has("estate"): Exchange.quote(t,lot,day,true)
 	return lot
 
 static func _next_pool(t, day:int) -> Array:
@@ -184,10 +218,10 @@ static func _next_pool(t, day:int) -> Array:
 	for owner in range(1,4):
 		var f=_firm(t,owner)
 		var board=f.passed if f.has("passed") else _rival_offers(t,owner,day-1)
-		for o in board: pool.append(_pass(o,owner,day))
+		for o in board: pool.append(_pass(o,owner,day,t))
 		if f: f.passed=[]
 	for o in t.trade.offers:
-		if o.get("private_order",false): pool.append(_pass(o,0,day))
+		if o.get("private_order",false) and not o.get("emergency",false): pool.append(_pass(o,0,day,t))
 	return pool
 
 # Passing is immediate. A company can never bid on its own pass.
@@ -197,7 +231,7 @@ static func pass_offer(t,id:int) -> bool:
 	for o in tr.offers:
 		if o.id!=id or not o.get("private_order",false) or tr.now()>=o.expires: continue
 		if not t.civic.has("auctions"): t.civic.auctions=[]
-		t.civic.auctions.push_front(_pass(o,0,t.day))
+		if not o.get("emergency",false): t.civic.auctions.push_front(_pass(o,0,t.day,t))
 		tr.offers.erase(o)
 		tr.changed.emit()
 		return true
@@ -207,6 +241,7 @@ static func bid(t, id:int, cents:int) -> bool:
 	if t.minute>=1439. or cents<0 or cents%5!=0: return false
 	for o in t.civic.get("auctions",[]):
 		if o.id!=id or o.passed_by==0 or cents>o.max_cents or t.trade.now()>=o.expires: continue
+		if cents and cents<Exchange.minimum_bid(o): return false
 		o.bid_cents=cents
 		t.trade.changed.emit()
 		return true
@@ -217,7 +252,12 @@ static func contract(o:Dictionary, cents:int) -> Dictionary:
 	job.erase("bid_cents")
 	# JSON numbers reload as floats. Keep IDs stable as Dictionary keys.
 	for key in ["id","hours","passed_by","crates","listed","max_cents","window","window_minutes","book_days"]:
-		job[key]=int(job[key])
+		if job.has(key): job[key]=int(job[key])
+	if Exchange.ranged(o):
+		var cut=o.max_cents-cents
+		job.low_cents-=cut
+		job.high_cents-=cut
+		job.mid_cents=cents
 	job.price_cents=cents
 	job.price=cents/100.
 	job.competitive=true
@@ -238,9 +278,14 @@ static func _rival_bid(t, i:int, o:Dictionary, rng) -> int:
 	if i==o.passed_by or not _fits(t,f,o): return 0
 	var spare=clampf(1.-float(f.get("daily_supply",f.grove*4))/_capacity(t,f,o),0.,1.)
 	var chance=[.86,.64,.58+.35*spare][i-1]
+	var caution=0.
+	if Exchange.ranged(o) and f.has("company_id"):
+		if not Strategy.bid_fits(t,f,o): return 0
+		caution=.45*Exchange.Events.risk(t,o.port,Exchange.payday(o),i)+.25*Strategy.crowd(t,o,i)
+		chance*=1.-caution
 	if rng.randf()>chance: return 0
-	var discount=[.15,.045,.07+.13*spare][i-1]+rng.randf_range(-.045,.055)
-	return maxi(5,roundi(o.max_cents*(1.-discount)/5.)*5)
+	var discount=([.15,.045,.07+.13*spare][i-1]+rng.randf_range(-.045,.055))*(1.-caution)
+	return maxi(Exchange.minimum_bid(o),roundi(o.max_cents*(1.-discount)/5.)*5)
 
 static func winner(prices:Array, rng:RandomNumberGenerator) -> int:
 	var best=INF
@@ -265,6 +310,7 @@ static func _draw(t, day:int) -> Array:
 		results.append({"id":int(o.id),"city":o.city,"strain":o.strain,"crates":int(o.crates),"max_cents":int(o.max_cents),
 			"passed_by":int(o.passed_by),"mine":prices[0],"winning":prices[won] if won>=0 else 0,
 			"winner":won,"reason":""})
+		if o.has("sail_day"): Exchange.copy_terms(o,results.back())
 	return results
 
 static func _close(t, day:int) -> void:
@@ -295,14 +341,25 @@ static func close_day(t) -> void:
 
 static func refresh(t) -> void:
 	var previous=int(t.civic.get("market_day",0))
-	if previous>=t.day: return
+	if previous>=t.day:
+		# Preserve signed legacy terms and bids when opening a prior campaign.
+		if t.civic.has("estate") and not t.civic.has("city_board"):
+			t.civic.city_board=true
+			Exchange.open_day(t,t.day)
+			for offer in t.trade.offers:
+				if offer.get("private_order",false) and not offer.has("sail_day"): Exchange.quote(t,offer,t.day)
+			for lot in t.civic.get("auctions",[]):
+				if not lot.get("bid_cents",0) and not lot.has("sail_day"): Exchange.quote(t,lot,t.day,true)
+		return
 	for day in range(previous+1 if previous else t.day,t.day+1):
+		Exchange.open_day(t,day)
 		t.civic.market_day=day
 		if previous:
 			if int(t.civic.get("closed_bid_day",0))<day-1: _close(t,day)
 			t.civic.auctions=_next_pool(t,day)
 		else: t.civic.auctions=[]
 		t.trade.offers=_player_offers(t,day)
+		if t.civic.has("estate"): t.civic.city_board=true
 		previous=day
 	t.trade.news.emit("board",{"count":t.trade.offers.size()})
 	t.trade.changed.emit()

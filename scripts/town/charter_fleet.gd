@@ -71,6 +71,9 @@ static func manifests(tr, queue:Array, stock:Array, leave:float, rows:Dictionary
 	for o in queue:
 		var row:Dictionary=rows[o.id]
 		if row.left<=0 or leave<float(o.get("award_time",0)): continue
+		if o.has("sail_day"):
+			if leave>=o.sail_day*1440.-1.: continue
+			if not staging and leave<(o.sail_day-1)*1440.: continue
 		planned+=1
 		if planned>free_slots: break
 		if tr.embargo(o,leave): continue
@@ -81,6 +84,7 @@ static func manifests(tr, queue:Array, stock:Array, leave:float, rows:Dictionary
 		var back:=leave+duration(tr,o,group,hulls)
 		var receipt:=close_at(back+(1440. if o.has("inland") else 0.))
 		if receipt>due(tr,o): continue
+		if o.has("sail_day"): receipt=due(tr,o)
 		var chosen:=[]
 		if not capacity_only:
 			var source:String=o.get("source","port")

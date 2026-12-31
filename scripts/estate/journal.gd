@@ -1,4 +1,5 @@
 extends RefCounted
+const MorningNews=preload("res://scripts/estate/morning_news.gd")
 ## Original estate journal, sharing the village's live economy and commands.
 const P=preload("res://scripts/overhead/production.gd")
 const Supply=preload("res://scripts/overhead/supply_book.gd")
@@ -10,15 +11,15 @@ const GREEN=Color("175446")
 const RED=Paper.LABEL_RED
 const CAPITALS=Color("fff7e2")
 const PAGES={
-	"Company":["Ledger","Accounts","Tasks in progress"],
+	"Company":["Ledger","Newspaper","Banking","Accounts","Tasks in progress"],
 	"Operations":["Production","Logistics"],
 	"Research lab":["Lab"],
-	"Commerce":["Shipping","Sealed bids","Fleet"],
+	"Commerce":["Shipping","Sealed bids","Markets","Fleet"],
 	"Settlement":["Hiring","Settlement","Build","Defense"],
 	"Republic":["Scouts","Villages","Specialists","Trade","Competition","Revolution"]}
 const TITLES={"Tasks in progress":"Shifts & history","Sealed bids":"Bids","Trade":"Trade","Settlement":"Needs","Specialists":"Recruiting"}
 const DEEP={"Office":"Company","Missions":"Company","Trade":"Republic","Logistics":"Operations","Field":"Operations","Sealed bids":"Commerce","Manifest":"Commerce","Markets":"Commerce"}
-const CUSTOM=["Ledger","Production","Shipping","Villages","Scouts","Accounts","Build","Defense","Specialists"]
+const CUSTOM=["Markets","Newspaper","Banking","Ledger","Production","Shipping","Villages","Scouts","Accounts","Build","Defense","Specialists"]
 const IMPROVEMENTS={"farm":"Plant trees","Hiring":"Add farmers","packing":"Packing floor","small_warehouse":"Increase storage","Logistics":"Vehicles","Fleet":"Fleet & chart","Shipping":"Contracts"}
 var expanded=""
 var job_detail=""
@@ -63,6 +64,13 @@ func rows(panel,g,t):
 	var desk=game.desk
 	var items=[]
 	match panel.page:
+		"Banking": return preload("res://scripts/estate/finance.gd").rows(panel)
+		"Markets": return preload("res://scripts/estate/market_desk.gd").rows(panel)
+		"Newspaper":
+			var edition=preload("res://scripts/estate/market_events.gd").rows(panel)
+			items.append_array(edition.slice(0,3))
+			items.append_array(MorningNews.rows(panel))
+			items.append_array(edition.slice(3))
 		"Scouts": desk.scouts(items,g.main,t,game.league,game.state)
 		"Accounts": desk.accounts(items,g.main,t,game.state)
 		"Specialists":
@@ -95,6 +103,7 @@ func rows(panel,g,t):
 				"levels":g.community.levels(),"stock":Board.STOCK.keys().map(func(k):return t.stock.count(k)),
 				"buildings":g.main.build_grid.all_pieces().size(),"rank":g.community.rank("Builder")})
 		"Ledger":
+			items.append_array(MorningNews.headlines(panel))
 			desk.arrivals(items,t,game.league)
 			items.append({"buttons":[P.action("Accounts",game.open_desk.bind("Accounts")),P.go(g,"Office")]})
 			# Opening the morning ledger also warms the shared inventory forecast.
@@ -110,8 +119,12 @@ func rows(panel,g,t):
 			var r=metrics(t)
 			if port:
 				var bids=t.civic.get("auctions",[]).size()
-				items.append({"buttons":[P.action("Exclusive (%d)"%t.trade.offers.size(),jump.bind(panel,"Open offers")),P.action("Competitive bids (%d)"%bids,open_bids.bind(panel,false)),P.action("Bid history",open_bids.bind(panel,true))]})
-				items.append_array(panel.AuctionBook.losses(t.civic.get("bid_history",[])))
+				var rush=t.trade.offers.filter(func(o):return o.get("emergency",false)).size()
+				var shortcuts=[P.action("Exclusive (%d)"%(t.trade.offers.size()-rush),jump.bind(panel,"Open offers")),
+					P.action("Competitive bids (%d)"%bids,open_bids.bind(panel,false)),P.action("Bid history",open_bids.bind(panel,true))]
+				if rush: shortcuts.push_front(P.action("Emergency (%d)"%rush,jump.bind(panel,"Emergency order"),true))
+				items.append({"buttons":shortcuts})
+				items.append_array(panel.AuctionBook.losses(t.civic.get("bid_history",[]),t))
 			if forecast[1].buttons.size()>1: items.append(forecast[1])
 			items.append({"band":"Port and production capacity" if port else "Capacity   /   daily comparison"})
 			items.append({"estate_capacity":r})

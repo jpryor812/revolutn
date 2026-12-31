@@ -23,6 +23,17 @@ Planning is untimed, even on foot. **T / Next Task** opens the next decision dir
 5. Check **Settlement → Defense** and prepare defenses. Lumberjacks and miners work in the woods and take cover during raids. **End Day** runs the economy and starts a live raid. Night one brings ten riflemen, night two brings twelve and night three introduces fast infantry among twelve attackers. The primary approach rolls 50% road, 25% dock and 25% scattered forest. Red lanterns mark every threatened approach. The attack plan survives a reload. Every fifth night brings a major offensive.
 6. Left click fires, **R** reloads, **X** takes cover and **H** eats a banana to heal. Press **E** to man a turret. With no crate in hand, press **R** beside it to transfer six rounds. After defense the game settles the accounts and opens the next morning’s ledger.
 
+## Trading by city
+
+In **Commerce → Shipping**, an ordinary contract is one full shipment on the next day. Stage crates at the pier in advance. A ship can return before the customer pays. Havana and New Orleans pay two days after sailing, Miami and Houston three, New York and Boston four, and Liverpool five. Rail adds a day up to the five-day limit. Missing the sailing incurs a penalty.
+
+- **Price.** The two prices on an order are the minimum and maximum per crate. One supplier earns the maximum and four earn the minimum. For a $6–$9 order, two suppliers earn $8 per crate and three earn $7. The calculation counts distinct companies delivering to that city on the payment day, including your own. Two ships from one company count once. Unshipped promises do not count.
+- **Competitive bids.** Pass a private order to open bidding for the other companies. When bidding on someone else’s pass, offer one discount per crate. A $0.50 discount shifts a $6–$9 offer to $5.50–$8.50. The biggest discount wins at close and commits your shipment. Check the seven-day shipping and payment rows before bidding.
+- **Emergency orders.** Two per week offer a fixed $12.50 per crate for ten spare crates to Havana. Sign with inventory already on hand, then ship and collect the next day if the port is open. Declined emergencies expire.
+- **Markets.** Select a city to compare recent prices, arriving crates, delivery history, orders and port warnings. A $35 report covers seven days in that city and uses rival commitments to estimate the odds of each payout. The likely range covers at least 80% of modeled outcomes. Neither forecasts nor competing bids rewrite a signed agreement.
+- **City news.** Hover or focus the (i) button for dated stories. **Company → Newspaper** includes the morning report, rival activity and warnings. Demand shocks affect new quotes. Disruption risks can raise an offer, discourage rivals and postpone payment until the port reopens. A delayed cargo competes on its new payment date. Improve meteorology in the research lab for earlier warnings and more precise odds. With Universal Language at Politician II, hire a private crew before a strike for $45.
+- **Banking.** Compare the cash forecast in **Company → Banking** before borrowing. A five-day loan costs 20% total interest, ten days cost 30% and fifteen days cost 40%. Payments start tomorrow. Unpaid installments compound by 10% each late day, rounded up to whole dollars. Try negotiating with another company under **Republic → Trade**. Outstanding debt reduces your business value.
+
 ## Defending Platanera
 
 Open **Settlement → Defense** to see the approaches, troop counts, planned assignments, available guards, repairs and recent results. The morning ledger links here ahead of an offensive. Plan ammunition and building materials before pressing **End Day**.
@@ -65,7 +76,7 @@ Build a research bench and assign a botanist to develop new varieties. The lab c
 
 **F5** saves, **F9** loads and **F8** restores the daily checkpoint. Village Defense uses `user://saves/village_defense.json` and `user://saves/village_defense_morning.json`. Exploration uses separate files in the same Godot data directory. Graphics settings are shared.
 
-Run the standalone checks in a disposable copy with `zsh tools/check_charter.zsh village_tactics village_damage village_siege village_offensive village_orders village_defense village_supply village_progress village_calendar village_yard village_journal village_scouts village_visits village_visit_sites village_roads village_flanks charter_calendars`. The progression check stages a late-game company and resolves combat programmatically.
+Run the standalone checks in a disposable copy with `zsh tools/check_charter.zsh charter_exchange charter_market_events charter_contract_rates charter_rival_markets charter_morning_news village_finance village_tactics village_damage village_siege village_offensive village_orders village_defense village_supply village_progress village_calendar village_yard village_journal village_scouts village_visits village_visit_sites village_roads village_flanks charter_calendars`. The progression check stages a late-game company and resolves combat programmatically.
 
 ## Play the exploration campaign
 

@@ -27,6 +27,9 @@ static func plan(t,o):
 	var strain=o.get("strain","")
 	if city=="distributor" and strain not in ["","Gros Michel","Cavendish"]: return {}
 	var due=arrival(t,o)
+	# Variable-price customers clear surplus by price instead of rejecting
+	# the next supplier. Keep the reservation for cargo and delivery records.
+	if o.has("sail_day"): return {key(city,strain,due):n}
 	var daily=int(o.get("daily",0))
 	var start=due
 	if daily>0: start=due-ceili(float(n)/daily)+1

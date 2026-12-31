@@ -238,7 +238,7 @@ func open(title,history:=false):
 	show()
 	scroll.scroll_vertical=0
 	scroll.scroll_horizontal=0
-	if title in TABS or title in ["Defense","Build","Villages","Scouts","Accounts"]: office.main.campaign.switch_tab(title)
+	if title in TABS or title in ["Defense","Build","Villages","Scouts","Accounts","Banking","Newspaper"]: office.main.campaign.switch_tab(title)
 	refresh()
 
 ## Rebuild the page where it stands, after something new went up.
@@ -595,7 +595,7 @@ func rates(item):
 			var strong=n==0 or str(rows[n][0])=="Total"
 			var color=GREEN if strong else Paper.INK
 			if rows[n][0]=="Exports if bids win": color=Color("205eaa")
-			if rows[n][0] in ["Closing inventory","Paid after shares"]: color=GREEN
+			if rows[n][0] in ["Closing inventory","Est. after shares"]: color=GREEN
 			if n>0 and (words=="Unstaffed" or words.begins_with("Short ") or words.begins_with("$-") or (headings[j] in ["Spoiled","Overripe"] and words!="0")): color=Paper.LABEL_RED
 			var cell=label(grid,words,13 if n else 12,color)
 			cell.size_flags_stretch_ratio=1.4 if j==0 else 1.
@@ -683,6 +683,7 @@ func render(i):
 		label(line,i.line,13)
 		var l=label(line,i.get("value",""),13,i.get("color",GREEN))
 		l.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+		city_news(line,body,i)
 		line.tooltip_text=i.get("tip","")
 		line.mouse_filter=MOUSE_FILTER_PASS
 	elif i.has("row") or i.has("text") or i.has("buttons"):
@@ -776,17 +777,25 @@ func dashboard(g,t):
 			total_pay[k]+=table.pay[k]
 		rows.append(table)
 	if active.size()>1:
-		rows.append({"days":true,"title":"Total","sub":"All signed contracts","ship":total_ship,"pay":total_pay,"good":true,"total":true})
+		rows.append({"days":true,"title":"Total","estimate":active.any(func(o):return SupplyBook.Exchange.ranged(o)),"sub":"All signed contracts","ship":total_ship,"pay":total_pay,"good":true,"total":true})
 	if tr.charter() and not tr.contracts.any(func(x):return x.state=="done"):
 		rows.append_array(Production.export_steps(g,t))
 	rows.append({"band":"Open offers   /   Each forecast includes your signed orders"})
-	rows.append({"say":"Unclaimed private orders go to the other three companies at day’s end. Open Details to compare changes."})
+	if t.civic.has("estate"):
+		rows.append({"say":"More sellers on payment day push the price down. Open (i) for city news. Pass an offer to let rivals bid. Emergency orders expire today."})
+	else:
+		rows.append({"say":"Unclaimed private orders go to the other three companies at day’s end. Open Details to compare changes."})
 	var lesson=g.c.get("briefed",false) and (not t.civic.get("charter",false) or tr.offers.any(func(o):return o.get("starter",false))) and active.is_empty() and not tr.contracts.any(func(o):return o.state=="done")
-	var offers=tr.offers.filter(func(o):return not o.get("urgent",false))
+	var offers=tr.offers.filter(func(o):return not o.get("urgent",false) and not o.get("emergency",false))
 	for urgent in tr.offers:
-		if not urgent.get("urgent",false): continue
-		rows.append({"band":"Urgent order   /   Sign today" if estate_journal else "Urgent order   /   %d minutes left to sign"%ceili(urgent.expires-tr.now()),"alert":true})
+		if urgent.get("emergency",false):
+			rows.append({"band":"Emergency order   /   Sign today   •   Fixed price, paid Day %d"%urgent.pay_day,"alert":true})
+		elif urgent.get("urgent",false):
+			rows.append({"band":"Urgent order   /   Sign today" if estate_journal else "Urgent order   /   %d minutes left to sign"%ceili(urgent.expires-tr.now()),"alert":true})
+		else: continue
 		rows.append(contract_table(urgent,tr.capacity_plan(urgent)[urgent.id],false,crop))
+		if urgent.get("emergency",false):
+			rows.append({"buttons":[Production.action("Decline emergency order",tr.Auction.pass_offer.bind(t,urgent.id),false,t.minute>=1439.,"Remove this order. Emergency orders never go to auction.")]})
 	if lesson:
 		offers=offers.filter(func(o):return not o.get("starter",false))
 		offers.push_front(g.starter_preview())
@@ -802,7 +811,7 @@ func dashboard(g,t):
 		if o.id==-1 and not g.staffed(): fit.reason=t.Freight.instruction(t) if t.Freight.instruction(t)!="" else "Need a farmer and two guards"
 		if o.id==-1:
 			rows.append({"band":"First export   /   20 crates to Havana"})
-			rows.append({"say":"Sign and load sends packed fruit by vehicle and clears the reserve. Payment follows delivery at the daily close. Check Manifest to track the shipment.","size":12})
+			rows.append({"say":"Sign and load clears the reserve and sends packed crates to the dock by cart. Track tomorrow’s sailing and your estimated payment below." if o.has("sail_day") else "Sign and load sends packed fruit by vehicle and clears the reserve. Payment follows delivery at the daily close. Check Manifest to track the shipment.","size":12})
 			rows.append(contract_table(o,fit,false,crop))
 		else: rows.append(contract_table(o,fit,false,crop))
 		if o.get("private_order",false):
@@ -824,6 +833,7 @@ func dashboard(g,t):
 			if selected:
 				rows.append({"bid_options":true,"contract":o,"active":false,"fit":tr.capacity_plan(o)[o.id]})
 	if not tr.charter(): rows.append(crop)
+	if t.civic.has("estate"): rows.append_array(SupplyBook.recent(t))
 	return rows
 
 func fleet_page(g,t):
@@ -831,7 +841,10 @@ func fleet_page(g,t):
 	if not t.civic.get("shipping",false): return [{"say":"Fleet purchases open with shipping."}]
 	var rows=[]
 	rows.append({"band":"Boats   /   %d of 6   •   %d fleet prestige   •   %d village partners"%[tr.boats(),tr.prestige(),t.civic.get("partners",0)]})
-	rows.append({"say":"One convoy per order. Ships leave together when loaded. You get paid when they return. Two planning slots per hull, up to four. Partner share %d%%."%int(t.civic.get("dividend_pct",tr.partner_percent()*tr.sharing()))})
+	var schedule="One convoy per order. Ships leave together when loaded. You get paid when they return."
+	if t.civic.has("estate"):
+		schedule="A full order sails the day after signing. Payment follows 2–5 days later. Emergency cargo normally pays on sailing day. Closed ports delay payment."
+	rows.append({"say":schedule+" Two planning slots per hull, up to four. Partner share %d%%."%int(t.civic.get("dividend_pct",tr.partner_percent()*tr.sharing()))})
 	for kind in tr.CLASSES: rows.append({"custom":fleet_row.bind(tr,kind)})
 	rows.append({"band":"Improvements"})
 	for u in tr.upgrades():
@@ -969,7 +982,8 @@ func debit(n):
 var ledger_days: int:
 	get: return DAYS_SHOWN if estate_journal else 5
 
-func ledger(t,forecast=null):
+func ledger(t,forecast=null,horizon=0):
+	var span=ledger_days if not horizon else int(horizon)
 	var tr=t.trade
 	var co=office.main.company
 	var league=co.competition
@@ -978,7 +992,7 @@ func ledger(t,forecast=null):
 	var paid_today=t.paid_day==today
 	var zero=func():
 		var a=[]
-		for k in ledger_days: a.append(0)
+		for k in span: a.append(0)
 		return a
 	var day_of=func(minute): return floori(float(minute)/1440.)+1-today
 	var coming_in=0     # still to arrive before midnight
@@ -1005,10 +1019,10 @@ func ledger(t,forecast=null):
 	# One shared supply for all shops. Unopened crates go to food and reserves first.
 	var stock=t.count("store")
 	var exports=t.civic.get("routing","shops")=="export" and not tr.open_contracts().is_empty()
-	var local=tr.project(DAYS_SHOWN).daily if tr.charter() and tills else []
-	var grown=tr.daily_yield(ledger_days)
+	var local=tr.project(span).daily if tr.charter() and tills else []
+	var grown=tr.daily_yield(span)
 	grown[0]=maxi(0,grown[0]-int(t.civic.get("harvest_today",0)))
-	for k in ledger_days:
+	for k in span:
 		if tills.is_empty(): break
 		if local:
 			for id in tills:
@@ -1040,8 +1054,8 @@ func ledger(t,forecast=null):
 		var cells=zero.call()
 		if row.reason=="" and row.eta>0:
 			var k=day_of.call(row.eta)
-			if k>=0 and k<ledger_days:
-				cells[k]=tr.total(o)-int(o.get("paid",0))
+			if k>=0 and k<span:
+				cells[k]=SupplyBook.gross(t,o)-int(o.get("paid",0))
 				landing[k]+=cells[k]
 				var toll=tr.US.toll(t,o.get("inland",""),0,maxi(0,o.crates-o.get("landed",0)))
 				rail_fees[k]+=toll
@@ -1060,14 +1074,19 @@ func ledger(t,forecast=null):
 		if entry.day==today and entry.kind=="fleet_cost" and entry.label=="US freight tolls":
 			fleet_cost[0]+=entry.amount
 			rail_fees[0]-=entry.amount
-	for rig in t.civic.get("routes",{}).values():
-		for k in ledger_days:
-			if today+k<=rig.bought or (k==0): continue
-			var due=t.Freight.upkeep(rig)+3*int(rig.get("escort",false))
+	for key in t.civic.get("routes",{}):
+		var rig=t.civic.routes[key]
+		for k in span:
+			if today+k<=rig.bought: continue
+			# Freight.tick books each debit separately. Include only unpaid
+			# charges in projected cash, since receipts are in books.fleet_cost.
+			var due=0
+			if k or not t.civic.transactions.has("rig:%s:%d"%[key,today]): due+=t.Freight.upkeep(rig)
+			if rig.get("escort",false) and (k or not t.civic.transactions.has("escort:%s:%d"%[key,today])): due+=6
 			fleet_cost[k]+=due
 			if k==0: going_out+=due
 	if rail_fees.max()>0: expenses.append(["US freight tolls",rail_fees])
-	for k in ledger_days:
+	for k in span:
 		if k==0 and t.civic.get("fleet_paid",0)==today: continue
 		var rate=tr.daily_cost((today-1+k)*1440.)
 		fleet_cost[k]+=rate
@@ -1075,7 +1094,7 @@ func ledger(t,forecast=null):
 	for row in plan.values():
 		for sail in row.get("fees",{}):
 			var ix=day_of.call(sail)
-			if ix>=0 and ix<ledger_days:
+			if ix>=0 and ix<span:
 				fleet_cost[ix]+=row.fees[sail]
 				if ix==0: going_out+=row.fees[sail]
 	fleet_cost[0 if t.civic.get("fleet_paid",0)!=today else 1]+=int(t.civic.get("fleet_due",0))
@@ -1092,37 +1111,37 @@ func ledger(t,forecast=null):
 			var row=plan[o.id]
 			if row.reason!="" or row.eta<=0: continue
 			var k=day_of.call(row.eta)
-			if k<0 or k>=ledger_days: continue
+			if k<0 or k>=span: continue
 			if spec[0]=="Export tax" and not tr.tax(today+k): continue
-			var raw=tr.total(o)*spec[2]/100.
+			var raw=SupplyBook.gross(t,o)*spec[2]/100.
 			var share=ceili(raw) if spec[0]=="Specialist shares" else roundi(raw)
 			cut[k]+=share
 			if k==0: going_out+=share
 		if cut.max()>0 or (spec[2] and spec[0]!="Export tax"): expenses.append(["%s (%d%%)"%[spec[1],spec[2]],cut])
 	var payroll=zero.call()
 	var crew=t.daily_wages()
-	for k in ledger_days: payroll[k]=crew
+	for k in span: payroll[k]=crew
 	if not paid_today:
 		payroll[0]=t.wages_due()
 		going_out+=payroll[0]
 	expenses.append(["Payroll  (%d workers)"%t.hired().size(),payroll])
 	if co.s.signed:
 		var north=zero.call()
-		for k in ledger_days: north[k]=co.north.hired().size()*int(co.s.offer.wage)
+		for k in span: north[k]=co.north.hired().size()*int(co.s.offer.wage)
 		if not paid_today:
 			north[0]=co.payroll_due()
 			going_out+=north[0]
 		expenses.append(["San Plátano payroll",north])
 	if league.active:
 		var heroes=zero.call()
-		for k in ledger_days: heroes[k]=league.upkeep()
+		for k in span: heroes[k]=league.upkeep()
 		heroes[0]=league.upkeep(0,true)
 		if league.s.paid==today:
 			heroes[0]=0
 			for entry in t.ledger:
 				if entry.day==today and entry.kind=="wages" and "specialist" in entry.label.to_lower(): heroes[0]-=int(entry.amount)
 		if league.s.paid!=league.co.clock.day: going_out+=heroes[0]
-		for k in ledger_days: payroll[k]+=heroes[k]
+		for k in span: payroll[k]+=heroes[k]
 		expenses.append(["Includes specialists",heroes,true])
 		if int(league.s.back)>0:
 			var back=zero.call()
@@ -1140,18 +1159,19 @@ func ledger(t,forecast=null):
 	var spend=zero.call()
 	for row in revenue:
 		if row.size()>2: continue
-		for k in ledger_days: income[k]+=row[1][k]
+		for k in span: income[k]+=row[1][k]
 	for row in expenses:
 		if row.size()>2: continue
-		for k in ledger_days: spend[k]+=row[1][k]
+		for k in span: spend[k]+=row[1][k]
 	var profit=zero.call()
 	var cash=zero.call()
 	# Today: cash in hand, plus what still arrives before midnight, less what is still to be paid.
 	var finance=zero.call()
-	finance[0]=books.finance
-	for k in range(1,ledger_days): finance[k]=t.CompanyTrade.projected(t,today+k)
-	var running=t.money+coming_in-going_out
-	for k in ledger_days:
+	var today_due=t.CompanyTrade.projected(t,today)
+	finance[0]=books.finance+today_due
+	for k in range(1,span): finance[k]=t.CompanyTrade.projected(t,today+k)
+	var running=t.money+coming_in-going_out+today_due
+	for k in span:
 		profit[k]=income[k]-spend[k]
 		if k>0: running+=profit[k]+finance[k]
 		cash[k]=running
@@ -1283,11 +1303,17 @@ func contract_table(o,plan,active,crop={}):
 	var at_sea=0
 	for v in tr.voyages:
 		if int(v.contract)==int(o.id): at_sea+=int(v.good)
+	var market=SupplyBook.quoted(o)
+	var gross=SupplyBook.gross(office.town,o)
 	var sub=("%d crates required daily\n"%o.daily if o.has("daily") else "")+tr.sum_text(o)
-	if good: sub+="   •   "+tr.terms(o,plan)
-	else: sub+="\nAt risk • missing cargo costs 10% of its agreed value."
+	if schedule.estimate:
+		var unit=SupplyBook.Exchange.expected(office.town,o)
+		sub="Current estimate   •   %d crates × $%.2f = $%d   •   Final rate set on Day %d"%[o.crates,.01*unit,gross,SupplyBook.Exchange.payday(o)]
+	if good and not market: sub+="   •   "+tr.terms(o,plan)
+	if not good:
+		sub+="\nAt risk • missing cargo costs 10% of its midpoint value." if schedule.estimate else "\nAt risk • missing cargo costs 10% of its agreed value."
 	if o.get("standing",false): sub+="   •   %d days to ship, counted from the day you sign"%tr.STANDING_DAYS
-	if o.get("urgent",false) and not active: sub+="\nSign by "+tr.sign_by(o.expires)+"   •   Must sail today"
+	if o.get("urgent",false) and not market and not active: sub+="\nSign by "+tr.sign_by(o.expires)+"   •   Must sail today"
 	if o.has("inland"): sub+="\nRail via "+tr.port(o.port).city+" • Allow one day after unloading"
 	if active:
 		var waiting=0
@@ -1313,10 +1339,17 @@ func contract_table(o,plan,active,crop={}):
 		if problem!="":
 			status="Signing blocked • "+problem
 			good=false
+			# A projection can fill a rush load with tomorrow’s fruit even
+			# when the buyer requires spare crates in hand this morning.
+			if o.get("emergency",false):
+				ship.fill(0)
+				pay.fill(0)
 		elif not starter: button.preview=["sign",o.id]
 		else: button.preview=["starter",-1]
 		if problem.begins_with("Research"): button={"text":"Open the Lab","do":office.main.campaign.switch_tab.bind("Lab")}
-	var gross=tr.total(o)
+	if market:
+		var dates=SupplyBook.terms(o)
+		status=dates if good else dates+"   •   "+status
 	var crew=office.town.with_job("farmer")+office.town.with_job("shipper")
 	var labor=roundi(crew.reduce(func(amount,p):return amount+Production.salary(office.main.campaign,office.town,p),0.)*o.crates/maxf(1.,office.town.forecast()))
 	var fuel=o.get("fuel",0)+plan.get("fuel",0)
@@ -1332,7 +1365,10 @@ func contract_table(o,plan,active,crop={}):
 		if rail_fee: sub+="   /   US freight tolls $%d"%rail_fee
 	var strain="Gros Michel or Cavendish" if o.get("bulk",false) else o.get("strain","")
 	if strain=="": strain="Gros Michel" if o.get("market",false) or o.get("competitive",false) else "Any variety"
-	var stats=[["Crates",str(o.crates)],["Covered",str(o.crates-plan.get("short",plan.left))],["Gross","$%d"%gross],["Est. net","$%d"%net if good else "—"],["Ship by",tr.sailing_date(tr.last_sailing(o))]]
+	var covered=o.crates-plan.get("short",plan.left)
+	if o.get("emergency",false) and not active:
+		covered=mini(covered,SupplyBook.Exchange.spare(office.town,o))
+	var stats=[["Crates",str(o.crates)],["Covered",str(covered)],["Est. gross" if schedule.estimate else "Gross","$%d"%gross],["Est. net","$%d"%net if good else "—"],["Ship by",tr.sailing_date(tr.last_sailing(o))]]
 	if not active and not good and button.text=="Sign" and not button.off:
 		if risk_confirm==o.id:
 			button.text="Confirm risk"
@@ -1342,16 +1378,29 @@ func contract_table(o,plan,active,crop={}):
 			button.text="Sign at risk"
 			button["do"]=review_risk.bind(o.id)
 	if not good:
-		sub+="\nPotential payment $%d before shares   •   Penalty if none delivered $%d"%[gross,ceili(.1*gross)]
+		var penalty=ceili(int(o.crates)*int(o.price_cents)/1000.) if market else ceili(.1*gross)
+		sub+="\nPotential payment $%d before shares   •   Penalty if none delivered $%d"%[gross,penalty]
 	if active and o.has("departure"):
 		stats[4]=["Departed",tr.sailing_date(o.departure)]
 	elif active and o in tr.waiting():
 		sub+="\nBinding award • waiting for a planning slot. The original deadline still applies."
+	if market:
+		stats[4]=["Sailed" if o.has("departure") else "Sails","Day %d"%SupplyBook.Exchange.departure(o)]
+		if good: status=("Rate set and paid" if schedule.estimate else "Fixed payment")+" on Day %d"%SupplyBook.Exchange.payday(o)
+		if o.has("original_day"): status+="   •   Delayed from Day %d"%o.original_day
+		if o.get("emergency",false) and not active: status+="   •   %d spare crates now"%SupplyBook.Exchange.spare(office.town,o)
 	if not active and plan.left>0 and "Your signed" in status:
 		status+="   •   This order is also %d short"%plan.left
 	var caption="%s   •   %s   •   $%.2f / crate"%[strain,tr.requirement(o),float(gross)/maxi(o.crates,1)]
-	if not active and not o.get("standing",false) and is_finite(o.get("expires",INF)): caption+="   •   Sign by "+tr.sign_by(o.expires)
-	return {"summary":stats,"caption":caption,"contract":o,"active":active,"fit":plan,"days":true,"title":("URGENT   /   " if o.get("urgent",false) else "")+("SPECIAL ORDER   /   " if o.get("strain","")!="" else "")+"Platanera → %s   /   %s"%[o.city,o.buyer],"sub":sub,"status":status,"good":good,"ship":ship,"pay":pay,"short":short,"button":button}
+	var heading=("URGENT   /   " if o.get("urgent",false) else "")+("SPECIAL ORDER   /   " if o.get("strain","")!="" else "")
+	if market:
+		heading="EMERGENCY   /   " if o.get("emergency",false) else ("AUCTION   /   " if o.get("competitive",false) else "EXCLUSIVE   /   ")
+		caption=SupplyBook.Exchange.caption(o)+" / crate   •   "+strain+"   •   "+tr.requirement(o)
+		if o.get("premium_pct",0)>0: caption+="   •   +%d%% risk premium included"%o.premium_pct
+		if o.get("emergency",false): caption="FIXED "+caption
+		if not active: caption+="   •   Sign today"
+	elif not active and not o.get("standing",false) and is_finite(o.get("expires",INF)): caption+="   •   Sign by "+tr.sign_by(o.expires)
+	return {"summary":stats,"caption":caption,"news":schedule.news,"estimate":schedule.estimate,"contract":o,"active":active,"fit":plan,"days":true,"title":heading+"Platanera → %s   /   %s"%[o.city,o.buyer],"sub":sub,"status":status,"good":good,"ship":ship,"pay":pay,"short":short,"button":button}
 
 func pass_order(id):
 	if office.town.trade.Auction.pass_offer(office.town,id):
@@ -1371,6 +1420,17 @@ func toggle_order(id):
 	expanded_orders.clear()
 	if not closing: expanded_orders[id]=true
 
+func city_news(top,column,i):
+	if i.get("news",""):
+		# Hover uses the native tooltip. Keyboard focus and touch reveal a
+		# wrapped copy inside the card so city news remains accessible.
+		var briefing=label(column,i.news,12,GREEN)
+		briefing.hide()
+		var info=button(top,"(i)",briefing.show,false,false,i.news)
+		info.name="CityNews"
+		info.focus_entered.connect(briefing.show)
+		info.focus_exited.connect(briefing.hide)
+
 func days_table(i):
 	var box=PanelContainer.new()
 	var good=i.get("good",true)
@@ -1382,6 +1442,7 @@ func days_table(i):
 	var top=HBoxContainer.new()
 	column.add_child(top)
 	label(top,i.title,14,ink)
+	city_news(top,column,i)
 	var expanded=not i.has("contract") or expanded_orders.has(i.contract.id)
 	if i.has("contract"):
 		var toggle={"text":"Less" if expanded else "Details","do":toggle_order.bind(i.contract.id)}
@@ -1396,7 +1457,7 @@ func days_table(i):
 		column.add_child(stats)
 		for pair in i.summary:
 			var cell=VBoxContainer.new()
-			cell.tooltip_text={"Crates":"Total promised to this buyer.","Covered":"Fruit available after earlier commitments, including crates already sent. Check the forecast for dock access and vessel timing.","Gross":"Full payment before costs, if the entire order arrives.","Est. net":"Gross less estimated wages, vessel time, fuel, dividends, taxes and rail tolls.","Ship by":"Last departure allowed by the order. Daily quotas may come earlier."}.get(pair[0],"")
+			cell.tooltip_text={"Crates":"Total promised to this buyer.","Covered":"Fruit available after earlier commitments, including crates already sent. Check the forecast for dock access and vessel timing.","Est. gross":"Expected revenue before costs. The number of sellers on payment day sets the final price.","Gross":"Full payment before costs, if the entire order arrives.","Est. net":"Gross less estimated wages, vessel time, fuel, dividends, taxes and rail tolls.","Ship by":"Last departure allowed by the order. Daily quotas may come earlier."}.get(pair[0],"")
 			cell.mouse_filter=MOUSE_FILTER_PASS
 			cell.size_flags_horizontal=SIZE_EXPAND_FILL
 			if pair[0]=="Ship by": cell.size_flags_stretch_ratio=1.55
@@ -1417,7 +1478,7 @@ func days_table(i):
 	for k in DAYS_SHOWN:
 		var h=label(grid,"Today" if k==0 else "Day %d"%(today+k),12,Color("756343"))
 		h.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	for line in [["Ships • crates",i.ship,false],["Gross payout",i.pay,true]]:
+	for line in [["Ships • crates",i.ship,false],["Est. payout" if i.get("estimate",false) else "Gross payout",i.pay,true]]:
 		var caption="Sailing / needed" if not line[2] and i.get("short",{}) else line[0]
 		label(grid,caption,12,ink,false)
 		for k in line[1].size():
@@ -1690,8 +1751,9 @@ func guide_rows(t):
 		["Bring fruit home","A partner’s harvest waits at their warehouse. A driver leaves field work to collect it. Round trip includes the ride back. A crate still on the road cannot ship."],
 		["Read an order","Each offer is tested separately alongside signed orders. Open Details to check the last sailing, possible changes and estimated net. Signing commits crates. Payment waits for delivery."],
 		["Follow the money","Cash is spendable now. Profit subtracts expenses from revenue. The ledger mixes recorded sales with estimates for signed orders. Payroll and fleet bills continue between deliveries."]]
+	if t.civic.has("estate"): steps[3][1]="Each accepted order sails once. Check (i) for city news and Markets for forecasts. A crowded port on payment day lowers your rate. Only emergency orders lock in a price."
 	if not t.plot_owned: steps[0][1]="Hiring opens after meeting Remedios. Each row is a resident. Each column shows their potential output and daily pay in a different job."
-	if not t.civic.get("shipping",false): steps[3][1]="When the dock opens, each offer shows the buyer’s full price and what remains after costs. Signing commits crates. The buyer pays after delivery."
+	if not t.civic.has("estate") and not t.civic.get("shipping",false): steps[3][1]="When the dock opens, each offer shows the buyer’s full price and what remains after costs. Signing commits crates. The buyer pays after delivery."
 	var buttons=[]
 	if tour>0: buttons.append({"text":"Previous","do":guide_step.bind(tour-1)})
 	if tour+1<TOUR.size(): buttons.append({"text":"Next   ›   "+TOUR[tour+1],"do":guide_step.bind(tour+1)})

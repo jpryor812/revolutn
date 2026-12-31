@@ -81,13 +81,14 @@ func play():
 			driving=true
 			check(t.Freight.home_cart(t).driver!="" and t.grow_minutes()==growth and t.farmer_levels()==8,"In transit the driver's levels still count")
 	check(driving and t.trade.voyages.size()==1 and t.trade.voyages[0].good==20,"Twenty crates from grove to schooner")
-	for i in 2600:
+	check(t.day==2 and order.sail_day==2 and order.paid==0,"One next-day departure, payment outstanding")
+	for i in 4600:
 		if t.minute>=1440.:
 			t.payday()
 			t.next_day()
 		if order.state=="done": break
 		t.tick(2./3.,1.)
 	check(t.Freight.home_cart(t).driver=="" and t.field_farmers().size()==4,"After delivery the driver rejoins the field crew")
-	check(order.state=="done" and order.paid==125 and t.minute==1439,"Havana paid $125 at 11:59 pm")
+	check(order.state=="done" and t.day==4 and order.paid==roundi(20*order.settled_cents*.01) and order.low_cents<=order.settled_cents and order.settled_cents<=order.high_cents and t.minute==1439,"Havana clears inside its signed range two days after departure")
 	print("VILLAGE SUPPLY FAILURES ",errors)
 	quit(errors)

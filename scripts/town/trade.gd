@@ -1,4 +1,5 @@
 extends RefCounted
+const Exchange=preload("res://scripts/estate/exchange.gd")
 ## Charter campaigns dispatch full convoys from the existing physical pier.
 ## Older campaigns retain their midnight manifest and partial-delivery rules.
 const Forecast=preload("res://scripts/town/charter_forecast.gd")
@@ -541,6 +542,8 @@ func extra_days() -> int:
 
 ## What an order pays in full. `bonus` is the percentage your salespeople added, fixed when you sign.
 func total(c: Dictionary) -> int:
+	if Exchange.ranged(c) and not c.has("settled_cents"):
+		return roundi(int(c.crates)*Exchange.expected(town,c)/100.)
 	return with_bonus(c, int(c.crates))
 
 func with_bonus(c: Dictionary, crates: int) -> int:
@@ -561,6 +564,8 @@ func bonus(c: Dictionary) -> int:
 
 ## "35 crates × $4 + 8% = $151"
 func sum_text(c: Dictionary) -> String:
+	if Exchange.ranged(c) and not c.has("settled_cents"):
+		return "%d crates × %s   •   est. $%d"%[c.crates,Exchange.caption(c),total(c)]
 	if c.has("price_cents"): return "%d crates × $%.2f = $%d"%[c.crates,c.price_cents*.01,total(c)]
 	var more := bonus(c)
 	if c.get("capped",false): return "%d crates • up to $%d each • $%d total"%[c.crates,fruit_limit(c.strain),total(c)]
@@ -672,6 +677,7 @@ func set_ship_by(c: Dictionary, day: int) -> void:
 
 ## The day the money arrives if the last crate goes on the ship-by sailing.
 func pay_day(c: Dictionary) -> int:
+	if c.has("pay_day"): return Exchange.payday(c)
 	var sail := float(int(c.get("ship_by", 1)) - 1) * 1440.0 + float(data().sail_hour) * 60.0
 	return int((sail + voyage_minutes(port(String(c.port)))-1.) / 1440.0) + 1 + int(c.has("inland"))
 
@@ -689,6 +695,8 @@ func sign_by(expires:float) -> String:
 	return sailing_date(expires)
 
 func terms(c: Dictionary, plan := {}) -> String:
+	if c.has("sail_day"):
+		return "%s Day %d • Payment Day %d"%["Sailed" if c.has("departure") else "Sail",Exchange.departure(c),pay_day(c)]
 	if charter():
 		if c.has("departure"):
 			return "Sailed %s • Return %s"%[sailing_date(c.departure),sailing_date(c.return_at)]
@@ -813,6 +821,8 @@ func sign_problem(id: int) -> String:
 	if charter() and town.civic.get("founding_crew",false) and not contracts.any(func(x):return x.state=="done"):
 		var step:String=town.Freight.instruction(town)
 		if step!="": return step
+	if o.get("emergency",false) and Exchange.spare(town,o)<o.crates:
+		return "Reserve %d spare crates through tomorrow's departure."%o.crates
 	var blocked:=Markets.problem(town,o)
 	return blocked if blocked!="" else berth_problem(o)
 
@@ -876,7 +886,9 @@ func still_needed(c: Dictionary) -> int:
 func last_sailing(c: Dictionary) -> float:
 	if charter():
 		var group:=convoy(c,int(c.get("daily",c.crates)))
-		return Charter.due(self,c)-Charter.duration(self,c,group,fleet())-1440.*int(c.has("inland"))
+		var cutoff=Charter.due(self,c)-Charter.duration(self,c,group,fleet())-1440.*int(c.has("inland"))
+		if c.has("sail_day"): return minf(cutoff,c.sail_day*1440.-2.)
+		return cutoff
 	if c.has("ship_by"): return (int(c.ship_by)-1)*1440.+float(data().sail_hour)*60.
 	var p := port(String(c.port))
 	var latest := float(c.due) - voyage_minutes(p, false)
@@ -907,6 +919,7 @@ func _pay(c: Dictionary, amount: int, label: String) -> void:
 
 func _complete(c: Dictionary) -> void:
 	if c.state!="open": return
+	if c.has("sail_day"): Exchange.clear_order(town,c,0,int(c.landed))
 	c.state = "done"
 	_pay(c, with_bonus(c, int(c.landed)), "%s, %s" % [c.buyer, c.city])
 	if tax(town.day)>0:
@@ -1100,6 +1113,16 @@ func project(days:=6,hypothetical:Array=[],hulls:=fleet(),deliveries:Array=[],ro
 	if state.has("estate"):
 		state.estate=state.estate.duplicate()
 		state.estate.erase("reviewed")
+		# Purchased forecasts can change if a rival books or releases cargo
+		# while the clock is stopped. Include only report-covered destinations.
+		var reports=state.get("exchange",{}).get("reports",{})
+		if reports:
+			var commitments=[]
+			for i in range(1,town.firms.size()):
+				for o in town.firms[i].get("cargo",[]):
+					var dest=Exchange.city(o)
+					if reports.get(dest,0)>=town.day: commitments.append([i,dest,Exchange.payday(o)])
+			state.report_cargo=commitments
 	var version:=hash([now(),state,town.crates,town.people,town.plots,town.storage_sites,town.reserve,
 		town.auto_cart,town.money,town.alarm,town.owed,town.cart,loading,contracts,voyages,receipts,owned,spot_today])
 	if version!=_projection_version:
@@ -1500,6 +1523,7 @@ func _depart(batch:Dictionary,leave:float) -> void:
 		projected_loads.append(batch)
 	var take:Array=batch.take
 	var c:Dictionary=batch.order
+	Exchange.register(town,c,0,take.size())
 	var arrive=batch.arrive
 	for x in take:
 		town._move(x, "sea")
@@ -1622,7 +1646,9 @@ func tick() -> void:
 			receipts.erase(v)
 			_receive(v)
 	for c in open_contracts():
-		if t>float(c.due) or (charter() and t>=float(c.due)):
+		if c.has("sail_day") and not c.has("departure") and t>=c.sail_day*1440.-1.:
+			_fail(c,"missed sailing")
+		elif t>float(c.due) or (charter() and t>=float(c.due)):
 			_fail(c)
 	if charter():
 		if town.minute>=1439.:

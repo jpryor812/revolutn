@@ -30,7 +30,12 @@ static func actions(game):
 	if t.Freight.needs_road(t): pending.Logistics="Connect your partner village"
 	elif c.get("routes",{}).values().any(func(r):return r.has("threat") or (r.driver=="" and not t.Freight.automatic(t,r))):
 		pending.Logistics="Review freight routes"
-	if t.trade.offers: pending.Shipping="Review export offers"
+	if t.trade.offers:
+		pending.Shipping="Review emergency order" if t.trade.offers.any(func(o):return o.get("emergency",false)) else "Review export offers"
+	if "Banking" not in seen and preload("res://scripts/estate/finance.gd").overdue(t):
+		pending.Banking="Review overdue debt"
+	if "Newspaper" not in seen and (game.state.get("paper",{}).get("moves",[]) or c.get("market_wire",{}).get("events",[]).any(func(e):return e.get("printed",-1)==t.day or e.start==t.day)):
+		pending.Newspaper="Read market alerts"
 	if c.get("auctions",[]).any(func(o):return o.passed_by!=0 and not o.bid_cents):
 		pending["Sealed bids"]="Submit competitive bids"
 	elif "Sealed bids" not in seen and c.get("bid_history",[]):

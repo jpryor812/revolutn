@@ -1,5 +1,6 @@
 extends RefCounted
 const DAYS=7
+const Exchange=preload("res://scripts/estate/exchange.gd")
 ## Shared operations and shipping view. All projections are disposable.
 const Production=preload("res://scripts/overhead/production.gd")
 const Freight=preload("res://scripts/town/freight.gd")
@@ -9,7 +10,7 @@ const ROWS=[
 	["Partners and purchases","partners"],["Local sales and use","used"],
 	["Spoiled","spoiled"],["To be shipped","shipped"],
 	["Exports if bids win","bids"],["Closing inventory","closing"],
-	["Paid after shares","paid"]]
+	["Est. after shares","paid"]]
 
 static func throughput(t):
 	var tr=t.trade
@@ -83,6 +84,18 @@ static func forecast(panel):
 		{"buttons":controls},Production.table(header,lines),
 		{"say":"Today begins at the current stock count. Parentheses show unmet crates at the last safe sailing. Estimates assume current staffing and uninterrupted routes.","size":12}]
 
+# A forecast is always disposable. The quoted band stays on the order
+# until the exchange records the actual price on the day of settlement.
+static func gross(t,o) -> int:
+	if not Exchange.ranged(o): return t.trade.total(o)
+	return roundi(int(o.crates)*int(o.get("settled_cents",Exchange.expected(t,o)))/100.)
+
+static func quoted(o) -> bool:
+	return Exchange.ranged(o) or o.get("emergency",false)
+
+static func terms(o) -> String:
+	return "%s Day %d   •   Payment Day %d"%["Sailed" if o.has("departure") else "Sail",Exchange.departure(o),Exchange.payday(o)]
+
 static func calendar(t,o,plan,title="") -> Dictionary:
 	var ship=[]
 	var pay=[]
@@ -96,10 +109,37 @@ static func calendar(t,o,plan,title="") -> Dictionary:
 	if o.has("departure") and floori(float(o.departure)/1440.)+1==t.day and ship[0]==0:
 		ship[0]=int(o.get("shipped",o.crates))
 	var good=plan.reason==""
+	var market=quoted(o)
 	if good and plan.eta>0:
-		var k=floori(float(plan.eta)/1440.)+1-t.day
-		if k>=0 and k<DAYS: pay[k]+=t.trade.total(o)-int(o.get("paid",0))
-	return {"days":true,"title":title,"sub":plan.reason,"ship":ship,"pay":pay,"good":good}
+		var k=Exchange.payday(o)-t.day if market else floori(float(plan.eta)/1440.)+1-t.day
+		if k>=0 and k<DAYS: pay[k]+=gross(t,o)-int(o.get("paid",0))
+		if market:
+			ship.fill(0)
+			var departure=Exchange.departure(o)-t.day
+			if departure>=0 and departure<DAYS: ship[departure]=int(o.get("shipped",o.crates))
+	return {"days":true,"title":title,"sub":plan.reason,"ship":ship,"pay":pay,"good":good,
+		"estimate":Exchange.ranged(o),"news":Exchange.tip(t,o) if market else ""}
+
+static func closed_day(o) -> int:
+	return Exchange.departure(o) if o.get("why","")=="missed sailing" else Exchange.payday(o)
+
+static func recent(t) -> Array:
+	var orders=t.trade.contracts.filter(func(o):return o.get("state","") in ["done","failed"] and quoted(o))
+	if orders.is_empty(): return []
+	orders.sort_custom(func(a,b):return closed_day(a)>closed_day(b))
+	var rows=[{"band":"Recent settlements   /   Gross receipts"}]
+	for o in orders.slice(0,5):
+		var amount="Failed   •   $%d received   •   $%d penalty"%[o.get("paid",0),o.get("penalty",0)]
+		if o.state=="done":
+			amount="$%.2f / crate   •   $%d paid"%[.01*int(o.get("settled_cents",o.price_cents)),o.paid]
+		var news=Exchange.tip(t,o) if o.state=="done" else "Order failed   •   "+o.get("why","No delivery").capitalize()
+		if o.state!="done":
+			var story=Exchange.Events.news(t,o.port)
+			if story: news+="\n"+story
+		rows.append({"line":"#%d   %s   •   Day %d"%[o.id,o.city,closed_day(o)],"value":amount,
+			"news":news,"color":Color("175446") if o.state=="done" else Color("9c3022")})
+		rows.append({"say":"%d crates   •   %s   •   %s"%[o.crates,("FIXED " if o.get("emergency",false) else "")+Exchange.caption(o),o.buyer],"size":12})
+	return rows
 
 static func manifest(t):
 	var tr=t.trade
@@ -108,10 +148,14 @@ static func manifest(t):
 	for o in tr.open_contracts():
 		var fit=plan[o.id]
 		var queued=o in tr.waiting()
-		var action=Production.action("At sea" if o.has("departure") else "Load first",tr.set_loading.bind(o.id),tr.loading==o.id,queued or o.has("departure"))
+		var status_label="At sea" if o.has("departure") else "Load first"
+		if quoted(o) and Production.pending(tr,o.id): status_label="Awaiting payment"
+		var action=Production.action(status_label,tr.set_loading.bind(o.id),tr.loading==o.id,queued or o.has("departure"))
 		var status="Waiting for a slot" if queued else "%d crates"%o.crates
 		rows.append(Production.section("#%d   %s"%[o.id,o.city],status,action))
-		rows.append(calendar(t,o,fit,tr.terms(o,fit)))
+		var title=tr.terms(o,fit)
+		if quoted(o): title=("FIXED " if o.get("emergency",false) else "")+Exchange.caption(o)+" / crate   •   "+terms(o)
+		rows.append(calendar(t,o,fit,title))
 	rows.append({"band":"Fleet   /   $%d daily upkeep"%tr.daily_cost(tr.now())})
 	var boats=[]
 	for i in tr.boats():
@@ -121,6 +165,9 @@ static func manifest(t):
 		var stage=v.city if v else "Docked" if tr.in_service(i,tr.now()) else "Laid up"
 		boats.append(["#%d   %s"%[i+1,kind.capitalize()],stage,"%d / %d"%[v.get("good",0),tr.hold_size(kind)],tr.sailing_date(v.arrive) if v else "—"])
 	rows.append(Production.table(["Ship","Position","Load","Return"],boats))
-	for v in tr.receipts: rows.append({"line":"%s   /   %d by rail"%[v.city,v.good],"value":tr.sailing_date(v.arrive)})
+	for v in tr.receipts:
+		var o=tr.contract(v.contract)
+		var label="by rail" if o.has("inland") else "awaiting payment"
+		rows.append({"line":"%s   /   %d %s"%[v.city,v.good,label],"value":tr.sailing_date(v.arrive)})
 	if not tr.open_contracts(): rows.append({"say":"No cargo committed. Open Shipping for private offers or Competitive bids for public buyers."})
 	return rows

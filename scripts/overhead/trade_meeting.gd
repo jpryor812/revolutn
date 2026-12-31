@@ -1,6 +1,7 @@
 extends RefCounted
 ## The same meeting is reachable from the business journal or an audience
 ## on the map. Keep drafts local to this panel, never in a firm's accounts.
+const Finance=preload("res://scripts/estate/finance.gd")
 const Trade=preload("res://scripts/town/company_trade.gd")
 const Visit=preload("res://scripts/overhead/company_visit.gd")
 const Production=preload("res://scripts/overhead/production.gd")
@@ -38,9 +39,11 @@ static func _edit(panel,side,key,amount):
 
 static func _example(panel,ours,principal):
 	var d=panel.get_meta("trade_draft")
-	d.items=[{"cash":principal},{"daily":int(principal/15)}]
+	var loan=panel.office.town.civic.has("estate")
+	d.term=d.term if loan and d.term in Finance.TERMS else 15
+	var daily=Finance.quote(principal,d.term,0,ours) if loan else int(principal/15)
+	d.items=[{"cash":principal},{"daily":daily}]
 	if ours:d.items.reverse()
-	d.term=15
 	d.note=""
 
 static func _sign(panel,i,stamp):
@@ -67,6 +70,10 @@ static func _decline(panel,i,stamp):
 
 static func _set_term(panel,term):
 	var d=panel.get_meta("trade_draft")
+	if panel.office.town.civic.has("estate") and term in Finance.TERMS:
+		for j in 2:
+			if d.items[j].has("daily") and d.items[1-j].has("cash") and d.items[j].size()+d.items[1-j].size()==2:
+				d.items[j].daily=Finance.quote(d.items[1-j].cash,term,0,j==0)
 	d.term=clampi(term,1,30)
 	d.note=""
 
@@ -160,21 +167,45 @@ static func _terms(panel,i,d,rows):
 	rows.append({"buttons":moves})
 	rows.append({"custom":_grid.bind(panel,i,d)})
 	var term=[]
-	for delta in [-5,-1,1,5]:
-		term.append(Production.action("%+d"%delta,_set_term.bind(panel,d.term+delta),false,(d.term<=1 and delta<0) or (d.term>=30 and delta>0)))
+	var bank=t.civic.has("estate")
+	var credit=bank and (halves[0].has("cash") or halves[1].has("cash") or (not halves[0] and not halves[1]))
+	if credit:
+		for n in Finance.TERMS:
+			term.append(Production.action("%d days"%n,_set_term.bind(panel,n),n==d.term))
+	else:
+		for delta in [-5,-1,1,5]:
+			term.append(Production.action("%+d"%delta,_set_term.bind(panel,d.term+delta),false,(d.term<=1 and delta<0) or (d.term>=30 and delta>0)))
 	var firm=t.firms[i]
 	var available=maxi(0,firm.cash-2*Trade.Ledger.payroll(firm))
 	for lend in [false,true]:
-		var funds=t.money if lend else available
+		var funds=maxi(0,t.money) if lend else available
 		var principal=mini(1500,150*floori(funds/150.))
+		if bank:
+			var budget=Finance.credit(t,i if lend else 0)
+			var duration=d.term if d.term in Finance.TERMS else 15
+			principal=mini(1400,200*floori(funds/200.))
+			while principal>0 and Finance.quote(principal,duration)*duration>budget:principal-=200
 		var label="Lend" if lend else "Borrow"
 		if principal>0: label+=" $%d"%principal
 		term.append(Production.action(label,_example.bind(panel,lend,principal),false,principal==0))
-	rows.append({"row":"Term   •   %d days   /   First installment due Day %d"%[d.term,t.day+1],"buttons":term})
+	var timing="%d days   •   First payment Day %d"%[d.term,t.day+1] if bank else "Term   •   %d days   /   First installment due Day %d"%[d.term,t.day+1]
+	rows.append({"row":timing,"buttons":term})
+	if bank:
+		var detail="Borrow or lend, then adjust the offer. Late loan payments compound 10% per day."
+		for j in 2:
+			if not halves[j].has("daily"):continue
+			var principal=Trade.loan_principal(halves,totals,j,d.term)
+			if principal:
+				var total=halves[j].daily*d.term
+				var goods=totals[1-j]-halves[1-j].cash
+				var charge=total-principal-goods
+				var interest="$%d interest"%charge if charge>=0 else "$%d below cost"%-charge
+				detail="Loan $%d%s   •   %d × $%d = $%d   •   %s   •   10%% per late day"%[principal," + $%d in goods"%goods if goods else "",d.term,halves[j].daily,total,interest]
+		rows.append({"say":detail,"size":13})
 	var terms="Receive $%d   /   Give $%d in value"%[totals[0],totals[1]]
 	if premium:terms+="   /   $%d premium"%premium
 	rows.append(Production.section(terms,"",Production.action("Sign agreement",_sign.bind(panel,i,d.ticket),not problem,problem!="",problem)))
-	rows.append({"say":"Wood $24  •  Stone $48  •  Metal $72  •  Employees $150 plus $100 per best job level. A new hire arrives idle. Both parties must contribute.","size":12})
+	rows.append({"say":"Wood $1  •  Stone $4  •  Metal $3  •  Employees $150 plus $100 per best job level. A new hire arrives idle. Both parties must contribute.","size":12})
 	for side in 2:
 		var workers=Trade.workers(t,i,side==1)
 		var choices=[]
@@ -206,7 +237,7 @@ static func _agreements(t,rows):
 	rows.append({"band":"All agreements   /   Open installments"})
 	if data:
 		rows.append(Production.table(["Company","Direction","Daily","Next","Left","Balance","Overdue"],data))
-		rows.append({"say":"An unpaid balance carries forward. Clear arrears before taking out another loan."})
+		rows.append({"say":"New loan arrears compound 10% per day. Clear overdue payments before borrowing again." if t.civic.has("estate") else "An unpaid balance carries forward. Clear arrears before taking out another loan."})
 	else:rows.append({"say":"No installment payments outstanding."})
 	var history=[]
 	for row in t.ledger:

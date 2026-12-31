@@ -1,6 +1,7 @@
 extends RefCounted
 ## A draft is [what we receive, what we give]. The journal keeps edits outside
 ## saved state. Only a signed agreement may change an account or a roster.
+const Finance=preload("res://scripts/estate/finance.gd")
 const Ledger=preload("res://scripts/town/rival_ledger.gd")
 const Founder=preload("res://scripts/town/founder.gd")
 const NAMES=["","Imperial Fruit","El Dorado","Paradise Produce"]
@@ -135,7 +136,7 @@ static func reason(t,i,draft,term):
 			if not p or roster.filter(func(worker):return _ordinary(worker,t.day)).size()<=1:return "That employee cannot transfer."
 		if not ours and half.has("cash") and funds-half.cash<2*Ledger.payroll(f):
 			return "I need to keep two days of payroll in reserve."
-		if half.has("daily"):
+		if half.has("daily") and not t.civic.has("estate"):
 			var existing=0
 			for a in t.civic.get("agreements",[]):
 				if a.ours!=ours or (not ours and a.firm!=i):continue
@@ -148,9 +149,31 @@ static func reason(t,i,draft,term):
 			if existing+half.daily*term>limit:return "Too much credit outstanding."
 		totals.append(value(half,term,p))
 	if not totals[0] or not totals[1]:return "Put something on both sides of the table."
+	if t.civic.has("estate"):
+		for j in 2:
+			if not draft[j].has("daily"):continue
+			var installments=int(draft[j].daily)*int(term)
+			var problem=Finance.blocked(t,0 if j==1 else i,installments,draft[j].get("cash",0))
+			if problem:return problem
+			# Goods and staff traded on installments still work. Only a net cash
+			# advance, after today's transfers, is a loan.
+			var principal=loan_principal(draft,totals,j,term)
+			if not principal:continue
+			if int(term) not in Finance.TERMS:return "Choose 5, 10 or 15 days for a cash loan."
+			var goods=totals[1-j]-draft[1-j].cash
+			var daily=Finance.quote(principal,int(term),goods,j==0)
+			if j==1 and draft[j].daily<daily:return "I need at least $%d per day on that loan."%daily
+			if j==0 and draft[j].daily>daily:return "I can offer at most $%d per day on that loan."%daily
+			# The lender accepts the negotiated interest on top of fair trade.
+			if j==0:return ""
 	var gap=totals[0]-totals[1]-premium(t,i,draft)
 	if gap>0:return ["","I can’t launch a ship on that. Add $%d in value.","My books are $%d short. Make up the difference.","Can you spare another $%d in goods or cash?"][i]%gap
 	return ""
+
+static func loan_principal(draft,totals,j,term):
+	var cash=int(draft[1-j].get("cash",0))
+	var down=int(totals[j]-draft[j].daily*term)
+	return mini(cash,maxi(0,cash-down))
 
 static func ticket(t):
 	return "%d/%d"%[t.day,t.civic.get("trade_serial",0)]
@@ -217,7 +240,12 @@ static func sign(t,i,draft,term,stamp):
 				materials_changed=true
 				t.stock.add(material(key),quantity)
 		if side.has("daily"):
-			t.civic.agreements.append({"firm":i,"ours":j==1,"amount":int(side.daily),"left":int(term),"arrears":0,"next":t.day+1})
+			var a={"firm":i,"ours":j==1,"amount":int(side.daily),"left":int(term),"arrears":0,"next":t.day+1}
+			if t.civic.has("estate"):
+				var totals=[value(draft[0],term,incoming),value(draft[1],term,outgoing)]
+				a.principal=loan_principal(draft,totals,j,term)
+				a.loan=a.principal>0
+			t.civic.agreements.append(a)
 	if outgoing:_transfer(t,f,outgoing,true)
 	if incoming:_transfer(t,f,incoming,false)
 	if incoming or outgoing:Ledger.sync(f)
@@ -239,13 +267,7 @@ static func collect(t):
 		if not available(t,int(a.firm)):continue
 		var f=t.firms[int(a.firm)]
 		while a.next<=t.day:
-			var due=int(a.arrears)
-			if a.left>0:
-				due+=int(a.amount)
-				a.left-=1
-			var payment=mini(due,maxi(0,t.money if a.ours else f.cash))
-			a.next+=1
-			a.arrears=due-payment
+			var payment=Finance.collect(a,t.money if a.ours else f.cash)
 			if payment:
 				var delta=-payment if a.ours else payment
 				f.cash-=delta
@@ -253,6 +275,7 @@ static func collect(t):
 			if not a.left and not a.arrears:
 				t.civic.agreements.erase(a)
 				break
+	Finance.daily(t)
 
 static func decline(t,i,stamp):
 	if proposal(t,i) and stamp==ticket(t):
@@ -270,7 +293,17 @@ static func compose(t,i):
 	var candidates=[]
 	if i==2 and n%2==0 and not t.civic.get("agreements",[]).any(func(a):return a.firm==i):
 		var principal=1500*(1+tier)
-		if f.cash<6000 and t.money>principal*2:
+		if t.civic.has("estate"):
+			var lend=f.cash<6000 and t.money>600
+			var funds=t.money if lend else f.cash-2*Ledger.payroll(f)
+			principal=mini(principal,mini(floori(funds/300.)*300,floori(Finance.credit(t,i if lend else 0)/405.)*300))
+			if principal>0:
+				var daily=Finance.quote(principal,TERMS)
+				var terms=[{"cash":principal},{"daily":daily}]
+				if lend:terms.reverse()
+				candidates.append(letter(t,i,"Advance" if lend else "Credit",terms[0],terms[1],
+					"A $%d advance, then $%d a day for 15 days starting tomorrow. That's $%d in interest."%[principal,daily,daily*TERMS-principal]))
+		elif f.cash<6000 and t.money>principal*2:
 			var bonus=int(principal/10)
 			candidates.append(letter(t,i,"Advance",{"daily":int((principal+bonus)/15)},{"cash":principal},
 				"Fund my next sailing. I’ll return the advance plus $%d over 15 days."%bonus,bonus))
@@ -329,10 +362,4 @@ static func morning(t):
 			return
 
 static func projected(t,day:int) -> int:
-	var net=0
-	for a in t.civic.get("agreements",[]):
-		if day<a.next:continue
-		var due=int(a.amount) if day<a.next+a.left else 0
-		if day==a.next:due+=int(a.arrears)
-		net+=-due if a.ours else due
-	return net
+	return Finance.projected(t,day)

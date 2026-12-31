@@ -41,6 +41,17 @@ func play():
 			await process_frame
 			check(panel.page==tab and panel.body.get_child_count()>0 and panel.visible,tab+" page")
 			check(panel.scroll.get_h_scroll_bar().max_value<=panel.scroll.size.x+1,tab+" fits")
+	panel.open("Markets")
+	var report_cash=t.money
+	check(press("New Orleans") and panel.get_meta("market_city","")=="new_orleans","Select a city from the quote board")
+	var X=preload("res://scripts/estate/exchange.gd")
+	check(press("Buy report") and t.money==report_cash-X.REPORT_COST and X.report_until(t,"new_orleans")==7,"Buy the selected city's daily price estimates")
+	await process_frame
+	await process_frame
+	check(panel.scroll.get_h_scroll_bar().max_value<=panel.scroll.size.x+1,"Per-order probabilities fit the journal")
+	check(press("Havana") and X.report_until(t,"havana")==0,"Forecast purchase is city-specific")
+	check(press("Newspaper") and panel.page=="Newspaper","Markets leads into the dated news")
+	check(press("Meteorology") and panel.page=="Lab","Weather forecasts link to research")
 	panel.open("Hiring")
 	var crew=panel.body.find_children("*","Button",true,false).filter(func(b):return b.get_meta("job","")=="farmer")
 	check(crew.size()==12 and crew[0].text.begins_with("-20 min") and crew[2].text.begins_with("-10 min"),"Farmer cells display minutes")

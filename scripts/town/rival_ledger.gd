@@ -1,4 +1,5 @@
 extends RefCounted
+const Exchange=preload("res://scripts/estate/exchange.gd")
 ## Daily charter accounts. The competition save owns one register per firm.
 ## Fleet indices are physical berths. Only append hulls, never renumber a voyage.
 const Markets=preload("res://scripts/town/markets.gd")
@@ -93,6 +94,9 @@ static func settle(t,f,at):
 	for trip in f.voyages.duplicate():
 		if trip.arrive>at: continue
 		f.voyages.erase(trip)
+		if trip.has("sail_day"):
+			trip.payment=Exchange.clear_order(t,trip,f.company_id,trip.cargo)
+			trip.gross=trip.payment
 		Markets.deliver(t,trip,trip.cargo)
 		var toll=US.toll(t,trip.inland,f.company_id,trip.cargo,true) if trip.inland!="" else 0
 		var share=roundi(trip.payment*.01*mini(100,f.share+f.shares))
@@ -221,6 +225,7 @@ static func dispatch(t,f,at):
 	var tr=t.trade
 	var specs=tr.data().fleet
 	for o in f.cargo.duplicate():
+		if o.has("sail_day") and (at<(o.sail_day-1)*DAY or at>=o.sail_day*DAY-1.): continue
 		if o.left>f.storage or o.left>_available(f,o.strain,"ship") or tr.embargo(o,at): continue
 		var remaining=int(o.left)
 		var berths=[]
@@ -238,7 +243,8 @@ static func dispatch(t,f,at):
 		var port=tr.port(o.port)
 		var back=at+15.*ceilf(4.*port.hours*slowest)
 		var receipt=tr.Charter.close_at(back+(DAY if o.inland!="" else 0.))
-		if receipt>float(o.due_minutes): continue
+		if o.has("sail_day"): receipt=o.pay_day*DAY-1.
+		elif receipt>float(o.due_minutes): continue
 		for j in berths: f.back[j]=back
 		_remove(f,o.strain,o.left,"ship")
 		for j in berths:
@@ -246,6 +252,8 @@ static func dispatch(t,f,at):
 		f.voyages.append({"id":o.id,"booking":o.booking,"inland":o.inland,"city":port.city,"port":o.port,
 			"berths":berths,"hulls":hulls,"departure":at,"back":back,"arrive":receipt,
 			"competitive":o.competitive,"cargo":o.left,"gross":o.total,"payment":o.total})
+		Exchange.copy_terms(o,f.voyages.back())
+		Exchange.register(t,o,f.company_id,o.left)
 		f.cargo.erase(o)
 
 static func _invest(f,amount):

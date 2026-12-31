@@ -350,6 +350,7 @@ func lab_rows() -> Array:
 		items.append({"row":"Research paused • build a bench, then staff Botany","buttons":[main.management.panel.Production.build(self,"research_bench")]})
 	if main.standalone:
 		items.append(main.estate.funding_row())
+		items.append_array(preload("res://scripts/estate/market_events.gd").research_rows(main.management.panel))
 		items.append_array(main.estate.workshop.projects())
 	league.ui.lab(items)
 	return items

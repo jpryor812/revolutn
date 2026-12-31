@@ -1,5 +1,6 @@
 extends RefCounted
 ## Same valuation formula for all four companies. Only closed days enter the multiplier.
+const Finance=preload("res://scripts/estate/finance.gd")
 const GATE=1000000
 const STAKE=100000
 const OPERATING=["sales","fleet_cost","wages","dividends","suckers","materials","mishap","tolls"]
@@ -47,6 +48,10 @@ static func report(r,i):
 		cash=f.cash-reserved
 		assets=f.get("assets",0)
 		history=f.get("history",{})
+	# Both victory thresholds use money free of unpaid installments.
+	var debt=Finance.liability(t,i)
+	cash-=debt
+	reserved+=debt
 	var total=0
 	var best=0
 	var trailing=0
@@ -58,4 +63,4 @@ static func report(r,i):
 		best=maxi(best,n)
 		if int(key)>=r.day-periods: trailing+=n
 	var avg=float(trailing)/maxi(periods,1)
-	return {"cash":cash,"assets":assets,"average":avg,"profit":total,"best":best,"value":cash+assets+roundi(75*avg),"reserved":reserved}
+	return {"cash":cash,"assets":assets,"average":avg,"profit":total,"best":best,"value":cash+assets+roundi(75*avg),"reserved":reserved,"debt":debt}

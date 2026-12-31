@@ -1,6 +1,7 @@
 extends RefCounted
 ## Expanded orders only. All trial changes are isolated from the town, including
 ## the contract queue, the warehouse and market reservations.
+const Supply=preload("res://scripts/overhead/supply_book.gd")
 const Preview=preload("res://scripts/overhead/investment_preview.gd")
 const Paper=preload("res://scripts/ui/paper.gd")
 
@@ -92,7 +93,7 @@ static func test(t,o,active,fit):
 				var price=gap*t.crate_cost(strain)
 				lines.append("Buy %d %s %s from Hale • $%d%s. Store fresh fruit by %s. Earlier purchases can age out."%[gap,name,"crate" if gap==1 else "crates",price,cost_note(t,price),Paper.when(at)])
 				if gap==int(fit.left):
-					lines.append("Full payment less those crates • %s before labor, transport and shares."%Paper.dollars(tr.total(o)-price))
+					lines.append("Est. payment less those crates • %s before labor, transport and shares."%Paper.dollars(Supply.gross(t,o)-price))
 				bought=true
 				break
 			if at<=tr.now(): break

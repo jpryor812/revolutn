@@ -29,6 +29,7 @@ func play():
 	t=main.town_world.town
 	panel=main.management.panel
 	var game=main.estate
+	check(t.firms.size()==4 and t.firms.slice(1).all(func(f):return f.business_day==1 and f.board_day==1 and f.cargo.size()>0),"All rivals can trade on the opening day")
 	var task_key=InputEventKey.new()
 	task_key.pressed=true
 	task_key.physical_keycode=KEY_T
@@ -63,9 +64,9 @@ func play():
 	var plan=t.trade.project(7).plan[order.id]
 	var schedule=panel.SupplyBook.calendar(t,order,plan)
 	var sail=schedule.ship.find(20)+1
-	var payment=schedule.pay.find(125)+1
+	var payment=schedule.pay.find(panel.SupplyBook.gross(t,order))+1
 	print("Havana forecast ",schedule)
-	check(sail>0 and payment>=sail,"Shipment and cash in the seven-day forecast")
+	check(order.has("low_cents") and sail==2 and payment==4 and schedule.estimate,"One next-day Havana shipment and an estimated Day 4 payment")
 	var bars=main.management.desk.journal_bars
 	var raid=main.town_world.raid
 	for day in range(1,5):
@@ -89,8 +90,15 @@ func play():
 		var plans=t.trade._projection_cache.size()
 		panel.open("Shipping")
 		check(t.trade._projection_version==version and plans==t.trade._projection_cache.size(),"Morning projections reused on opening Shipping")
+		if day==2:
+			var companies=0
+			for dest in t.civic.exchange.days.get("4",{}).values():
+				for firm in dest:
+					if firm!="0": companies+=1
+			check(companies==3,"All three competitors dispatched real cargo alongside the first order")
 		if order.state=="done":
-			check(order.paid==125 and day==payment,"Havana revenue received on the projected day")
+			var rate=t.trade.Exchange.price_at(order,int(order.get("sellers",0)))
+			check(order.paid==roundi(rate*order.crates*.01) and order.get("settled_cents",0)==rate and day==payment,"Havana revenue settled at the actual seller count on the projected day")
 			break
 	check(order.state=="done" and floori(float(order.get("departure",-1))/1440.)+1==sail,"Havana shipped on the projected day")
 	print("VILLAGE ORDERS FAILURES ",errors)

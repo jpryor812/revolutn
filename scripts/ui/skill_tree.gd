@@ -22,7 +22,10 @@ var origin:=Vector2.ZERO
 
 func skill_state():return community.c
 
-func skill_effect(i):return F.EFFECTS[i]
+func skill_effect(i):
+	if i==21 and c.has("estate"):
+		return "Staffed radio towers attract settlers 25% faster. Universal Language lets you hire crews before dock strikes."
+	return F.EFFECTS[i]
 
 func _ready():
 	texture_filter=TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
