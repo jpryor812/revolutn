@@ -192,6 +192,7 @@ const GIFTS={
 const STORIES={4:["metal","engineer","Mine"],7:["grow","lab","Irrigation"],8:["resist","talent","Radio ridge"]}
 
 func benefit_text(v)->String:
+	if v.gift=="intel" and t.civic.has("estate"): return "Two extra hours of raid warning"
 	var label=GIFTS[v.gift]
 	if v.has("bonus"):label+="   •   "+GIFTS[v.bonus]
 	return label
@@ -364,7 +365,9 @@ func launch() -> void:
 	for h in s.heroes: profile(h)
 	ensure_villages()
 	race.init(self)
-	print_news("Three rivals arrive. One specialist waits at the gold flag on the north road; others are out in the jungle. Find them before the rivals' scouts do.",true)
+	if co.main.standalone:
+		print_news("Three rivals are competing for contracts. Send a scout from M to find councils and specialists.")
+	else: print_news("Three rivals arrive. One specialist waits at the gold flag on the north road; others are out in the jungle. Find them before the rivals' scouts do.",true)
 	refresh()
 
 func count_role(role:String,i:=0) -> int:
@@ -733,6 +736,9 @@ func cheer() -> void:
 	var who:String=s.cheer.pop_front()
 	if who.begins_with("seed/"):
 		var fruit=who.trim_prefix("seed/")
+		if main.standalone:
+			co.note("New variety • "+fruit+" • Pick up seed at the office desk.")
+			return
 		var mark=main.expedition.trail.track.bind(VL.RL.CENTER+Vector2(-8.3,58.1))
 		var banner=preload("res://scripts/ui/hired_banner.gd").new().setup({"name":fruit,"seed":true},0,"",mark,main.story.card.close)
 		main.story.card.open(func():return {"screen":banner,"keys":banner.key})
@@ -794,6 +800,10 @@ func find_village(v:Dictionary,i:int) -> void:
 	var xp=4+2*int(s.get("firsts",0)) if first else 2
 	if first: s.firsts=int(s.get("firsts",0))+1
 	co.main.campaign.community.gain(xp)
+	if co.main.standalone:
+		v.tasks=[]
+		print_news("Scouts located "+v.name+(". Partnered with "+firm(v.owner)+"." if v.owner>0 else ". Review their request at the village desk."),true)
+		return
 	preload("res://scripts/ui/postcard.gd").new().reveal(co.main,v,xp,first)
 	if v.owner==-1: draw_tasks(v)
 	if v.owner>0:
@@ -931,8 +941,9 @@ func trade_event(kind:String,info:Dictionary) -> void:
 func raid_event(report:Dictionary) -> void:
 	s.kos+=int(report.get("knocked_out",0))
 	s.guard_kos=int(s.get("guard_kos",0))+int(report.get("guard_kos",0))
-	if report.get("garrison",false) and report.sent>0 and report.knocked_out>=report.sent: s.garrisons=int(s.get("garrisons",0))+1
-	if report.get("sent",0)>0 and report.knocked_out>=report.sent:
+	var held: bool = report.get("plaza_held",report.get("knocked_out",0)>=report.get("sent",0))
+	if report.get("garrison",false) and report.sent>0 and held: s.garrisons=int(s.get("garrisons",0))+1
+	if report.get("sent",0)>0 and held:
 		s.defended=int(s.get("defended",0))+1
 		if not report.get("local",{}).values().any(func(site):return site.get("held",0)>0):
 			s.clean_defenses=int(s.get("clean_defenses",0))+1
@@ -1050,6 +1061,12 @@ func tick() -> void:
 			for rival in range(1,4):
 				if now()>start and now()-start>=span*rival/4.: rival_turn(h,rival)
 			if now()-start>=span*.75: h.updated=round_for(h)
+	if co.main.standalone:
+		missions.advance(self)
+		for v in s.villages:
+			if v.has("vote"): Councils.settle(self,v)
+		cheer()
+		return
 	_village_fights()
 	missions.advance(self)
 	check_requests()
@@ -1306,6 +1323,9 @@ func refresh() -> void:
 		for role in ROLES: buffs[role]=count_role(role)
 	t.civic["specialists"]=buffs
 	t._assign_dirty=true
+	if co.main.standalone:
+		if active and posts.places.is_empty(): posts.reset(self)
+		return
 	if active and not markers.is_empty() and _works_drawn==-1:
 		for k in markers.size():
 			if markers[k].position.distance_to(co.scene.point(place(k)))<.1:continue
@@ -1364,6 +1384,7 @@ func meet_luz() -> void:
 		return {"title":"San Plátano","who":"DOÑA LUZ   /   COUNCIL CHAIR","text":"“The general promises us a good price every season. We’re still waiting for last season’s money. Protect the fishing folk and build their crew a cottage. Then come back and we’ll talk terms.”","items":[{"say":next}],"close":"Back to the village"})
 
 func interactions(add:Callable) -> void:
+	if co.main.standalone: return
 	add.call("luz","Talk to Doña Luz • San Plátano council",place(5)-VL.RL.CENTER,4.6,0.,meet_luz,-2.)
 	if not active: return
 	posts.interactions(add)
@@ -1423,7 +1444,7 @@ func ensure_villages():
 			story.bonus=STORIES[idx][1]
 			if idx==7:story.entry="service"
 			if idx==8:story.entry="military"
-	mine.prepare(s.villages[4])
+	if not co.main.standalone: mine.prepare(s.villages[4])
 	var gifts=GIFTS.keys()
 	for v in s.villages: gifts.erase(v.get("gift",""))
 	gifts.shuffle()
@@ -1462,6 +1483,9 @@ func request_type(v) -> String:
 	return options[posmod(s.villages.find(v)+int(s.get("rotation",0)),options.size())]
 
 func draw_tasks(v):
+	if co.main.standalone:
+		v.tasks=[]
+		return
 	if v.has("mine"):
 		v.tasks=[]
 		return

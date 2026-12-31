@@ -84,6 +84,7 @@ func obstructed(p:Vector2,clearance:float)->bool:
 	return false
 
 var obstacles: Array = []
+var local_only := false
 var jungle: RefCounted
 var built := false
 var _hill_noise := FastNoiseLite.new()
@@ -424,6 +425,8 @@ func _build_ground() -> void:
 		for cx in range(ceili(REGION.size.x / CHUNK)):
 			var origin := REGION.position + Vector2(cx * CHUNK, cz * CHUNK)
 			var centre := origin + Vector2.ONE * CHUNK * .5
+			# Retain the full village, coast and a backdrop beyond the playable perimeter.
+			if local_only and centre.length_squared()>480.*480.: continue
 			var fine := absf(centre.x) < 100. and centre.y < 150.
 			if centre.y < -220.: fine = centre.y > -604. and absf(centre.x-North.lane(centre.y)) < 108.
 			for i in range(1,4):

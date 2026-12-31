@@ -1,0 +1,78 @@
+extends SceneTree
+var errors = 0
+var main
+var panel
+var t
+
+func check(ok,label):
+	print("PASS " if ok else "FAIL ",label)
+	if not ok: errors+=1
+
+func _initialize():
+	play.call_deferred()
+
+func click_label(words):
+	for button in panel.body.find_children("*","Button",true,false):
+		if words in button.text and not button.disabled:
+			button.pressed.emit()
+			return true
+	return false
+
+func play():
+	main = load("res://scenes/standalone.tscn").instantiate()
+	main.save_path="user://village_supply.json"
+	root.add_child(main)
+	current_scene=main
+	for i in 8: await physics_frame
+	main._enter_settlement()
+	t=main.town_world.town
+	panel=main.management.panel
+	var day=main.day
+	var game=main.estate
+	check(day.clock.minute==360 and paused,"Day begins paused at six")
+	check(click_label("Send a scout") and click_label("Find specialist"),"Dispatch from the desk")
+	check(click_label("Advance to report") and day.simulating() and not paused,"Start simulation while paused")
+	for i in 700:
+		if not day.simulating():break
+		await process_frame
+	check(not day.simulating() and absf(day.clock.minute-600)<3 and main.company.competition.open(main.company.competition.s.heroes[0]),"Simulation stops for scout report")
+	check(t.plants().size()==16,"Farmers restored sixteen trees (actual %d)"%t.plants().size())
+	check(t.storage_used()==0 and t.crates_grown()==2,"Only two seed crates picked without storage (%d grown, %d held)"%[t.crates_grown(),t.storage_used()])
+	game.open_desk()
+	main.management.set_speed(0)
+	check(click_label("Buy 7 wood"),"Buy starter warehouse materials")
+	check(click_label("Build Small warehouse") and main.management.building,"Build shortcut")
+	var mode=main.build_mode
+	var def=mode.current_def()
+	check(def.id=="warehouse","Warehouse selected")
+	var key=Vector3i(-3,-15,0)
+	mode.target={"slot":def.slot,"key":key,"transform":mode.piece_transform(def,def.slot,key,0),"reason":"","offset":[0.,0.]}
+	mode.place()
+	for i in 5: await process_frame
+	main.management.set_build(false)
+	game.open_desk()
+	check(t.storage_limit()==80 and not t.Freight.has_home_driver(t),"Storage built and still no deliveries")
+	check(click_label("Buy donkey cart") and t.Freight.home_cart(t),"Cart purchase")
+	check(click_label("Drive •") and t.Freight.has_home_driver(t) and t.field_farmers().size()==3,"One farmer drives")
+	check(click_label("Shipping") and click_label("Sign and load"),"First contract")
+	if not t.trade.contracts:
+		quit(1)
+		return
+	main.management.leave(true)
+	var order=t.trade.contracts[0]
+	for i in 4500:
+		if t.minute>=1440.:
+			t.payday()
+			t.next_day()
+		if not t.trade.voyages.is_empty(): break
+		t.tick(2./3.,1.)
+	check(t.trade.voyages.size()==1 and t.trade.voyages[0].good==20,"Twenty crates from grove to schooner")
+	for i in 2600:
+		if t.minute>=1440.:
+			t.payday()
+			t.next_day()
+		if order.state=="done": break
+		t.tick(2./3.,1.)
+	check(order.state=="done" and order.paid==125 and t.minute==1439,"Havana paid $125 at 11:59 pm")
+	print("VILLAGE SUPPLY FAILURES ",errors)
+	quit(errors)

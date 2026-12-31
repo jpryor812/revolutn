@@ -264,7 +264,8 @@ func refresh(force=true):
 	var g=office.main.campaign
 	var t=office.town
 	var items=[]
-	if page=="Property": items=details
+	if page=="Missions" and office.main.standalone: items=office.main.estate.desk.rows()
+	elif page=="Property": items=details
 	elif page=="Fleet": items=fleet_page(g,t)
 	elif page=="Specialists": items=specialist_rows(t)
 	elif page in ["Defense","Happiness"]: items=g.settlement_rows(page)
@@ -725,7 +726,7 @@ func dashboard(g,t):
 		if o.id==-1 and not g.staffed(): fit.reason=t.Freight.instruction(t) if t.Freight.instruction(t)!="" else "Need a farmer and two guards"
 		if o.id==-1:
 			rows.append({"band":"First export   /   20 crates to Havana"})
-			rows.append({"say":"Sign and load sends packed fruit by vehicle and clears the reserve. Payment follows delivery. You can explore while the crew works.","size":12})
+			rows.append({"say":"Sign and load sends packed fruit by vehicle and clears the reserve. Payment follows delivery at the daily close. Check Manifest to track the shipment.","size":12})
 			rows.append(contract_table(o,fit,false,crop))
 		else: rows.append(contract_table(o,fit,false,crop))
 		if o.get("private_order",false):
@@ -1529,7 +1530,7 @@ func update_badges():
 		if page==title or alerts[title].is_empty(): c.read_tabs[title]=signature_now
 		var unread=c.read_tabs.get(title,"")!=signature_now
 		if unread: marked[group_of(title)]=true
-		tabs[title].text=("Skills   U" if title=="Skills" else "     "+CAPTIONS.get(title,title))+("  ●" if unread else "")
+		tabs[title].text=("Skills   U" if title=="Skills" else "     "+("Village desk" if title=="Missions" and office.main.standalone else CAPTIONS.get(title,title)))+("  ●" if unread else "")
 		tabs[title].tooltip_text="New activity • Open to review" if unread else ""
 		tabs[title].add_theme_color_override("font_color",Paper.LABEL_RED if unread else (CREAM if page==title else Paper.INK))
 

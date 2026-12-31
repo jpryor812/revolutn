@@ -54,6 +54,7 @@ func heard(id: String) -> bool:
 
 ## The request waiting now: the first in order not yet done, once the first raid is over.
 func current() -> String:
+	if game.main.standalone: return ""
 	if not game.main.story.has("raid_1"):
 		return ""
 	for id in (["chencho","alcazar"] if c.has("bay") else ORDER):

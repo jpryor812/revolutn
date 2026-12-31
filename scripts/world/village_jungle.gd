@@ -33,10 +33,10 @@ func plant(terrain) -> void:
 	_forest()
 	_hills()
 	_highlands()
-	_frontier()
+	if not land.local_only: _frontier()
 	# Repeat the hand-planted flowers, palms and shade trees after the wild
 	# jungle pass so the original forest keeps its random sequence.
-	for i in range(1,4):
+	for i in range(1,1 if land.local_only else 4):
 		_port=i
 		_yard()
 	_port=0

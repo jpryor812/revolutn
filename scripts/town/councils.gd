@@ -49,7 +49,7 @@ static func protected(g,v,challenger=0):
 
 static func relief(g,v):
 	if v.owner<=0 or not v.seen[0] or v.support[0]>=90: return
-	if not g.co.near(g.place(3+g.s.villages.find(v)),14.):return
+	if not g.t.civic.has("estate") and not g.co.near(g.place(3+g.s.villages.find(v)),14.):return
 	if v.get("relief_day",-1)==g.co.clock.day or g.t.money<500:return
 	if not g.t.book(-500,"civic","Local works • "+v.name):return
 	v.relief_day=g.co.clock.day
@@ -82,7 +82,7 @@ static func settle(g,v):
 	var tally="%s won with %d votes at %d%%."%[g.firm(best),score(v,best),v.vote.offers[best]]
 	if best!=0 and v.vote.offers[0]>0:
 		tally+=" You had %d."%score(v,0)
-		tally+=" The incumbent wins ties." if score(v,best)==score(v,0) else " Fund local works at the flag to build support."
+		tally+=" The incumbent wins ties." if score(v,best)==score(v,0) else (" Open M → Partners to fund local works." if g.t.civic.has("estate") else " Fund local works at the flag to build support.")
 	v.rate=int(v.vote.offers[best])
 	v.erase("vote")
 	if best!=old:
@@ -102,7 +102,7 @@ static func settle(g,v):
 			e.inactive=true
 			for key in ["defenders","public_at","claim","checked_in","contested","column_offset","fight_started"]: v.erase(key)
 			g.draw_tasks(v)
-			tally+=" Return to the flag to finish the task and defend the village."
+			tally+=(" Open M to fulfill the council request." if g.t.civic.has("estate") else " Return to the flag to finish the task and defend the village.")
 
 	if v.seen[0]:
 		if v.has("picks"): tally+=" Choose volunteers on M to activate the pact."

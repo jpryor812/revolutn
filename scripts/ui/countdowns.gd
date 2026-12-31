@@ -29,7 +29,8 @@ func show_rows(rows: Array,day:Node) -> void:
 	var title:String=day.sim_target if running else target.name
 	sim.text=("Stop 16×   [T]" if running else "Sim to next event   [T]")+"\n"+title
 	sim.tooltip_text="Return to normal speed" if running else "16× until %s. Stops early for threats, village attacks or departures."%target.name
-	sim.disabled=not running and (day.warned or day.world.raid.active or target.at<=day.clock.day*1440.+day.clock.minute)
+	sim.disabled=not running and ((day.warned and not day.home_defense()) or day.world.raid.active or target.at<=day.clock.day*1440.+day.clock.minute)
+	sim.visible=not (day.home_defense() and day.world.raid.active)
 	if rows == _shown: return
 	_shown = rows.duplicate(true)
 	while _rows.size() < rows.size(): _add()

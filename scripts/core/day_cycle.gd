@@ -28,6 +28,8 @@ func simulating() -> bool:
 	return sim_until != INF
 
 func event_target(rows:Array) -> Dictionary:
+	if home_defense() and not world.main.company.competition.won:
+		return world.main.estate.fast_target()
 	var start:float=clock.day*1440.+clock.minute
 	var next:float=clock.day*1440.+PAYDAY+(1440 if clock.minute>=PAYDAY else 0)
 	var title:="11:59 pm accounts"
@@ -43,7 +45,7 @@ func event_target(rows:Array) -> Dictionary:
 	return {"at":next,"name":title}
 
 func unsafe_to_sim() -> bool:
-	if not player.is_alive() or clock.held() or warned or world.raid.active: return true
+	if not player.is_alive() or clock.held() or (warned and not home_defense()) or world.raid.active: return true
 	var main=world.main
 	if main.build_mode.enabled or main.management.building or main.story.card.is_open or main.inventory_screen.is_open: return true
 	if player.focus and player.focus.active: return true
@@ -121,13 +123,17 @@ func intel() -> int:
 func company() -> Node:
 	return world.main.get("company") if world and world.get("main") else null
 
+func home_defense() -> bool:
+	return world != null and world.town.civic.has("estate")
+
 func garrison_day() -> int:
+	if home_defense(): return maxi(clock.day,last_garrison+1)
 	var due=maxi(clock.day, maxi(FIRST_GARRISON,last_garrison+1))
 	return due+posmod(FIRST_GARRISON-due,3)
 
 ## The same as a ticking clock for the corner of the screen (countdowns.gd), or {} if you don't know.
 func prologue() -> bool:
-	return world!=null and world.town.civic.get("bay","race")!="race"
+	return not home_defense() and world!=null and world.town.civic.get("bay","race")!="race"
 
 func troops_due() -> Dictionary:
 	if prologue():return {}
@@ -151,6 +157,7 @@ func countdown() -> String:
 	return ("Dock raid in %dd %dh %dm" if dock_wave(garrison_day()) else "Road raid in %dd %dh %dm")%[left/1440,(left/60)%24,left%60]
 
 func dock_wave(day:int) -> bool:
+	if home_defense(): return day%2==0
 	return posmod(river_seed+int((day-FIRST_GARRISON)/3.),2)==1
 
 func river_times(week:int) -> Array:
@@ -181,6 +188,7 @@ func skirmish_size() -> int:
 	return 4+posmod(river_seed+river_time(river_week()),5)
 
 func is_river() -> bool:
+	if home_defense(): return false
 	return first_due==-2 and last_garrison>0 and river_time(river_week())<(garrison_day()-1)*1440+1380
 
 func raid_minute() -> float:
@@ -200,6 +208,7 @@ func next_march() -> float:
 	return raid_minute()
 
 func bugle_minute() -> float:
+	if home_defense(): return raid_minute()-world.main.estate.warning_minutes()
 	return raid_minute()-(15 if first_due>=0 else 30)
 
 func _dispatch() -> void:
@@ -214,6 +223,7 @@ func _dispatch() -> void:
 		if co: co.s.raid_north=false
 		bugle.emit(n)
 	if clock.minute<raid_minute() or world.raid.active: return
+	if home_defense(): world.main.estate.muster(n)
 	warned=false
 	raided=true
 	if first_due==-2:

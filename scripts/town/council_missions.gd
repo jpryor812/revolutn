@@ -51,7 +51,7 @@ static func eligible(g,k,i,stamp):
 	var v=g.s.villages[k]
 	# The two introductory councils, San Plátano, and the scripted mine rescue
 	# keep their original stories. Paid defenses are never bought out.
-	if k<3 or v.get("mandate",false) or v.has("mine") or (v.owner<0 and v.get("paid",false)) or v.has("picks"): return false
+	if (k<3 and not g.t.civic.has("estate")) or v.get("mandate",false) or v.has("mine") or (v.owner<0 and v.get("paid",false)) or v.has("picks"): return false
 	if v.owner==i or v.has("vote") or v.get("envoy_retry",0)>stamp: return false
 	if v.owner>=0 and Councils.protected(g,v,i): return false
 	if g.s.get("envoys",[]).any(func(q):return q.index==k): return false
@@ -102,7 +102,7 @@ func issue(g,i,k,stamp):
 		"roll":posmod(hash("%s/%d/%d"%[v.name,i,stamp]),9)-4}
 	g.s.envoys.append(q)
 	var dest=v.name if v.seen[0] else "an independent council" if v.owner<0 else "a rival council"
-	g.print_news("%s has sent %s to %s. Talks end %s. Follow the envoy on M."%[g.firm(i),q.delegate,dest,g.ui.when(q.leave)],true)
+	g.print_news("%s has sent %s to %s. Talks end %s. Check M for updates."%[g.firm(i),q.delegate,dest,g.ui.when(q.leave)],true)
 	return q
 
 func decide(g,q):
@@ -127,13 +127,13 @@ func decide(g,q):
 			q.outcome="The defense failed."
 			v.envoy_retry=g.now()+2*DAY
 			var place=v.name if v.seen[0] else "an uncharted village"
-			g.print_news("%s lost the defense at %s. Its flag is marked on M for two days."%[g.firm(i),place],true)
+			g.print_news("%s lost the defense at %s. "%[g.firm(i),place]+("Talks reopen in two days." if g.t.civic.has("estate") else "Its flag is marked on M for two days."),true)
 		else:
 			q.outcome="Partnership secured."
 			if g.request_type(v)=="plant": v.planted=3
 			g.settle_village(v,i)
 			if not v.seen[0]:
-				var news="%s signed with an uncharted village. Visit its flag to learn the terms."%g.firm(i)
+				var news="%s signed with an uncharted village. Discover the council to learn the terms."%g.firm(i)
 				g.co.main.story.wire.notice("NEW PARTNERSHIP",news)
 				g.print_news(news,true)
 	v.last_visit={"firm":i,"at":q.leave,"entry":v.entry,"outcome":q.outcome}

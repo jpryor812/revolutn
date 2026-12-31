@@ -38,6 +38,7 @@ func _ready() -> void:
 	if ResourceLoader.exists(TERRAIN_SCRIPT):
 		terrain = load(TERRAIN_SCRIPT).new()
 		terrain.name = "RanchTerrain"
+		terrain.local_only = get_meta("local_only",false)
 		add_child(terrain)
 	if ResourceLoader.exists(RANCH_MODEL):
 		ranch_buildings = load(RANCH_MODEL).instantiate()

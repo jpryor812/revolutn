@@ -38,6 +38,11 @@ func reset():
 	escorts.clear()
 	scouts.clear()
 	loaded=c
+	if m.standalone:
+		c.camps=[]
+		c.trails=[]
+		c.camp_target=0
+		return
 	trail=preload("res://scripts/town/trail_events.gd").new()
 	add_child(trail)
 	trail.setup(self)
@@ -229,6 +234,7 @@ func build(i):
 	m.company.scene.words(n,b.kind+"   •   Camp "+str(i+1)+("   •   "+("Cleared" if b.searched else "Search tent") if b.clear else ""),5.7,62.)
 
 func morning(day):
+	if m.standalone:return
 	if not c.has("camps"): return
 	if is_instance_valid(trail): trail.new_day(day)
 	var active=camps.filter(func(b):return not b.clear)
@@ -340,6 +346,7 @@ func away_events(home):
 
 func clock_tick():
 	union_check()
+	if m.standalone:return
 	if m.exploring and not m.survivor.dead:
 		away_events(at_home())
 	if m.day.prologue() or not m.exploring or m.day.clock.day!=m.day.FIRST_GARRISON-1 or m.day.clock.minute<360 or c.get("envoy",false): return
@@ -394,6 +401,7 @@ func move_scouts():
 			scouts.erase(k)
 
 func _process(dt):
+	if m.standalone:return
 	if not m.exploring or m.company.competition.mine.inside: return
 	if not is_same(c,loaded): reset()
 	move_scouts()
@@ -527,6 +535,9 @@ func target(kind):
 	return choices.pick_random()
 
 func defeat():
+	if m.standalone:
+		m.estate.breached()
+		return
 	var i=target("Army")
 	if i<0: return
 	var burned=0

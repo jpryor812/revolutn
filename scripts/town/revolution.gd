@@ -175,6 +175,9 @@ func record(i):
 		g.co.main.hud.toast("Achievement %d/%d   •   "%[count(0),25 if charter else 27]+", ".join(gained))
 	if not was and eligible(i): news("REVOLUTION WATCH",g.firm(i)+" has the achievements to declare. The campaign costs $100,000.")
 
+func home_defense():
+	return t.civic.has("estate")
+
 func pressure():
 	if not g or not g.active or not s.has("race") or s.won: return 0
 	return mini(4,int(count(0)/5))
@@ -205,10 +208,13 @@ func launch(i):
 		state.rival_commit=g.now()
 	var days=WARNING_DAYS if charter and i>0 else 3
 	state.attempt={"who":i,"end":g.now()+days*DAY,"exports":0,"convoy":false,"council":false,"camp":false,"gate":false,"wave":false}
+	if i==0 and home_defense():
+		# Allow the last battle through dawn even for an evening declaration.
+		state.attempt.end=(int(g.now()/DAY)+3+int(g.now()%DAY>=1320))*DAY+360
 	if charter and i>0:
 		news("PALACE CHALLENGE",g.firm(i)+" has committed $100,000. They need 22 of 25 points in seven days. You can still declare your own revolution in L → Republic.")
 		return
-	news("REVOLUTION DECLARED",g.firm(i)+" committed $100,000. Open L → Revolution. "+("Deliver a contract and capture the palace gate in the final 24 hours." if i==0 else "Complete two challenges in 72 hours to stop them."))
+	news("REVOLUTION DECLARED",g.firm(i)+" committed $100,000. Open L → Revolution. "+(("Complete an export and defend the plaza in the final 24 hours." if home_defense() else "Deliver a contract and capture the palace gate in the final 24 hours.") if i==0 else "Complete two challenges in 72 hours to stop them."))
 
 func response():
 	var a=state.attempt
@@ -233,7 +239,7 @@ func finish(success):
 	var i=int(state.attempt.who)
 	var attempt=state.attempt
 	state.attempt={}
-	if i==0: world.close_gate()
+	if i==0 and not home_defense(): world.close_gate()
 	if not success:
 		if charter and i>0:
 			state.last="%s failed at the palace with %d of 25 points. Another attempt costs $100,000."%[g.firm(i),count(i)]
@@ -247,7 +253,7 @@ func finish(success):
 		state.next_challenge=g.now()
 		var why="Two opposition challenges succeeded." if s.firms[i].cash>=0 else "The challenger ran out of cash."
 		if i==0:
-			why="The gate held." if not attempt.gate else ("No contract landed." if attempt.exports==0 else "The settlement fell or wages went unpaid.")
+			why=("The final defense failed." if home_defense() else "The gate held.") if not attempt.gate else ("No contract landed." if attempt.exports==0 else "The settlement fell or wages went unpaid.")
 		state.last=g.firm(i)+" failed. "+why+" The $100,000 is lost. 72 hours to regroup."
 		news("REVOLUTION FAILED",state.last)
 		return
@@ -295,6 +301,9 @@ func tick():
 			return
 		if a.who==0 and not a.wave and g.now()>=a.end-DAY:
 			a.wave=true
+			if home_defense():
+				news("FINAL WATCH","Hold the plaza through the last night of the revolution.")
+				return
 			world.open_gate()
 			news("PALACE GATE","Final day! Follow the red palace marker on M. Knock out the guard before the deadline.")
 	if state.get("checked",-1)==int(g.now()/15): return
@@ -539,7 +548,11 @@ func campaign():
 		if state.has("rival_challenge"):
 			var other=state.rival_challenge
 			out.append({"line":g.firm(other.who)+"   •   %d/25"%count(other.who),"value":"Assault "+g.ui.when(other.end)})
-		if a.who==0:
+		if a.who==0 and home_defense():
+			out.append({"say":"Keep wages paid. Deliver an export and defeat the final assault at home."})
+			out.append({"line":"Completed export","value":"Done" if a.exports else "L → Shipping"})
+			out.append({"line":"Final defense","value":"Held" if a.gate else "Day %d at 11 pm"%int((a.end-1380)/DAY)})
+		elif a.who==0:
 			out.append({"say":"Keep wages paid. Land a completed export during the campaign and capture the northern palace gate in the last 24 hours. The $100,000 is spent even if you fail."})
 			out.append({"line":"Completed export","value":"Done" if a.exports else "L → Shipping"})
 			out.append({"line":"Presidential gate","value":"Secured" if a.gate else ("Red marker on M" if a.wave else "Opens "+g.ui.when(a.end-DAY))})
@@ -556,7 +569,7 @@ func campaign():
 		out.append({"line":"Business value / $1,000,000","value":"$%d"%report.value})
 		out.append({"line":"Free cash / $100,000 • $%d reserved"%report.reserved,"value":"$%d"%report.cash})
 		out.append({"say":"Business value includes free cash, assets and 75 times average daily operating profit over the last five complete days.","size":12})
-		out.append({"say":"Earn 20 of 25 achievements, at least three in each group. Pay $100,000, deliver an export and secure the palace gate in the last day of your three-day campaign. Failed attempts lose the fund."})
+		out.append({"say":"Earn 20 of 25 achievements, at least three in each group. Pay $100,000, deliver an export and hold the plaza on the final night. Failed attempts lose the fund." if home_defense() else "Earn 20 of 25 achievements, at least three in each group. Pay $100,000, deliver an export and secure the palace gate in the last day of your three-day campaign. Failed attempts lose the fund."})
 		out.append({"say":"Active partner estates count toward trees. Only crates picked at home count toward the harvest goal. Each permanent mark grants 15 XP.","size":12})
 	else:
 		var report=finances(0)
@@ -580,7 +593,7 @@ func campaign():
 
 func confirm():
 	if barrier()!="": return
-	g.co.main.story.card.open(func():return {"title":"Declare independence?","who":"THE REVOLUTION FUND","text":"Spend $100,000 now. Within 72 hours, complete an export, cover payroll and capture the palace gate. Failure forfeits your fund and blocks a retry for 72 hours.","items":[{"text":"Commit $100,000 and declare","do":commit}],"close":"Keep preparing"})
+	g.co.main.story.card.open(func():return {"title":"Declare independence?","who":"THE REVOLUTION FUND","text":"Commit $100,000. Before dawn after the third watch, cover payroll, complete an export and hold the plaza on the final night. Failure costs the fund and delays a retry by three days." if home_defense() else "Spend $100,000 now. Within 72 hours, complete an export, cover payroll and capture the palace gate. Failure forfeits your fund and blocks a retry for 72 hours.","items":[{"text":"Commit $100,000 and declare","do":commit}],"close":"Keep preparing"})
 
 func commit():
 	g.co.main.story.card.close()
@@ -589,6 +602,7 @@ func commit():
 
 # Agents set out before the daily specialist discovery and before a village's first rival visit.
 func send_scout(key,i,arrival,person=""):
+	if home_defense(): return
 	if not state.has("scouts"): state.scouts=[]
 	if state.scouts.any(func(q):return q.key==key): return
 	var dest=g.place(key)

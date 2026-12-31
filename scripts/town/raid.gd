@@ -98,6 +98,9 @@ func begin(order: Dictionary,counter:=false,near:=false,resume: Dictionary={},ki
 		var n:=int(targets[id])
 		report.local[id]={"held":0,"stolen":0,"burned":0,"blasted":0}
 		var roles: Array=front.General.kinds(front.rules,sent,n)
+		if garrison and town.civic.has("estate") and not resume.has(id):
+			var special = world.main.estate.attackers(world.clock.day)
+			for i in mini(special.size(),roles.size()): roles[i]=special[i]
 		if counter or opening or (river and not garrison): roles.fill("rifle")
 		elif n>int(front.rules.simultaneous)/targets.size():
 			# Distribute specialists throughout the waves, including the first.
@@ -876,6 +879,9 @@ func _finish() -> void:
 	soldiers.clear()
 	if targets.has("ridge"): world.main.company.north.alarm=false
 	if targets.has("port"): town.set_alarm(false)
+	if garrison and town.civic.has("estate"):
+		# A thief can escape with cargo while the flag is still safe.
+		report.plaza_held = not town.civic.estate.failed
 	over.emit(report)
 
 # ---------------------------------------------------------------- saving

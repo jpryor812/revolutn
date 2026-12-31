@@ -192,6 +192,9 @@ func build(act:Callable) -> Control:
 func savings(available:int) -> String:
 	var quests:Node=story.main.campaign.quests
 	if available<0: return "Payroll short by $%d. Prioritize quick sales before spending on upgrades."%(-available)
+	if story.main.standalone:
+		var step = t.Freight.instruction(t)
+		return step if step!="" else "Check M → Watch before the raid. Assign extra guards or invest in fortifications."
 	if not quests.done("alcazar") and not quests._house_ready() and quests.bill()>0:
 		var cost:int=quests.bill()
 		return "Family cottage  •  Hale sells the missing supplies for $%d. %s"%[cost,"Covered after wages." if available>=cost else "$%d still needed."%(cost-available)]
@@ -416,7 +419,7 @@ func payroll(box:VBoxContainer) -> void:
 	var guide:=panel(box,P.FORM,14)
 	label(guide,"Where the next dollar helps",19,GREEN,true)
 	label(guide,"Trees bear every %s. Add a farmer if ripe fruit waits on trees or crates sit on the ground. Guards protect stock. Check for idle staff after new residents join. Workers train on the job. Changing roles preserves their progress in each trade."%Town.span(t.grow_minutes()),16,P.INK,false,true)
-	label(guide,"Save $100 for Canela to travel faster, expand the field when space runs out, or buy ships in L → Fleet to reach distant buyers. Spend spare cash on dividends in L to boost happiness.",16,P.INK,false,true)
+	label(guide,"Assign a farmer to a cart to reach the dock. Buy ships in Fleet to serve more ports. M opens scouting, partners and watch assignments." if story.main.standalone else "Save $100 for Canela to travel faster, expand the field when space runs out, or buy ships in L → Fleet to reach distant buyers. Spend spare cash on dividends in L to boost happiness.",16,P.INK,false,true)
 	if story.main.company.s.signed: label(guide,"Capital crew rates shown. San Plátano separately owes $%d from the same cash box. K opens its payroll."%story.main.company.payroll_due(),15,RED,false,true)
 
 func column(gap:int) -> VBoxContainer:

@@ -43,6 +43,7 @@ func steps() -> Array:
 	var t: RefCounted = main.town_world.town
 	var s: Node = main.story
 	var d: Node = main.day
+	if main.standalone: return [main.estate.objective()]
 	var out: Array = []
 	if not t.civic.accepted:
 		return [["elder",false,"Follow the diamond up the road. E talks to Doña Remedios in the plaza.", VL.at(VL.ELDER)]]
@@ -154,7 +155,7 @@ func text() -> String:
 func _show() -> void:
 	var p: Node3D = main.survivor
 	var held: String = main.story.hold_reason()
-	if main.day.imminent(): held="%d min   •   "%ceili(main.day.next_march()-main.day.clock.minute)+main.company.front.warning(main.company.front.day_plan())
+	if main.day.imminent() and not main.standalone: held="%d min   •   "%ceili(main.day.next_march()-main.day.clock.minute)+main.company.front.warning(main.company.front.day_plan())
 	if main.day.first_due >= 0 and not main.day.raided:
 		var left := ceili(maxf(0,main.day.first_due+main.day.FIRST_WALK-main.day.clock.minute))
 		held = "Soldiers arrive in %s   •   L journal" % ("1 hour" if left >= 60 else "%d min" % left)

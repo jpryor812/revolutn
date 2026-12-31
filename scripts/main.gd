@@ -1,5 +1,7 @@
 extends Node3D
 
+@export var standalone := false
+var estate: Node
 const TITLE_COLOR := Color("f5f1d9")
 var expedition=preload("res://scripts/town/expedition.gd").new()
 var nights=preload("res://scripts/town/night_watch.gd").new()
@@ -58,8 +60,15 @@ var world: Node3D
 var graybox: Node3D  # whole-map gray-box (scripts/world/map_graybox.gd)
 
 func _ready() -> void:
+	if standalone:
+		get_window().title = "Banana Company • Village Defense"
+		if save_path == SaveGame.DEFAULT_PATH:
+			save_path = "user://saves/village_defense.json"
+		estate = preload("res://scripts/estate/village.gd").new()
+		add_child(estate)
 	_build_lighting()
 	world = load("res://scenes/world/world.tscn").instantiate()
+	if standalone: world.set_meta("local_only",true)
 	add_child(world)
 	if include_prototype_map:
 		graybox = load("res://scripts/world/map_graybox.gd").new()
@@ -137,7 +146,7 @@ func _ready() -> void:
 				overview.fov = 60
 				overview.position = Vector3(v[0], v[1], v[2])
 				overview.look_at(Vector3(v[3], v[4], v[5]))
-	print("VILLAGE ready | Enter: explore | Tab: manage | F: photo mode | N: dusk")
+	print("VILLAGE DEFENSE ready | Enter to take command | M for the village desk" if standalone else "VILLAGE ready | Enter: explore | Tab: manage | F: photo mode | N: dusk")
 
 func _build_camera() -> void:
 	overview = Camera3D.new()
@@ -253,7 +262,7 @@ func _build_interface() -> void:
 	plaque.add_child(title_group)
 	title_group.add_child(_label("THE REPUBLIC OF PLATANERA  /  1910", 12, Color("d8ecad")))
 	title_group.add_child(_label("BANANA COMPANY", 46, Color("ffda65")))
-	title_group.add_child(_label("Honest fruit. Questionable management.", 18))
+	title_group.add_child(_label("Village defense   /   Grow by day. Hold the plaza by night." if standalone else "Honest fruit. Questionable management.", 18))
 	for input in [founder,firm]:
 		input.placeholder_text = "Founder name  ·  J. Peel" if input == founder else "Company name  ·  Banana Company"
 		input.max_length = 22 if input == founder else 32
@@ -276,7 +285,7 @@ func _build_interface() -> void:
 	bottom.add_theme_constant_override("separation", 12)
 	root.add_child(bottom)
 	var button := Button.new()
-	button.text = "STEP ASHORE     ↗"
+	button.text = "TAKE COMMAND    •    $100" if standalone else "STEP ASHORE     ↗"
 	button.focus_mode = Control.FOCUS_NONE
 	button.custom_minimum_size = Vector2(260, 48)
 	button.add_theme_font_size_override("font_size", 15)
@@ -304,7 +313,7 @@ func _build_interface() -> void:
 			_enter_settlement())
 		bottom.position.y -= 60
 		bottom.add_child(resume)
-	hint_label = _label("ENTER   Step ashore     /     TAB   Manage in game", 12)
+	hint_label = _label("ENTER   Buy the field     /     M   Village desk" if standalone else "ENTER   Step ashore     /     TAB   Manage in game", 12)
 	bottom.add_child(hint_label)
 	var corner := VBoxContainer.new()
 	corner.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -312,7 +321,7 @@ func _build_interface() -> void:
 	corner.add_theme_constant_override("separation", 5)
 	root.add_child(corner)
 	corner.add_child(_label("DAY 1    /    THE BANANA FIELD", 14))
-	corner.add_child(_label("$1,000 and a moustache.", 12, Color("dce6d5")))
+	corner.add_child(_label("$1,000   /   First raid at 11 pm" if standalone else "$1,000 and a moustache.", 12, Color("dce6d5")))
 
 func _enter_settlement() -> void:
 	if not survivor or exploring:
@@ -334,6 +343,7 @@ func _enter_settlement() -> void:
 	hint_label.text = "WASD  move  ·  SHIFT  sprint  ·  SPACE  jump  ·  B  build  ·  TAB  manage"
 	interface.hide()
 	hud.show()
+	if standalone and not _loaded_save: estate.begin()
 
 func _notification(what:int) -> void:
 	if what in [NOTIFICATION_PAUSED,NOTIFICATION_UNPAUSED] and is_node_ready():
@@ -390,7 +400,7 @@ func _pause_card() -> Dictionary:
 				story.card.close()
 				load_settlement()},
 			{"rule":true},
-			{"say":"Tab opens your office. Select workers, land and buildings on the map. Explore on foot to lift the clouds."},
+			{"say":"M opens the village desk. L opens the ledger. T advances to the next event. Expect a raid at 11 pm every night." if standalone else "Tab opens your office. Select workers, land and buildings on the map. Explore on foot to lift the clouds."},
 			{"say":"WASD pans the map. Q and E turn it. Scroll to zoom. Space pauses. 0 runs at half speed. Keys 1, 2 and 3 run at 1×, 2× and 4×. T simulates to the next event at 16×. Tap again to stop."}],
 		"close":"Back to the village"}
 
@@ -430,7 +440,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_M:
 				if exploring and not survivor.dead and not (build_mode and build_mode.enabled): _open_map()
 			KEY_G:
-				if exploring and survivor.active and not survivor.dead:
+				if exploring and not standalone and survivor.active and not survivor.dead:
 					if town_world.carried>0 and company.s.horse and not expedition.at_home() and not town_world.town.civic.has("pack_eta"):
 						expedition.dispatch_pack()
 					else: company.mount(not company.riding)
@@ -455,12 +465,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_F5:
 				if exploring: save_settlement("Saved")
 			KEY_F9:
-				if not exploring and SaveGame.exists(save_path): _enter_settlement()
 				load_settlement()
+				if not exploring and _loaded_save: _enter_settlement()
 			KEY_F8:
 				if exploring: load_morning()
 			KEY_Y:
-				if exploring and not story.card.is_open: campaign.fast_travel("Puerto Platanera")
+				if exploring and not standalone and not story.card.is_open: campaign.fast_travel("Puerto Platanera")
 
 ## Cable office news as a line on the screen: signings, sailings, landings, payments, rot.
 func _on_trade_news(kind: String, info: Dictionary) -> void:
@@ -485,6 +495,9 @@ func _open_heroes() -> void:
 
 ## M: the map of the republic (fog of war) once the rival companies have arrived.
 func _open_map() -> void:
+	if standalone:
+		estate.open_desk()
+		return
 	if company.competition.active: company.competition.ui.show("Map")
 	else:
 		day.stop_waiting()
@@ -694,6 +707,7 @@ func _build_day() -> void:
 	nights.setup(self)
 	add_child(expedition)
 	expedition.setup(self)
+	if standalone: estate.setup(self)
 	updates = load("res://scripts/ui/daily_updates.gd").new()
 	hud.add_child(updates)
 	updates.setup(self)
@@ -714,6 +728,7 @@ func _build_day() -> void:
 func _come_ashore() -> void:
 	await get_tree().physics_frame
 	await get_tree().physics_frame
+	if standalone: return
 	if "--at-plaza" in OS.get_cmdline_user_args() or _loaded_save:
 		return
 	survivor.global_position = town_world.pier_end()
@@ -737,6 +752,7 @@ func _apply_daylight(f: float) -> void:
 		if absf(minute-_last_light_minute)<.1: return
 		_last_light_minute=minute
 		world.set_daylight(f)
+		if standalone: estate.lanterns.update(self,f)
 		return
 	var env := world_environment.environment
 	var sky_mat: ProceduralSkyMaterial = env.sky.sky_material
@@ -907,5 +923,6 @@ func load_settlement(quiet := false) -> void:
 		survivor.global_position = spot
 		survivor.velocity = Vector3.ZERO
 	company.competition.mine.resume()
+	if standalone: estate.restored()
 	if not quiet:
 		hud.toast("Loaded save from %s" % String(data.get("saved_at", "?")).replace("T", " "))

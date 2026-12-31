@@ -162,14 +162,15 @@ func roster() -> Array:
 func specialists(items:Array) -> void:
 	if s.back>0: items.append(row("Unpaid salaries   $%d"%s.back,"Personal perks pause until you pay. Company training stays.",[btn("Pay now",game.settle_back,game.t.money<s.back)]))
 	var list:=roster()
-	if list.is_empty(): items.append(text("Nobody found yet. Explore the outposts to meet specialists."))
+	if list.is_empty(): items.append(text("No candidates yet." if game.t.civic.has("estate") else "Nobody found yet. Explore the outposts to meet specialists."))
 	else: items.append({"custom":table.bind(list)})
 	var hidden:=0
 	for k in game.POSTS.size():
 		if game.at_post(k).is_empty(): continue
 		if game.visited(k): items.append(line("Outpost   •   "+game.POSTS[k],"Someone is waiting   •   %d m away"%roundi(game.co.here.distance_to(game.place(game.post_key(k))))))
 		else: hidden+=1
-	if hidden>0: items.append(text("Word in town: %d specialist%s at outposts off the north road. Explore to find them."%[hidden," is" if hidden==1 else "s are"]))
+	if hidden>0 and game.t.civic.has("estate"): items.append(text("Open M → Scouts to find another specialist. You can make three pitches each day."))
+	elif hidden>0: items.append(text("Word in town: %d specialist%s at outposts off the north road. Explore to find them."%[hidden," is" if hidden==1 else "s are"]))
 	var embassy:=Rules.embassy_problem(game.t)
 	if embassy=="Open": items.append(line("Embassy desk","Open   •   +3 recruiting points"))
 	else:

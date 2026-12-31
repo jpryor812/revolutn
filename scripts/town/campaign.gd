@@ -278,7 +278,7 @@ func settlement_rows(view:="Settlement") -> Array:
 		if view=="Defense":
 			items.append({"band":"Next raid   /   "+main.day.countdown()})
 			items.append({"text":"Guard assignments","do":open_tab.bind("Hiring")})
-			if not co.front.state.held.is_empty(): items.append({"text":"Missing residents • "+str(co.front.state.held.size()),"do":co.ui.show.bind(co.front.board)})
+			if not co.front.state.held.is_empty(): items.append({"text":"Missing residents • "+str(co.front.state.held.size()),"do":main.estate.open_desk.bind("Watch") if main.standalone else co.ui.show.bind(co.front.board)})
 		else:
 			items.append({"text":"Dividends","do":show_hall})
 			community.request_rows(items)
@@ -293,10 +293,10 @@ func settlement_rows(view:="Settlement") -> Array:
 	if warning: items.append({"say":"Fix "+", ".join(needs)+" within "+Paper.span(maxf(0,left))+" or one resident leaves.","color":Paper.LABEL_RED})
 	items.append({"custom":settlement_board})
 	items.append({"row":"Village services","buttons":[{"text":"Dividends","do":show_hall},{"text":"Wardrobe","do":wardrobe}]})
-	var cd:String=main.day.countdown()
+	var cd:String=main.estate.forecast() if main.standalone else main.day.countdown()
 	items.append({"text":"Guard assignments","do":open_tab.bind("Hiring")})
 	items.append({"band":"Home defense"+("   /   "+cd if cd!="" else "   /   Next attack follows the first export payment")})
-	if not co.front.state.held.is_empty(): items.append({"text":"Missing residents • "+str(co.front.state.held.size()),"do":co.ui.show.bind(co.front.board)})
+	if not co.front.state.held.is_empty(): items.append({"text":"Missing residents • "+str(co.front.state.held.size()),"do":main.estate.open_desk.bind("Watch") if main.standalone else co.ui.show.bind(co.front.board)})
 	town.Shops.rows(town,items)
 	var league=co.competition
 	if league.active:
@@ -304,7 +304,7 @@ func settlement_rows(view:="Settlement") -> Array:
 		for k in league.s.villages.size():
 			var v:Dictionary=league.s.villages[k]
 			if v.owner!=0: continue
-			items.append({"village":v.name,"note":"Partner • +1 slot, %d%% share"%(v.get("rate",0) if v.get("rate",0) else town.trade.partner_percent()),"build":league.ui.show.bind("Council",k),"button":"View"})
+			items.append({"village":v.name,"note":"Partner • +1 slot, %d%% share"%(v.get("rate",0) if v.get("rate",0) else town.trade.partner_percent()),"build":main.estate.open_desk.bind("Partners") if main.standalone else league.ui.show.bind("Council",k),"button":"View"})
 			if v.has("picks"): items.append({"say":"People here are ready to move to your town. View to choose who comes.","color":Paper.LABEL_GREEN})
 			if v.get("trouble","")!="": items.append({"say":v.trouble+" • Respond by Day "+str(v.since+3),"color":Paper.LABEL_RED})
 	return items
@@ -348,6 +348,7 @@ func lab_rows() -> Array:
 		return items
 	if not town.facility("research_bench") and not c.get("legacy_lab",false):
 		items.append({"row":"Research paused • build a bench, then staff Botany","buttons":[main.management.panel.Production.build(self,"research_bench")]})
+	if main.standalone: items.append(main.estate.funding_row())
 	league.ui.lab(items)
 	return items
 
@@ -371,6 +372,7 @@ func journal_map() -> void:
 ## Opens the journal on one tab: over the map if the overhead view is up, on foot otherwise.
 ## Fast travel: every settlement you hold, and every village you've won over.
 func travel_spots() -> Array:
+	if main.standalone: return []
 	var co=main.company
 	var spots:Array=[]
 	for site in co.front.sites.values():
@@ -438,11 +440,11 @@ func book() -> Dictionary:
 	var panel=main.management.panel
 	var current_group=panel.group_of(section)
 	for group in panel.GROUPS:
-		tabs.append({"text":group,"on":group==current_group,"do":switch_tab.bind(panel.GROUPS[group][0])})
+		tabs.append({"text":group,"on":group==current_group,"do":main.estate.open_desk if main.standalone and group=="Republic" else switch_tab.bind(panel.GROUPS[group][0])})
 	items.append({"row":"","buttons":tabs})
 	tabs=[]
 	for title in panel.GROUPS[current_group]+["Skills"]:
-		tabs.append({"text":panel.CAPTIONS.get(title,title),"on":section==title,"do":switch_tab.bind(title)})
+		tabs.append({"text":"Village desk" if main.standalone and title=="Missions" else panel.CAPTIONS.get(title,title),"on":section==title,"do":main.estate.open_desk if main.standalone and title=="Missions" else switch_tab.bind(title)})
 	tabs.append({"text":"Map","do":map_action.bind("map"),"tip":"Inspect buildings • B builds • Space toggles pause • Tab returns to your character"})
 	items.append({"row":"","buttons":tabs})
 	match section:
@@ -565,7 +567,7 @@ func sheet(title: String,items: Array) -> Dictionary:
 
 func guide() -> void:
 	main.story.card.open(func(): return sheet("Field guide",[
-		{"say":"Tab opens the live map. L toggles the journal. Space pauses or resumes. Press 0 for half speed. Walk into the clouds on foot to chart new land. T speeds time toward the next event."},
+		{"say":"M opens your village desk. Send a scout, request a partnership or prepare the watch. Protect the plaza at 11 pm each night." if main.standalone else "Tab opens the live map. L toggles the journal. Space pauses or resumes. Press 0 for half speed. Walk into the clouds on foot to chart new land. T speeds time toward the next event."},
 		{"say":"Trees produce a crate every six hours. Each active farmer level cuts ten minutes, down to two hours. White timers show hours and minutes left. Green checks mean ripe. Farmers bring crates to your warehouse. A vehicle and driver are required to reach the dock."},
 		{"say":"Hold E by a vacant mound with a crate, reserve one in L, or store it in a warehouse for export. A farmer plants reserved crates automatically. Saplings follow the same timer. Level 3 farmers can cross two crates to grow Sun Gold."},
 		{"say":"L → Hiring hires farmers, who harvest fruit or drive a dock route. Salespeople raise prices. A larger office opens new ports. Pay the first day on hire, then $4 plus $2 per job level at 11:59 pm. L → Shipping shows what will sell."},
@@ -770,6 +772,7 @@ func export_hint()->String:
 	return "Explore inland now for specialists, friendly villages, soldiers to drive away and new citizens."
 
 func lesson() -> String:
+	if main.standalone: return main.estate.hint()
 	if c.get("charter",false) and not town.trade.contracts.any(func(o):return o.state=="done"):
 		var step:String=town.Freight.instruction(town)
 		if step!="": return step
@@ -890,7 +893,12 @@ func harvest_controls(items:Array) -> void:
 	var tip:="Replant sends crates to storage for farmers until all plots are filled. Surplus goes to the dock. Selecting a route enables delivery and clears manual reserves."
 	items.append({"row":"Harvest destination","tag":"%d queued"%town.suckers,"buttons":[{"text":"Dock","tip":tip,"on":not grow,"width":120.,"do":town.route_harvest.bind(false)},{"text":"Replant","tip":tip,"on":grow,"width":120.,"do":town.route_harvest.bind(true)}]})
 	band(items,"03    Growth    /    %d of %d plots   •   %d crates per mature day"%[n,town.capacity(),floori(n*1440.*town.yield_size()/town.grow_minutes())],"Plants")
-	items.append({"row":"Field & transport","buttons":[{"text":"Plant on map","width":148.,"do":map_action.bind("field")},{"text":"Buy Canela   $%d"%town.price("donkey") if not main.company.s.horse else "Canela owned","width":176.,"off":main.company.s.horse or town.money<town.price("donkey")+town.wages_due(),"do":main.company.purchase.bind(true)}]})
+	var field_actions = [{"text":"Plant on map","width":148.,"do":map_action.bind("field")}]
+	if main.standalone:
+		field_actions.append({"text":"Manage transport","do":open_tab.bind("Logistics")})
+	else:
+		field_actions.append({"text":"Buy Canela   $%d"%town.price("donkey") if not main.company.s.horse else "Canela owned","width":176.,"off":main.company.s.horse or town.money<town.price("donkey")+town.wages_due(),"do":main.company.purchase.bind(true)})
+	items.append({"row":"Field & transport","buttons":field_actions})
 	for action in main.story._sucker_items():
 		action.tip=action.get("note","")
 		action.erase("note")

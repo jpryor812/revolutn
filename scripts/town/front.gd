@@ -93,6 +93,7 @@ func deployed(id: String) -> bool:
 	return raid.active and raid.targets.has(id)
 
 func strength(day: int) -> int:
+	if co.home.civic.has("estate"): return main.estate.strength(day)
 	var reduction=3*co.home.perk("resist")
 	if co.home.learned(34) and General.garrison_day(day):reduction+=co.home.trade.sharing()
 	return maxi(0,General.total(rules,day,mode)-reduction)+(int(main.town_world.town.civic.get("anger",0)) if General.garrison_day(day) else 0)
@@ -103,7 +104,7 @@ func total(plan: Dictionary) -> int:
 	return sum
 
 func plan(day: int,night:=false) -> Dictionary:
-	if night or co.competition.won or not General.garrison_day(day): return {}
+	if night or co.competition.won or (not co.home.civic.has("estate") and not General.garrison_day(day)): return {}
 	return {"port":strength(day)}
 
 func day_plan() -> Dictionary:
@@ -111,14 +112,16 @@ func day_plan() -> Dictionary:
 	if main.day.imminent() and main.day.is_river(): return {"port":main.day.skirmish_size()}
 	return plan(clock.day) if main.day.last_garrison!=clock.day else {}
 
+func estimate(n:int) -> String:
+	if mode=="Easy": return str(n)
+	var margin:=ceili(n*float(rules.estimate_margin))
+	return "%d–%d"%[maxi(1,n-margin),n+margin]
+
 func warning(order: Dictionary,detail:=false) -> String:
 	var lines:=PackedStringArray()
 	for id in order:
 		var n:=int(order[id])
-		var count:=str(n)
-		if mode!="Easy":
-			var margin:=ceili(n*float(rules.estimate_margin))
-			count="%d–%d"%[maxi(1,n-margin),n+margin]
+		var count:=estimate(n)
 		var text: String=sites[id].title+"  "+count
 		if detail:
 			var types:=General.kinds(rules,total(order),n)
@@ -129,6 +132,7 @@ func warning(order: Dictionary,detail:=false) -> String:
 
 func wire(detail:=false) -> String:
 	if co.competition.won: return "Free republic • No more collections."
+	if co.home.civic.has("estate"): return main.estate.forecast()
 	if main.day.imminent() and main.day.is_river():
 		return "Attack within 30 minutes   •   Nobody is watching the dock" if co.home.lookout("dock").is_empty() else "Boats on the river!   •   "+warning(day_plan())
 	if main.day.countdown()=="": return "Next attack unknown   •   Search fallen soldiers for their orders."
@@ -227,6 +231,9 @@ func alert() -> String:
 		var r: Dictionary=state.sites[id]
 		if r.hold>0: return "%s   •   Flag falls in %ds! Reach the plaza or revive a guard"%[sites[id].title,ceili(rules.hold_seconds[id]-r.hold)]
 	if raid.retake: return "Reclaim San Plátano   •   Clear the garrison and raise the flag"
+	if co.home.civic.has("estate"):
+		if raid.retreating: return "Plaza lost   •   Soldiers withdrawing"
+		return "%s   •   %d left   •   Hold the flag"%["Dock" if raid.river else "North road",raid.remaining("port")]
 	var info:=PackedStringArray()
 	for id in raid.targets:
 		info.append("%s %d"%[sites[id].title,raid.remaining(id)])
@@ -320,12 +327,16 @@ func hold(id: String,p: Dictionary) -> void:
 		p.post=-1
 		if id=="ridge" and co.s.manager==t.people.find(p): co.s.manager=-1
 		status(id,p,"held")
-	log_event(p.name+" held by the General • L for rescue")
+	log_event(p.name+" held by the General"+(" • M → Watch" if co.home.civic.has("estate") else " • L for rescue"))
 
 func _process(_dt:float) -> void:
 	if not main or not main.exploring or state.is_empty() or lost or raid.active or co.card.is_open: return
 	var missing=state.held.values().filter(func(row):return row.get("unread",false))
 	if missing.is_empty(): return
+	if co.home.civic.has("estate"):
+		for row in missing: row.unread=false
+		co.note("Captured • "+", ".join(missing.map(func(row):return row.name))+" • M → Watch for recovery")
+		return
 	var items=[]
 	for row in missing:
 		row.unread=false
@@ -386,7 +397,7 @@ func track_exchange() -> void:
 	co.card.close()
 
 func rescue(uid: String) -> void:
-	if mode=="Hard" or state.held.get(uid,{}).has("camp") or not state.held.has(uid) or not co.near(exchange_at(),9.): return
+	if mode=="Hard" or state.held.get(uid,{}).has("camp") or not state.held.has(uid) or (not co.home.civic.has("estate") and not co.near(exchange_at(),9.)): return
 	if co.home.money<int(rules.rescue_fee): return
 	co.home.book(-int(rules.rescue_fee),"mishap","Prisoner exchange")
 	release(uid)
@@ -424,7 +435,7 @@ func relinquish(s: Dictionary,escaped: bool) -> void:
 	var p: Dictionary=sites[s.site].town.person(uid)
 	if escaped:
 		hold(s.site,p)
-		if mode=="Hard":   # nobody sells prisoners back on Hard, so there's a camp to raid instead
+		if mode=="Hard" and not co.home.civic.has("estate"):   # nobody sells prisoners back on Hard, so there's a camp to raid instead
 			var i:int=main.expedition.target("Army")
 			if i>=0: state.held[uid].camp=i
 		raid.report.local[s.site].held+=1

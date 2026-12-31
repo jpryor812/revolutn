@@ -40,6 +40,7 @@ func flag(marker,k,i):
 	D.signpost(sign,INITIALS[i],Vector3(0,0,.04),.008,42.)
 
 func _physics_process(dt):
+	if g and g.co.main.standalone:return
 	if not g or not g.active or not g.co.main.exploring:
 		if actors:reset()
 		return

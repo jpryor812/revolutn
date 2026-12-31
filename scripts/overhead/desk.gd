@@ -25,7 +25,7 @@ var tips := {
 	"Crew": "Who works where. Hover a job to see what they'd do.",
 	"Field": "The banana field: plant, reserve crates, see what ripens.",
 	"Warehouse": "Crates in store, and how long before the oldest turns brown.",
-	"Cart": "The horse cart to the pier. Four times what one person carries.",
+	"Cart": "Check transport between the warehouse and the dock. Assign a farmer to each vehicle in Logistics.",
 	"Cables": "Telegrams from buyers abroad. Sign contracts, pick the next port, buy improvements.",
 	"Journal": "Shipping, settlement services, recruiting and skills.",
 	"Build": "Towers, walls, beds. The General's rocket men aim at whatever you build.",
@@ -68,7 +68,8 @@ func setup(controller: CanvasLayer) -> void:
 	var bottom := bar(PRESET_BOTTOM_WIDE,-68,68)
 	for item in ["Books","Field","Warehouse","Cart"]:
 		button(bottom,item,office.inspect.bind(item))
-	button(bottom,"Company",func(): office.main.company.ui.show(office.main.company.ui.hub))
+	if office.main.standalone: button(bottom,"Village   M",office.main._open_map)
+	else: button(bottom,"Company",func(): office.main.company.ui.show(office.main.company.ui.hub))
 	button(bottom,"Journal",office.toggle_panel)
 	button(bottom,"Build",func(): office.set_build(not office.building))
 	var hint := Label.new()
@@ -250,7 +251,7 @@ func refresh() -> void:
 		if not office.build.target.is_empty() and office.build.target.reason != "":
 			text += "   ·   " + office.build.target.reason
 	if Time.get_ticks_msec() < office.expires and office.note != "": text = office.note
-	if text == "": text = "Explore on foot to uncover the map"
+	if text == "": text = "M   Village desk" if office.main.standalone else "Explore on foot to uncover the map"
 	if office.main.day.first_due >= 0 and not office.main.day.raided:
 		text = "Soldiers here in %d game min   /   " % ceili(office.main.day.first_due+office.main.day.FIRST_WALK-office.main.day.clock.minute) + text
 	status.text = ("PAUSED     /     " if office.speed == 0 else "") + text

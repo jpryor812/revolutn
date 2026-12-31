@@ -901,6 +901,7 @@ const HOME_STOCK = ["store","ship","hands","loose","cart","rig"]
 # A crate earmarked at the dock remains in the warehouse account until dispatch.
 func in_storage(x:Dictionary) -> bool:
 	if x.at=="store": return true
+	if civic.has("estate") and x.get("reserved","")=="seed" and x.at=="hands": return false
 	if not civic.get("charter",false): return x.get("reserved","")=="store"
 	return x.at in ["ship","cart","rig"] or (x.at=="hands" and (x.by!="you" or x.get("reserved","")!=""))
 
@@ -1146,7 +1147,12 @@ func tend(i: int) -> bool:
 # Seed fruit can go directly from the opening grove to the two empty mounds.
 # It cannot enter storage, be sold or be loaded onto a ship without a warehouse.
 func seed_pick() -> bool:
-	return storage_limit()==0 and not civic.get("shipping",false) and plants().size()<16 and plot_owned
+	if not plot_owned or storage_limit()!=0 or plants().size()>=16: return false
+	if not civic.has("estate"): return not civic.get("shipping",false)
+	# Several farmers can arrive at different ripe trees in the same frame.
+	# Reserve each empty mound once, including picked fruit en route to it.
+	var in_transit:=crates.filter(func(x):return x.at in ["hands","loose"] and x.get("reserved","")=="seed").size()
+	return plants().size()+suckers+in_transit<16
 
 func daily_potential() -> float:
 	return plants().size()*yield_size()*1440./grow_minutes()

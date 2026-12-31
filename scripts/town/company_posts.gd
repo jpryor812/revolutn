@@ -40,6 +40,7 @@ func _physics_process(dt):
 		row.worker.position=row.start.lerp(row.end,smoothstep(1.,5.,row.time)-smoothstep(7.,11.,row.time))
 
 func _process(dt):
+	if g and g.co.main.standalone:return
 	if not g or not g.active or not g.co.main.exploring:return
 	timer-=dt
 	if timer>0:return

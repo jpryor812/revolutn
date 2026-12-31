@@ -1,10 +1,6 @@
-# Banana Company
+# Banana Company · Village Defense
 
-Start with $1,000, fourteen surviving trees and a schooner in the Republic of Platanera, 1910. Defend the grove, build a settlement and follow competing companies into the jungle. A rival can already be at the negotiating table when you reach a new village.
-
-Read the [exploration and company notes](docs/CHARTER.md) for the changes, save policy, verification and known limitations.
-
-See the [current player interaction guide](docs/INTERACTION_GUIDE.md) for controls, quests, trade, partnerships and combat.
+Run the company from Puerto Platanera. Manage the farm, build the village and defend the plaza every night. Scouts find specialists and partner villages. The entire campaign, including independence, can be completed at home.
 
 ## Play on Mac
 
@@ -12,7 +8,38 @@ See the [current player interaction guide](docs/INTERACTION_GUIDE.md) for contro
 cd ~/Downloads/revolutn && zsh "Play Banana Company.command"
 ```
 
-Double-click **Play Banana Company.command** in Finder. The launcher uses the Godot 4.7.2 app in Downloads or Applications. You can also open this folder’s **project.godot** in Godot and run the main scene with F5.
+You can also double-click **Play Banana Company.command** in Finder. Both launchers look for Godot 4.7.2 in Downloads or Applications. In the editor, F5 starts Village Defense.
+
+Choose your founder, company and difficulty. **Take Command** buys the village for $100 out of $1,000. You start at 6 am with $900, 12 employees, five each of wood, metal and stone, a schooner and a loaded revolver. The game pauses on the village desk.
+
+## Your first day
+
+1. In **Today**, use **Buy 7 wood**, then **Build Small warehouse** and place it on open ground. Your farmers start with 14 trees and replant the two empty sites. Storage starts at zero. A small warehouse holds 80 crates.
+2. Buy the $300 donkey cart and assign a farmer to **Warehouse → Dock**. Keep farmers in the grove. Click any stage of the diagram to manage it. In **Shipping**, sign the 20-crate Havana contract. Once the shipment returns, its $125 payment posts at the 11:59 pm close. Check **Accounts** for seven days of receipts, costs and investments.
+3. Open **M → Scouts**. Pay $25 to send one guide per day. In four game hours, review your contact under **Partners** or pitch a specialist with **K**. Rivals can secure villages before you find them. Fund local works and offer a better share to challenge an incumbent.
+4. In **Partners**, send a council the requested supplies before the warning. Hold your own plaza that night to secure the partnership. A first pledge brings the attack up to at least eight soldiers. Invite volunteers, then assign transport in **Logistics** to collect that farm’s crates.
+5. Check **Watch** to assign guards and build fortifications. The first attack comes down the north road at 11 pm. The next comes from the dock. The approaches alternate, with a larger force every third night. Expect an hour’s warning, or more with the right partners. Red lanterns mark the threatened approach. Losing the flag costs up to two trees and cancels the pending pledge. Cargo theft is recorded separately.
+6. **Tab** returns to third person. Left click fires, **R** reloads, **X** takes cover and **H** eats a banana to heal. Press **E** to man a turret. With no crate in hand, press **R** beside it to transfer six rounds. Afterward, **Z** at the plaza or a bed opens rest options.
+
+**M** opens the village desk, **L** opens the business journal and **B** builds. In management, **Space** pauses and **1**, **2**, **3** select normal, double or quadruple speed. Press **T** for 16× time to the scout report, warning or dawn. Press it again to stop. At the warning, **T** skips the remaining preparations. Combat starts at normal speed.
+
+Build a research bench and assign a botanist to develop new varieties. The lab can buy an extra day of research for $100 once per day. Track independence under **Accounts → Revolution**. Earn 20 of 25 marks, at least three in each category, reach $1,000,000 in business value and reserve $100,000 in free cash. After declaring, cover payroll, complete an export and hold the plaza on the final night.
+
+**F5** saves, **F9** loads and **F8** restores the daily checkpoint. Village Defense uses `user://saves/village_defense.json` and `user://saves/village_defense_morning.json`. Exploration uses separate files in the same Godot data directory. Graphics settings are shared.
+
+Run the standalone checks in a disposable copy with `zsh tools/check_charter.zsh village_defense village_supply village_progress village_calendar`. The progression check stages a late-game company and resolves combat programmatically.
+
+## Play the exploration campaign
+
+```sh
+cd ~/Downloads/revolutn && zsh "Play Exploration.command"
+```
+
+Start with $1,000, fourteen surviving trees and a schooner in the Republic of Platanera, 1910. Defend the grove, build a settlement and follow competing companies into the jungle. A rival can already be at the negotiating table when you reach a new village.
+
+Read the [exploration and company notes](docs/CHARTER.md) for the changes, save policy, verification and known limitations.
+
+See the [current player interaction guide](docs/INTERACTION_GUIDE.md) for controls, quests, trade, partnerships and combat.
 
 Enter your founder and company names, pick a difficulty and choose **Step Ashore** or press Enter for a fresh start. **Resume Saved Game** appears after your first manual save. Esc opens the pause menu on foot. The manual save uses a single slot under `user://saves/banana_company.json` in the separate **Banana Company - Exploration** user data directory. Start fresh here. Leave any earlier campaign or weekly saves in their own folders. Use F5 to save and F9 to load during play. On Macs with media keys, use fn with the function keys.
 
@@ -20,7 +47,7 @@ Choose **Graphics** on the title screen or press **Esc** on foot. Balanced targe
 
 For a short recruiting tryout, double-click **Preview Recruiting.command**. This starts a separate staged scenario with $180 and a final-round decision in 20 game minutes (20 seconds of unpaused play). Make a few pitches and promises, close the menu and check **K** when the decision comes through. Preview saves are temporary and separate from the campaign.
 
-## Current campaign
+## Exploration campaign walkthrough
 
 1. Press E to accept Remedios’s $100 offer. You have $900 left and 12 employees. Make the revolver. Lupe and Beto already guard the road. You start with five wood, five metal and five stone. A full game day lasts 16 minutes at normal speed.
 2. Meet Chencho and plant two more trees to reach 16. He and Tomás already work on the farm. Head down the beach to Bahía Bonita. Defend its dock against two launches carrying 15 soldiers each, choose two volunteers and build their cottage.

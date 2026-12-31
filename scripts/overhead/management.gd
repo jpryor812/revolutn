@@ -181,7 +181,7 @@ func _process(delta: float) -> void:
 	var axis := Vector3(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),0,
 		float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
 	center += axis.normalized().rotated(Vector3.UP,yaw)*dt*distance*.72
-	var area: Rect2 = main.world.terrain.REGION
+	var area: Rect2 = main.estate.perimeter() if main.standalone else main.world.terrain.REGION
 	center.x = clampf(center.x, area.position.x, area.end.x)
 	center.z = clampf(center.z, area.position.y, area.end.y)
 	center.y = main.world.terrain.ground_height(center.x,center.z)
@@ -225,6 +225,10 @@ func _input(event: InputEvent) -> void:
 				if not building: main._open_map()
 			KEY_HOME: focus_at(player.global_position)
 			KEY_F5: main.save_settlement()
+			KEY_F8:
+				if main.standalone:
+					leave(true)
+					main.load_morning()
 			KEY_F9:
 				leave(true)
 				main.load_settlement()

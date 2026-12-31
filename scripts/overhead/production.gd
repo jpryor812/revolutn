@@ -458,7 +458,7 @@ static func logistics(g,t):
 		if t.civic.get("freight_ammo",0)>0:
 			rows.append(section("Mountain deliveries","Ready at the yard",action("Collect %d rounds"%t.civic.freight_ammo,Freight.District.claim_ammo.bind(g,t))))
 	if not sites:
-		rows.append({"say":"Finish the fishing village rescue to open your first partner route."})
+		rows.append({"say":"Open M → Scouts to find a council, then M → Partners to earn a route." if t.civic.has("estate") else "Finish the fishing village rescue to open your first partner route."})
 		if not modern and not Freight.routes(t): return rows
 	var data=[]
 	for key in sites:

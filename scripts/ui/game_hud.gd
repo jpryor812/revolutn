@@ -181,7 +181,7 @@ func _ready() -> void:
 	death_label.visible = false
 	hover_label = _centered(root, 15, 34)
 	status_label = _centered(root, 13, 58)
-	toast_label = _centered(root, 17, -200)
+	toast_label = _centered(root, 17, 130 if get_parent().get("standalone") else -200)
 	toast_label.add_theme_color_override("font_color", ACCENT)
 
 	toast_label.offset_left = -520
@@ -365,6 +365,9 @@ func set_build_mode(on: bool, pieces: Array, selected: int) -> void:
 		set_selected(selected)
 		hint_label.text = "← → piece   ·   ↑ ↓ / Wheel row   ·   M material   ·   Q/E rotate · R scrap · V move · C copy · Z undo · G snap · J roofs · Pg↑↓ floor · F6/7 design"
 	else:
+		if get_parent().get("standalone"):
+			hint_label.text = "M village desk   ·   Tab manage   ·   E use   ·   K specialists   ·   L journal   ·   H eat   ·   Z rest   ·   B build   ·   P inventory   ·   T advance   ·   Esc menu"
+			return
 		hint_label.text = "Tab manage   ·   E use   ·   K specialists   ·   M map   ·   Y home   ·   G donkey   ·   L journal   ·   H eat   ·   Z sleep   ·   B build   ·   P inventory   ·   T simulate   ·   Esc menu"
 
 func set_selected(index: int) -> void:

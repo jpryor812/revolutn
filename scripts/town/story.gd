@@ -77,6 +77,9 @@ func _on_trade_news(kind: String, _info: Dictionary) -> void:
 		wire.notice("URGENT   /   "+_info.city.to_upper(),"%s   •   Sail at midnight. Sign by %s in L → Shipping."%[town.trade.sum_text(_info),preload("res://scripts/ui/paper.gd").when(_info.expires)])
 	if kind != "accepted" or town.civic.get("first_signed", false): return
 	town.civic.first_signed = true
+	if main.standalone:
+		say("Signed • Follow the cargo in L → Commerce → Manifest. Payments settle at 11:59 pm.",6.)
+		return
 	if town.civic.has("bay"):
 		town.civic.guidance=0.
 		say(main.campaign.export_hint(),9.)
@@ -208,6 +211,9 @@ func _broke(cost: int) -> String:
 	return "" if town.can_pay(cost) else "You have $%d" % town.money
 
 func talk_elder() -> void:
+	if main.standalone:
+		main.estate.open_desk()
+		return
 	card.open(_elder)
 
 func _elder() -> Dictionary:
@@ -423,7 +429,9 @@ func craft(id: String) -> void:
 		return
 	_equip_new(id)
 	card.close()
-	if id == "38_revolver":
+	if id=="38_revolver" and main.standalone:
+		say("Lupe and Beto guard the village. Left click to shoot, R to reload, X for cover.",5.)
+	elif id == "38_revolver":
 		say("The %s. It's beautiful, and slightly ripe.\nLeft click to throw, R to reload. L → Hiring • Choose Guard beside Lupe and Beto. X takes cover beside the farm boulder." % GUNS[id], 6.0)
 	else:
 		say("The %s. Reaches the far side of the bridge." % GUNS[id], 4.0)
@@ -731,6 +739,9 @@ func tell(words: String, seconds := 5.0) -> void:
 	if main.management and main.management.active: main.management.message(words)
 
 func _on_bugle(count: int) -> void:
+	if main.standalone:
+		main.estate.warning(count)
+		return
 	var river:bool=main.day.is_river()
 	var spotter:Dictionary=town.lookout("dock" if river else "road")
 	var detail:String=main.company.front.warning(main.company.front.day_plan())
@@ -749,6 +760,7 @@ func _on_raid_over(report: Dictionary) -> void:
 	report["day"] = town.day
 	raids.append(report)
 	beats["raid_%d" % town.day] = true
+	if main.standalone: return
 	var lines: PackedStringArray = []
 	if report.get("north",false):
 		say("Company dispatch   •   %d knocked out, %d ran, %d loads lost  •  L for details"%[report.knocked_out,report.ran,report.stolen],8.)
@@ -774,7 +786,7 @@ func _on_knocked_out() -> void:
 	if main.campaign.bay.busy():
 		_loss="Bahía Bonita • Checkpoint saved"
 		return
-	if VL.RL.in_claim(pos.x,pos.z,-0.5): return
+	if main.standalone or VL.RL.in_claim(pos.x,pos.z,-0.5): return
 	if world.carried > 0:
 		put_down()
 	var fee := clampi(town.money,0,5)

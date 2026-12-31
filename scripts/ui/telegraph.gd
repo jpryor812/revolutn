@@ -73,7 +73,7 @@ func warn(cycle:Node,details:String):
 	record("TROOP WARNING",details)
 	news=false
 	headline.add_theme_color_override("font_color",RED)
-	foot.text="PLATANERA   •   PRIORITY WIRE                  Y   Fast travel home"
+	foot.text="PLATANERA   •   PRIORITY WIRE                  B   Build defenses" if cycle.home_defense() else "PLATANERA   •   PRIORITY WIRE                  Y   Fast travel home"
 	day=cycle
 	deadline=cycle.next_march()
 	body.text=details
@@ -112,6 +112,7 @@ func _process(delta):
 	var exit=smoothstep(duration-.35,duration,elapsed)
 	var feed=smoothstep(.23,.97,elapsed)*(1.-exit)
 	position=Vector2(lerpf(-115.,14.,enter*(1.-exit)),maxf(76.,screen.y*.105) if not news else maxf(140.,screen.y*.165))
+	if game and game.get("standalone") and not news: position.y=maxf(166.,screen.y*.2)
 	if journal: position=Vector2(screen.x-w-108.,screen.y-h-94.)
 	tape.position=Vector2(roundf(w*(feed-1.)),(h-tape.size.y)*.5)
 	if pulse<PULSES.size() and elapsed>=PULSES[pulse]:
