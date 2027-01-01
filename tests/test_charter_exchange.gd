@@ -114,6 +114,7 @@ func emergency():
 				t.trade.offers=[o]
 				check(t.trade.sign_problem(o.id)!="","No rescue shipments against future fruit")
 				check(House.pass_offer(t,o.id) and not t.civic.auctions,"Passed emergencies expire")
+			elif d==1: check(o.sail_day==1 and o.pay_day==3,"Opening order sails today and pays Day 3")
 			else: check(X.ranged(o) and o.sail_day==d+1,"Ordinary private order sails tomorrow")
 	check(count==4,"Two emergency offers per week")
 
@@ -185,6 +186,20 @@ func shared_manifest():
 	t.trade.Charter.dispatch(t.trade)
 	check(f.voyages.size()==1 and t.trade.voyages.size()==1 and not f.receipts and not o.paid,"Both companies manifest once without advance cash")
 	t=reload_town(t)
+	t.day=3
+	var next=offer(t,1)
+	next.sail_day=3
+	next.pay_day=5
+	next.due=7199.
+	next.crates=80
+	next.expires=4320.
+	t.trade.offers=[next]
+	var trial=t.trade.project(7,[next]).plan[next.id]
+	check(trial.left==80 and trial.ships.is_empty() and "Day 4" in trial.reason,"No projected shipment while the schooner is away")
+	check(t.trade.afloat(0,t.trade.now()) and t.firms[1].back[0]==4320.,"Both hulls stay away through Day 3")
+	check("Day 4" in t.trade.sign_problem(next.id) and not t.trade.accept(next.id),"Lone schooner returning Day 4 cannot accept 80 crates for Day 3")
+	t.civic.fleet.append("schooner")
+	check(t.trade.sign_problem(next.id)=="","Another eligible ship frees the sailing")
 	f=t.firms[1]
 	o=t.trade.contracts[0]
 	t.day=4

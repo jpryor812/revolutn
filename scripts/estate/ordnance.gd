@@ -66,7 +66,6 @@ func briefing(day):
 	if game.league.won: return [{"say":"Independence secured. The government has withdrawn."}]
 	var items=[]
 	var major=game.major(day)
-	var next=day+5-day%5
 	var troops=game.attackers(day)
 	while troops.size()<game.strength(day): troops.append("rifle")
 	var deployment=Tactics.muster(troops,game.fronts(day))
@@ -81,8 +80,6 @@ func briefing(day):
 	items.append({"say":"%d covering fire     /     %d assault     /     %d raiders"%mix,"color":Print.FOREST})
 	if major:
 		items.append({"say":"Major offensive tonight. Stay within 15 m of the flag or keep a guard there. After 25 seconds of enemy control, you lose up to four trees.","color":Color("b62e22")})
-	else:
-		items.append({"say":"Next major offensive   •   Night %d   •   %s"%[next,game.route(next)]})
 	items.append({"say":game.intel(day)})
 	var kit=game.siege_kind(day)
 	if kit=="naval":
@@ -96,19 +93,5 @@ func briefing(day):
 	return items
 
 func ledger(items):
-	var day=game.clock.day
-	var major=not game.league.won and game.major(day)
-	var approaching=not game.league.won and game.major(day+1)
-	var kit="" if game.league.won else game.siege_kind(day)
-	var g=game.m.campaign
-	var repairs=game.damage.summary()
-	if game.state.get("debrief",""):
-		items.append({"say":game.state.debrief})
-	if repairs: items.append({"say":repairs,"color":Color("b62e22")})
-	if not (major or approaching or kit or repairs): return
-	var message="Repair damage"
-	if major: message="MAJOR OFFENSIVE TONIGHT"
-	elif kit: message="FIELD ARTILLERY TONIGHT"
-	elif approaching: message="Major offensive tomorrow"
-	items.append({"row":message,"buttons":[P.go(g,"Defense")]})
-	if major or kit: items.append({"say":game.route(day)+"   •   %d troops"%game.strength(day)+{"naval":"   •   Battleship","artillery":"   •   Field guns","":""}[kit],"color":Color("b62e22")})
+	if game.damage.has_damage():
+		items.append({"row":game.damage.summary(),"buttons":[P.go(game.m.campaign,"Defense")]})

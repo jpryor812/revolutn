@@ -253,9 +253,9 @@ static func rows(panel):
 	for firm in range(1,4):
 		var offer=Trade.proposal(t,firm)
 		var title=Trade.NAMES[firm]+("   •   Letter" if offer else "")
-		senders.append(Production.action(title,select.bind(panel,firm),i==firm))
+		senders.append(Production.action(title,panel.meet_firm.bind(firm) if t.civic.has("estate") else select.bind(panel,firm),i==firm))
 	rows.append({"buttons":senders})
-	if not Trade.available(t,i):
+	if t.civic.has("estate") or not Trade.available(t,i):
 		rows.append({"band":"Choose a company for a meeting"})
 		for firm in range(1,4):
 			rows.append({"line":Trade.LEADERS[firm],"value":Trade.CITIES[firm]})

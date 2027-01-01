@@ -70,15 +70,15 @@ func setup(the_main: Node, the_world: Node3D) -> void:
 ## After your first contract: time to see what's out there, on a donkey.
 func _on_trade_news(kind: String, _info: Dictionary) -> void:
 	if kind=="proposal":
-		wire.notice("TRADE LETTER   /   "+_info.kind.to_upper(),"A rival has written with an offer. Open L → Republic → Trade before midnight.")
+		wire.notice("TRADE LETTER   /   "+_info.kind.to_upper(),"A rival has written with an offer. Open L → Commerce → Trade today." if main.standalone else "A rival has written with an offer. Open L → Republic → Trade before midnight.")
 	if kind=="bid_results" and town.civic.get("shipping",false) and town.civic.get("bid_history",[])[0].results.any(func(o):return o.mine>0):
 		wire.notice("COMPETITIVE BIDS   /   DAY %d"%_info.day,"%d awards for your company. Review the results in L → Commerce → Competitive bids."%_info.wins)
 	if kind=="urgent":
-		wire.notice("URGENT   /   "+_info.city.to_upper(),"%s   •   Sign today in Shipping."%town.trade.sum_text(_info) if main.standalone else "%s   •   Sail at midnight. Sign by %s in L → Shipping."%[town.trade.sum_text(_info),preload("res://scripts/ui/paper.gd").when(_info.expires)])
+		wire.notice("URGENT   /   "+_info.city.to_upper(),"%s   •   Sign today in Contracts."%town.trade.sum_text(_info) if main.standalone else "%s   •   Sail at midnight. Sign by %s in L → Shipping."%[town.trade.sum_text(_info),preload("res://scripts/ui/paper.gd").when(_info.expires)])
 	if kind != "accepted" or town.civic.get("first_signed", false): return
 	town.civic.first_signed = true
 	if main.standalone:
-		say("Signed • Check Shipping for departure and payment days.",6.)
+		say("Signed • Check Contracts for departure and payment days.",6.)
 		return
 	if town.civic.has("bay"):
 		town.civic.guidance=0.
@@ -213,6 +213,9 @@ func _broke(cost: int) -> String:
 	return "" if town.can_pay(cost) else "You have $%d" % town.money
 
 func talk_elder() -> void:
+	if main.standalone and not town.plot_owned:
+		card.open(_first_meeting)
+		return
 	if main.standalone:
 		main.estate.open_desk()
 		return
@@ -236,13 +239,19 @@ func _first_meeting() -> Dictionary:
 	return {"title":"The surviving grove", "who":"DOÑA REMEDIOS   /   VILLAGE MATRIARCH", "width":740.0,
 		"text":"“%s, your charter brings $1,000 and a schooner. Our family planted sixteen banana trees. Under General Bombardón’s socialist quota we hand over the fruit every day. His men cut two trees down. Yesterday they took the fruit from my grandchild’s lunch.”\n\n“You want to build a corporate state here, %s and all. You call it capitalism. I call it keeping lunch. Pay $100 for the field, give my people paid jobs and share the profits when we ship our fruit. First, help us turn the collectors away.”" % [town.civic.name,town.civic.company],
 		"items":[{"text":"Defend the village   ·   Buy the field for $100" if not town.plot_owned else "Defend the village",
-			"note":"The soldiers will be here in one game hour (40 seconds). I’ll leave the kit at the workbench. Use these 20 bananas for your Banana Revolver. Lupe and Beto are already guarding the village. Review your 12 employees in L → Hiring.",
+			"note":"Hire Lupe and Beto, then assemble the revolver at the workbench." if main.standalone else "The soldiers will be here in one game hour (40 seconds). I’ll leave the kit at the workbench. Use these 20 bananas for your Banana Revolver. Lupe and Beto are already guarding the village. Review your 12 employees in L → Hiring.",
 			"off":"" if town.plot_owned else _broke(Town.price("plot")), "do":_accept}], "close":"Give me a minute"}
 
 func _accept() -> void:
 	if town.civic.accepted or (not town.plot_owned and not town.buy_plot()):
 		return
 	town.civic.accepted = true
+	if main.standalone:
+		card.close()
+		town.civic.bundle=Town.int_cost(Town.recipe("38_revolver").cost)
+		player.add_ammo("bananas",60)
+		say(main.estate.hint(),5.)
+		return
 	town.civic.bay = "grove"
 	town.civic["first_defense"] = false
 	town.civic["shipping"] = false     # Captain Hale docks once the grove is restored
@@ -337,7 +346,7 @@ func _job_tip(p: Dictionary, job: String) -> String:
 			return "Serves %d customers a day at most, 8 am–8 pm. Each crate supplies 30 units at $%.2f each before variety bonuses."%[(4+grade)*30,Town.Shops.unit_cents(town,job)*.01]
 		match job:
 			"scout": return "Choose a village or specialist search with M. Level %d saves %.1f days from the 10-day search."%[grade,grade*.5]
-			"farmer": return "Level %d shortens every tree’s cycle by %d minutes. "%[grade,grade*Town.Economy.MINUTES_PER_LEVEL]+("Drivers keep this bonus. " if town.civic.has("estate") else "")+town.growth_label()
+			"farmer": return "+%d%% daily yield, including drivers. "%grade+town.growth_label() if main.standalone else "Level %d shortens every tree’s cycle by %d minutes. "%[grade,grade*Town.Economy.MINUTES_PER_LEVEL]+("Drivers keep this bonus. " if town.civic.has("estate") else "")+town.growth_label()
 			"shipper": return "Adds %d%% to the price and quantity of new private offers after seven full days of export duty."%grade
 			"botanist": return "Needs a research bench. Each level above one cuts three days from base research time."
 			"recruiter": return "Needs a powered radio tower. One arrival per %.2f days with current bonuses."%(main.campaign.community.radio_period(town,p)/1440.)
@@ -375,6 +384,7 @@ func promote(p):
 	say(p.name+" promoted • "+town.JOB_NAMES[p.job])
 
 func talk_person(id: String) -> void:
+	if main.standalone and main.estate.Opening.talk(main.estate,id): return
 	if main.campaign.request_for(id) != "":
 		main.campaign.follow(id)
 		return
@@ -437,6 +447,7 @@ func craft(id: String) -> void:
 	_equip_new(id)
 	card.close()
 	if id=="38_revolver" and main.standalone:
+		if main.estate.state.get("intro",false): main.estate.end_day.call_deferred()
 		say("Lupe and Beto guard the village. Left click to shoot, R to reload, X for cover.",5.)
 	elif id == "38_revolver":
 		say("The %s. It's beautiful, and slightly ripe.\nLeft click to throw, R to reload. L → Hiring • Choose Guard beside Lupe and Beto. X takes cover beside the farm boulder." % GUNS[id], 6.0)

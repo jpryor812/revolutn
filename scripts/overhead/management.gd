@@ -15,6 +15,8 @@ var camera := Camera3D.new()
 var chart := Chart.new()
 var desk := Desk.new()
 var active := false
+var overhead := true
+var field
 var returning := false
 var flight := 0.
 var origin: Transform3D
@@ -56,6 +58,10 @@ func setup(game: Node) -> void:
 	desk.setup(self)
 	add_child(panel)
 	panel.setup(self)
+	if main.standalone:
+		field=preload("res://scripts/estate/field_desk.gd").new()
+		add_child(field)
+		field.setup(self)
 	hide()
 	landmarks = {"Field": VL.FIELD.get_center(), "Cart": VL.CART_YARD, "Warehouse": VL.STOREHOUSE,
 		"Workshop": VL.WORKBENCH, "Plaza": VL.ELDER, "Port": VL.DOCK, "Pass": VL.GUARD_POSTS[0]}
@@ -78,7 +84,7 @@ func alert(text: String) -> void:
 		if speed>1: set_speed(1)
 		message(text)
 
-func enter() -> void:
+func enter(map:=false) -> void:
 	if main.standalone and main.estate.visits.active(): return
 	if main.company.competition.mine.inside:
 		main.hud.toast("Backspace • Return to daylight to manage the settlement")
@@ -87,25 +93,30 @@ func enter() -> void:
 		return
 	main.day.stop_waiting()
 	main.objectives._update()
+	if field: field.from_desk=field.visible and not map
 	build.set_enabled(false)
 	origin = player.player_camera.global_transform
 	start_fov = player.player_camera.fov
 	player.set_active(false)
 	main.hud.hide()
+	panel.hide()
 	active = true
-	world.overhead = true
+	overhead=map or not main.standalone or not town.plot_owned or not main.estate.planning()
+	world.overhead = overhead
+	desk.visible=overhead
+	if field: field.hide()
 	center = player.global_position
 	chart.visit(center)
 	yaw = player.orbit.rotation.y
 	camera.global_transform = origin
 	camera.fov = start_fov
-	camera.current = true
-	panel.hide()
+	if overhead: camera.current = true
+	else: player.player_camera.current=true
 	set_speed(0 if main.standalone else 1)
-	flight = FLIGHT
+	flight = FLIGHT if overhead else 0.
 	note = ""
-	desk.refresh()
 	show()
+	if overhead: desk.refresh()
 
 func leave(instant := false) -> void:
 	if not active:
@@ -113,6 +124,7 @@ func leave(instant := false) -> void:
 	set_build(false)
 	set_speed(1)
 	active = false
+	if field: panel.hide()
 	world.overhead = false
 	hide()
 	returning = true
@@ -120,7 +132,8 @@ func leave(instant := false) -> void:
 	start_fov = camera.fov
 	flight = FLIGHT
 	get_tree().paused = true
-	if instant:
+	if field: field.hide()
+	if instant or not overhead:
 		_finish()
 
 func _finish() -> void:
@@ -178,6 +191,7 @@ func _process(delta: float) -> void:
 		if main.exploring and player.active and not player.dead and not main.company.competition.mine.inside:
 			chart.visit(player.global_position)
 		return
+	if not overhead: return
 	var dt := minf(.06,delta / maxf(.01,Engine.time_scale))
 	if flight > 0.:
 		flight = maxf(0., flight-dt)
@@ -214,9 +228,29 @@ func _input(event: InputEvent) -> void:
 	if returning:
 		get_viewport().set_input_as_handled()
 		return
-	if not active or main.story.card.is_open:
+	if field and main.exploring and not main.story.card.is_open and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_F1,KEY_F2,KEY_F3]:
+		if main.estate.planning() and town.plot_owned and (field.visible or (player.active and not build.enabled and not get_tree().paused)):
+			field.toggle(event.physical_keycode-KEY_F1)
+			get_viewport().set_input_as_handled()
+			return
+	if main.story.card.is_open: return
+	if field and field.visible and build.enabled:
+		if field.handle(event): get_viewport().set_input_as_handled()
 		return
+	if not active: return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if field and not overhead:
+			match event.physical_keycode:
+				KEY_B: field.open()
+				KEY_I: field.route("Villages")
+				KEY_ESCAPE:
+					if panel.visible: panel.hide()
+					else: leave(true)
+				KEY_TAB: leave(true)
+				_: pass
+			if event.physical_keycode in [KEY_B,KEY_I,KEY_ESCAPE,KEY_TAB]:
+				get_viewport().set_input_as_handled()
+				return
 		if building and build.navigate(event.physical_keycode):
 			desk.choose(0)
 			get_viewport().set_input_as_handled()
@@ -258,6 +292,7 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not overhead: return
 	if not active or main.story.card.is_open:
 		return
 	if event is InputEventMouseButton and event.pressed and flight <= 0:
@@ -381,6 +416,9 @@ func inspect(key: String, index := -1) -> void:
 		"Pass": main.story.open_crew()
 
 func set_build(on: bool, keep_panel := false) -> void:
+	if on and field and main.estate.planning() and town.plot_owned:
+		field.open()
+		return
 	if on and not town.plot_owned:
 		message("Buy the field before building")
 		return

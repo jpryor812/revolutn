@@ -302,7 +302,11 @@ func set_prompt(text: String, progress: float = -1.0) -> void:
 	prompt_bar.visible = progress >= 0.0 and text != ""
 	prompt_fill.size.x = 140.0 * clampf(progress, 0.0, 1.0)
 
-func set_build_mode(on: bool, pieces: Array, selected: int) -> void:
+func set_build_mode(on: bool, pieces: Array, selected: int, live_rows:=false) -> void:
+	build_bar.get_parent().visible=not live_rows
+	compass.visible=not live_rows
+	minimap.visible=not live_rows
+	purse_panel.visible=not live_rows
 	for child in build_bar.get_children():
 		build_bar.remove_child(child)
 		child.queue_free()
@@ -326,6 +330,9 @@ func set_build_mode(on: bool, pieces: Array, selected: int) -> void:
 		_refresh_resource_bar()
 	hover_label.text = ""
 	status_label.text = ""
+	if live_rows:
+		set_selected(selected)
+		return
 	if on:
 		for i in pieces.size():
 			var def: Dictionary = pieces[i]
@@ -366,7 +373,7 @@ func set_build_mode(on: bool, pieces: Array, selected: int) -> void:
 		hint_label.text = "← → piece   ·   ↑ ↓ / Wheel row   ·   M material   ·   Q/E rotate · R scrap · V move · C copy · Z undo · G snap · J roofs · Pg↑↓ floor · F6/7 design"
 	else:
 		if get_parent().get("standalone"):
-			hint_label.text = "Tab   Council / return home   ·   E   Use   ·   B   Build   ·   H   Eat" if get_parent().estate.visits.active() else "M scouts   ·   Tab manage   ·   E use   ·   K specialists   ·   L journal   ·   H eat   ·   B build   ·   P inventory   ·   T next task   ·   Esc menu"
+			hint_label.text = "Tab   Council / return home   ·   E   Use   ·   B   Build   ·   H   Eat" if get_parent().estate.visits.active() else "B build   ·   F1–3 ledgers   ·   E use   ·   K specialists   ·   I villages   ·   M scouts   ·   L journal   ·   T next task   ·   Tab survey   ·   Esc menu"
 			return
 		hint_label.text = "Tab manage   ·   E use   ·   K specialists   ·   M map   ·   Y home   ·   G donkey   ·   L journal   ·   H eat   ·   Z sleep   ·   B build   ·   P inventory   ·   T simulate   ·   Esc menu"
 
@@ -388,6 +395,14 @@ func set_hover(hover_text: String, status: String) -> void:
 	status_label.text = status
 	var blocked := status != "" and not status.begins_with("LMB")
 	status_label.add_theme_color_override("font_color", WARN if blocked else ACCENT)
+
+# Keep long announcements inside the clear space between pinned ledgers.
+func pin_ledgers(active:bool) -> void:
+	toast_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART if active else TextServer.AUTOWRAP_OFF
+	toast_label.offset_left=-245 if active else -520
+	toast_label.offset_right=245 if active else 520
+	toast_label.offset_bottom=182 if active else 144
+	toast_label.add_theme_font_size_override("font_size",15 if active else 17)
 
 func toast(message: String) -> void:
 	toast_label.text = message

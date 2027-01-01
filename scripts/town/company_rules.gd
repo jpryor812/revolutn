@@ -8,6 +8,11 @@ const MAX_LEVEL=10
 const TRAINING=120.*60.
 const OFFICE=[[0,0,0,0],[7500,4,6,0],[35000,10,24,1],[95000,18,60,2]]
 const DAY=1440.
+const DAILY_CRATES=4
+
+static func daily_yield(levels:int)->float:
+	return DAILY_CRATES*(1.+levels*.01)
+
 const CHURCH=["Build the church",8,3,180,8]
 
 static func wage(level:int)->int:
@@ -56,8 +61,11 @@ static func guard(level:int)->int:
 	return 1+(level-1)/2
 
 # Existing houses and their gardens support the founding workforce.
-static func services(founders:bool)->Dictionary:
-	return {"food":12,"water":12,"beds":3,"happy":24,"defense":10} if founders else {"food":4,"water":6,"beds":2,"happy":0,"defense":0}
+static func security_minimum(residents:int)->int:
+	return ceili(residents/6.)
+
+static func services(founders:bool,estate:=false)->Dictionary:
+	return {"food":12,"water":12,"beds":3,"happy":24,"defense":0 if estate else 10} if founders else {"food":4,"water":6,"beds":2,"happy":0,"defense":0}
 
 const DATA_PATH := "res://data/town.json"
 static var _data := {}

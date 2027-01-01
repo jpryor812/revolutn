@@ -12,10 +12,10 @@ func supply(items,m,t):
 	var fleet = t.trade.boats()
 	var capacity = t.storage_limit()
 	var stops = [
-		["GROVE","%d trees"%t.plants().size(),not t.field_farmers(),"Production   •   %d min per crate"%t.grow_minutes(),P.go(g,"Production")],
-		["WAREHOUSE","%d / %d"%[t.storage_used(),capacity],t.storage_free()==0,"Capacity in use, including staged crates. %d inside the warehouse."%t.count("store"),P.go(g,"Production")],
+		["GROVE","%d trees"%t.plants().size(),not t.mature_count(),t.growth_label(),P.go(g,"Build")],
+		["WAREHOUSE","%d / %d"%[t.storage_used(),capacity],t.storage_free()==0,"Capacity in use, including staged crates. %d inside the warehouse."%t.count("store"),P.go(g,"Build")],
 		["TRANSPORT","%d ready"%assigned,not t.Freight.has_home_driver(t),"Vehicles   •   Any available farmer drives the donkey cart.",P.go(g,"Logistics")],
-		["DOCK","%d staged"%t.count("ship"),false,"Shipping   •   Sign contracts for the next departure.",P.go(g,"Shipping")],
+		["DOCK","%d staged"%t.count("ship"),false,"Contracts   •   Sign orders for the next departure.",P.go(g,"Shipping")],
 		["FLEET","%d at sea"%t.trade.voyages.size(),fleet==0,"Manifest   •   Check voyages and receipts.",P.go(g,"Manifest")]]
 	items.append({"custom":pipeline.bind(stops),"stages":stops})
 	items.append({"say":"%.1f crates/day before storage and transport limits   •   Select a stage to manage it."%t.daily_potential(),"size":12})
@@ -88,7 +88,18 @@ func scouts(items,m,t,league,s):
 func partners(items,m,t,league,s):
 	var seen = league.s.villages.filter(func(v):return v.seen[0])
 	items.append({"band":"PARTNER NETWORK    /    %d %s   •   %d%% of exports"%[seen.size(),"contact" if seen.size()==1 else "contacts",t.civic.get("dividend_pct",0)]})
-	items.append({"say":"Visit a council to help its residents and fight beside them. After victory, build a road and send a cart with their payment to collect crates."})
+	if not seen:
+		var searching=false
+		for scout in t.with_job("scout"):
+			var job=game.search(scout)
+			if job.get("kind","")!="Village": continue
+			searching=true
+			var days=maxi(1,ceili((game.duration(scout,"Village")-job.worked)*.5))
+			items.append({"line":scout.name+"   ·   Village scout","value":"Report on Day %d"%(t.day+days) if game.available(scout) else "Paused"})
+		items.append({"say":"When the scout returns, visit the council here to earn a partnership." if searching else "Assign a scout to villages in Hiring. The first report takes two days."})
+		items.append({"buttons":[P.go(m.campaign,"Hiring"),P.go(m.campaign,"Scouts")]})
+		return
+	items.append({"say":"Visit the council and defend the village. A road and a cart exchange payments for crates."})
 	for v in seen:
 		var owner = "Independent" if v.owner<0 else league.firm(v.owner)
 		items.append({"band":v.name+"    /    "+owner})
@@ -127,9 +138,13 @@ func watch(items,m,t,s):
 	var g = m.campaign
 	var front = m.company.front
 	var day=int(s.night) if s.night else m.day.garrison_day()
-	items.append({"band":"WATCH    /    "+game.forecast(),"alert":game.major(day)})
-	items.append_array(game.workshop.briefing(day))
+	items.append({"band":"WATCH    /    "+game.forecast(),"alert":game.damage.has_damage()})
+	items.append({"line":game.Watch.coverage(game),"value":"Government pressure   +%d"%s.get("pressure",0),"tip":"Range only. A turret needs ammunition, a clear shot, and either power or a gunner. Company value raises pressure after the first three nights."})
+	if s.night: items.append_array(game.workshop.briefing(day))
 	items.append_array(game.damage.rows())
+	var rating=g.community.levels()[3]
+	var guard_points=g.community.Stats.guard_points(t)
+	items.append({"line":"Defense %d   •   %d required"%[rating[1],rating[2]],"value":"Guards %d   •   Other %d"%[guard_points,rating[1]-guard_points],"tip":"One point per six residents. Armed guards and working fortifications contribute."})
 	items.append({"say":"Red lanterns mark each threatened front. Hold the flag and revive downed guards before raiders carry them off."})
 	items.append({"line":"Guards   •   %d"%t.with_job("guard").size(),"value":"Bananas   •   %d"%[m.survivor.mag+m.survivor.reserve]})
 	items.append({"buttons":[P.action("Open one crate   +%d ammo"%t.shots_per_crate(),m.story.take_ammo,false,t.count("store")==0)]})

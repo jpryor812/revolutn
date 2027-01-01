@@ -88,6 +88,7 @@ static func _coverage(t,plan:Dictionary,at:float):
 
 static func _reason(tr,o,row) -> String:
 	if row.left<=0: return ""
+	if row.get("blocked",""): return row.blocked
 	if not tr.Charter.has_dock(tr.town): return "Dock unavailable"
 	if tr.town.civic.get("fleet_due",0)>0: return "Settle fleet arrears"
 	if not tr.convoy(o,int(o.get("daily",o.crates))): return "One convoy needs %d eligible spaces"%o.crates
@@ -99,9 +100,9 @@ static func _reason(tr,o,row) -> String:
 	if tr.convoy(o,required,tr.last_sailing(o)).is_empty(): return "Need %d docked spaces by last sailing • check ship returns"%required
 	if not tr.town.Freight.has_home_driver(tr.town):
 		return "Need a dock cart and an available farmer" if tr.town.civic.has("estate") else "No driver • assign a farmer to a vehicle on the dock route"
-	return "Check available ships, drivers and dock access"
+	return "No free departure for this route • check Fleet and vehicle capacity"
 
-static func run(source, days:int, trials:Array, hulls:Array, deliveries:Array, route_export:=false) -> Dictionary:
+static func run(source, days:int, trials:Array, hulls:Array, deliveries:Array, route_export:=false, first_id:=0) -> Dictionary:
 	var t=_clone(source.town,hulls)
 	if route_export: t.route_harvest(false)
 	var tr=t.trade
@@ -124,6 +125,7 @@ static func run(source, days:int, trials:Array, hulls:Array, deliveries:Array, r
 		tr.contracts.append(o)
 		orders.append(o)
 		if tr.loading==0: tr.loading=o.id
+	if first_id: tr.loading=first_id
 	for o in orders:
 		if tr.Exchange.ranged(o):
 			# Use only the information available at planning time. The
@@ -183,10 +185,24 @@ static func run(source, days:int, trials:Array, hulls:Array, deliveries:Array, r
 			for id in t.civic.get("shop_sales",{}):
 				var sale=t.civic.shop_sales[id]
 				if sale.day==t.day:row.shops[id]=sale.income-(initial_sales.get(id,0) if t.day==origin else 0)
+		# Capture contention in the simulated fleet while the other ship is
+		# actually away. The live fleet may still be at home today.
 		t.Freight.tick(t)
 		tr.tick()
+		for o in orders:
+			if not o.has("sail_day") or o.sail_day!=day or o.get("departure",-1)>=0: continue
+			var slot=plan[o.id]
+			if not slot.has("blocked") and tr.convoy(o,o.crates) and tr.convoy(o,o.crates,at).is_empty():
+				# A returning ship may be too small or unable to serve this port.
+				var back=INF
+				for trip in tr.voyages:
+					if trip.arrive>at and trip.arrive<back and tr.convoy(o,o.crates,trip.arrive):
+						back=trip.arrive
+				if is_finite(back) and back>=day*1440.-1.:
+					slot.blocked="Ship at sea until Day %d • need another ship for Day %d"%[1+floori(back/1440.),day]
+		if t.civic.has("estate"): t.daily_harvest()
 		if t.minute==1439.: t.payday()
-		if detailed:
+		if detailed and not t.civic.has("estate"):
 			_project_crew(t,at-previous,at>=handoff)
 			if at>=handoff: handoff=at+60.
 		for index in range(observed,tr.projected_loads.size()):
@@ -242,6 +258,18 @@ static func run(source, days:int, trials:Array, hulls:Array, deliveries:Array, r
 		line.reason=_reason(source,o,line)
 		var d:=maxi(0,floori(source.last_sailing(o)/1440.)+1-origin)
 		if d<daily.size() and line.left: daily[d].short+=line.short
+	# Two destinations may share a ship on one date if the short voyage
+	# goes first. Only recommend changing priority after testing the entire
+	# signed manifest. Never change the player's loading choice in a preview.
+	if not first_id and source.town.civic.has("estate") and orders.size()>1:
+		for order in orders:
+			var line=plan[order.id]
+			if not line.left or not line.has("blocked") or order.id==source.loading: continue
+			var alternative=run(source,0,trials,hulls,deliveries,route_export,int(order.id))
+			if alternative.plan.values().all(func(other):return other.left==0):
+				line.blocked="%s • Load %s first to meet all sailings"%[line.blocked.get_slice(" • ",0),order.city]
+				line.reason=line.blocked
+			break
 	for item in daily:
 		var moved:int=item.shipped+item.bids
 		report.append([item.closing+moved,moved,item.closing,item.short,0,item.spoiled,{"partners":item.partners,"blocked_home":0,"blocked_partners":0}])

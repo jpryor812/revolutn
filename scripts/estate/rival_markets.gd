@@ -70,7 +70,7 @@ static func room(t,f,o,other_bids:Array=[])->bool:
 			needed-=int(t.trade.data().fleet[kind].hold)
 			if needed<=0: break
 		if needed>0: return false
-		for j in group: back[j]=maxf(depart+duration,sail*1440.)
+		for j in group: back[j]=Exchange.return_time(job,maxf(depart+duration,sail*1440.))
 	return true
 
 # Compare the public offers at dawn with our private board. Keep sealed

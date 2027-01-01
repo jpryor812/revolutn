@@ -1,4 +1,6 @@
 extends Node
+const Watch=preload("res://scripts/estate/watch_review.gd")
+const Milestones=preload("res://scripts/estate/milestones.gd")
 const MorningNews=preload("res://scripts/estate/morning_news.gd")
 ## The clock, payroll, transport, combat and recruiting systems still own their
 ## simulation. Only the standalone schedule and desk live here. Persist scalars
@@ -8,6 +10,7 @@ const Desk = preload("res://scripts/estate/desk.gd")
 const Councils = preload("res://scripts/town/councils.gd")
 const Turn=preload("res://scripts/estate/turn.gd")
 var visits=preload("res://scripts/estate/visits.gd").new()
+var recorder
 var resolving=false
 var damage=preload("res://scripts/estate/damage.gd").new()
 var siege=preload("res://scripts/estate/siege.gd").new()
@@ -36,6 +39,8 @@ func setup(game):
 	bounds = perimeter()
 	lanterns.setup(m)
 	damage.setup(self)
+	m.campaign.turrets.discharge.connect(Watch.fired.bind(self))
+	t.happened.connect(Milestones.promoted.bind(self))
 	siege.setup(self)
 	workshop.game=self
 	var danger=preload("res://scripts/estate/incoming.gd").new()
@@ -45,21 +50,37 @@ func setup(game):
 	clock.advanced.connect(tick)
 	m.town_world.raid.over.connect(after_raid)
 	m.day.morning.connect(new_day)
+	var args = OS.get_cmdline_user_args()
+	if "--no-playtest" not in args and (DisplayServer.get_name() != "headless" or "--record-playtest" in args):
+		enable_recorder()
+
+func enable_recorder():
+	if recorder: return
+	recorder = preload("res://scripts/playtest/recorder.gd").new()
+	add_child(recorder)
+	recorder.setup(self)
 
 func perimeter():
 	return VL.rect_world(Rect2(-68,-100,136,244))
 
-func begin():
-	t.buy_plot()
+const Opening=preload("res://scripts/estate/opening.gd")
+const Review=preload("res://scripts/estate/review.gd")
+
+func begin(quick:=false):
+	m.survivor.first_person=false
+	if quick: t.buy_plot()
 	t.civic.estate = {"scout":{}, "sent":0, "news":"", "pact":-1,
 		"night":0, "failed":false, "history":[], "streak":0, "start_cash":1000,
 		"net":0, "closed":0, "order":0}
 	t.civic.merge({"accepted":true, "first_defense":true, "shipping":true,
 		"briefed":true, "restore_grove":true, "intel":2},true)
 	m.story.beats.merge({"met":true,"welcomed":true,"intro_defended":true,"raid_1":true},true)
-	m.survivor.add_ammo("bananas",60)
-	t.civic.bundle = t.int_cost(t.recipe("38_revolver").cost)
-	m.story.craft("38_revolver")
+	if quick:
+		m.survivor.add_ammo("bananas",60)
+		t.civic.bundle = t.int_cost(t.recipe("38_revolver").cost)
+		m.story.craft("38_revolver")
+	else:
+		Opening.prepare(self)
 	m.day.first_due = -2.
 	m.day.second_done = true
 	m.day.raided = false
@@ -72,13 +93,12 @@ func begin():
 	# Let all firms commit ships before the player buys a report.
 	league.race.morning(t.day)
 	MorningNews.daily(self,t.day)
-	m.survivor.global_position = m.town_world._on_ground(VL.PLAZA+Vector2(2.5,-4))+Vector3.UP*.12
+	m.survivor.global_position = m.town_world._on_ground(VL.PLAZA+Vector2(2.5,-4) if quick else VL.ELDER+Vector2(-.6,8.5))+Vector3.UP*.12
 	m.survivor.spawn_point = m.survivor.global_position
 	m.survivor.velocity = Vector3.ZERO
 	m.survivor.orbit.rotation.y = 0.
 	m.campaign.restore()
-	# The opening management view is paused. Begin the first shift at
-	# the work sites, then let normal navigation handle all return trips.
+	# Begin the first shift at the forest work sites.
 	for p in t.with_job("logger")+t.with_job("miner"):
 		var task=t.forest_task(p)
 		if task.is_empty(): continue
@@ -91,8 +111,11 @@ func begin():
 	m.town_world.sync()
 	survey()
 	clock.running=false
+	if recorder: recorder.start()
+	state.baseline=Review.snapshot(self)
 	m.save_morning()
-	open_ledger()
+	if quick: open_ledger()
+	else: m.story.say(hint(),6.)
 
 func planning():
 	return t.civic.has("estate") and not visits.active() and not resolving and not m.town_world.raid.active and not state.night and not m.company.front.lost and m.survivor.is_alive()
@@ -129,8 +152,8 @@ func restored():
 		m.day.warned=false
 		state.night=0
 		if m.day.last_garrison==clock.day:
-			resolving=true
-			Turn.close.call_deferred(self,clock.day)
+			state.cleared=clock.day
+	m.survivor.first_person=false
 	survey()
 
 func survey():
@@ -158,19 +181,21 @@ func _physics_process(_dt):
 	m.hud.toast("Village perimeter   •   Send scouts from M to reach the interior")
 
 func hint():
+	if planning() and state.get("intro",false): return Opening.step(self)[2]
 	if siege.pending(): return siege.summary()
 	if planning() and damage.needs_warehouse_repair(): return "Settlement → Defense   •   Repair storage"
 	var step = t.Freight.instruction(t)
 	if step != "": return step
-	if not t.civic.get("first_signed",false) and not t.trade.contracts: return "L → Commerce → Shipping   •   Sign your first export order"
+	if not t.civic.get("first_signed",false) and not t.trade.contracts: return "L → Commerce → Contracts   •   Sign your first export order"
 	if can_send(): return "M → Scouts   •   Choose a village or a specialist"
 	if m.company.front.state.held: return "Settlement → Defense   •   Review captives and relief"
 	if not m.campaign.community.shortages().is_empty(): return "L → Settlement → Needs   •   Address shortages before a worker leaves"
-	if t.trade.open_contracts().is_empty() and t.trade.offers: return "L → Commerce → Shipping   •   Review orders today"
+	if t.trade.open_contracts().is_empty() and t.trade.offers: return "L → Commerce → Contracts   •   Review orders today"
 	if league.won: return "Free play   •   L for the ledger   /   M for scouts"
 	return "M   Scouts    •    B   Build    •    T   Next task"
 
 func objective():
+	if planning() and state.get("intro",false): return Opening.step(self)
 	if visits.active(): return visits.objective()
 	if m.day.warned:
 		var post={"dock":VL.GATE,"road":VL.BOULDER,"forest":VL.PLAZA}[m.day.approach(clock.day)]
@@ -227,6 +252,7 @@ func strength(day):
 	n -= 3*t.perk("resist")
 	if t.learned(34): n -= t.trade.sharing()
 	n += int(t.civic.get("anger",0))
+	n+=int(state.get("pressure",0))
 	if int(state.pact)>=0 and state.get("pact_day",0)==day:
 		n = maxi(n,league.force_size())
 	if final_watch(day): n += 10
@@ -267,9 +293,17 @@ func route(day):
 func forecast():
 	if league.won: return "Free republic   •   No more collections"
 	if m.town_world.raid.active: return "Hold the flag   •   "+route(int(state.night))
-	var day = m.day.garrison_day()
-	if major(day): return "OFFENSIVE %d   •   %d fronts   •   %d troops"%[day,fronts(day).size(),strength(day)]
-	return "Night %d   •   %s   •   %d soldiers"%[day,route(day),strength(day)]
+	return "Loot the field, then end the day" if cleared() else "Defend the plaza flag"
+
+func cleared():
+	return league.won or state.get("cleared",0)==clock.day
+
+func toggle_scout(id):
+	var p=t.person(id)
+	var kind="Village" if search(p).get("kind","")=="Specialist" else "Specialist"
+	if not assign_search(id,kind): m.hud.toast("No available search for "+kind)
+	m.management.desk.refresh()
+	m.management.panel.refresh()
 
 func blast(at:Vector3,radius:float,power:float,source:String):
 	if not m.town_world.raid.active or not state.get("night",0) or m.town_world.raid.retreating: return
@@ -283,6 +317,7 @@ func muster(n):
 	if m.management.active: m.management.leave(true)
 	m.day.stop_waiting()
 	state.night = clock.day
+	Watch.begin(self)
 	state.failed = false
 	state.barrage={"hits":0,"wounded":[],"trees":0}
 	siege.start(siege_kind(clock.day))
@@ -310,6 +345,8 @@ func breached():
 
 func after_raid(report):
 	if not t.civic.has("estate") or state.night<=0: return
+	if recorder: recorder.raid_end(report)
+	Watch.finish(self,report)
 	var day = int(state.night)
 	var approach = route(day)
 	siege.finish()
@@ -335,8 +372,15 @@ func after_raid(report):
 	if final_watch(day): league.race.state.attempt.gate = held
 	if state.pact>=0 and day==state.pact_day: settle_pact(held)
 	m.story.say(line+"   •   "+state.history[0][1],6.)
-	resolving=true
-	Turn.close.call_deferred(self,day)
+	state.cleared=day
+	resolving=false
+	if clock.day>day:
+		# Finish the already settled morning of a legacy continuous raid.
+		resolving=true
+		Turn.close.call_deferred(self,day)
+		return
+	if state.get("intro",false): Opening.arrive(self)
+	else: m.hud.toast("Loot and repair • T or End Day when ready")
 
 func new_day(day):
 	if not t.civic.has("estate"): return
@@ -346,8 +390,9 @@ func new_day(day):
 	state.closed = day-1
 	state.start_cash = t.money
 	MorningNews.daily(self,day)
+	Watch.reassess(self)
 	if not league.won:
-		m.updates.post("Day %d closed   •   Cash change $%+d   •   %s tonight"%[day-1,state.net,route(day)])
+		m.updates.post("Day %d closed   •   Cash change $%+d"%[day-1,state.net])
 
 const LAB_COST = 100
 
@@ -400,6 +445,9 @@ func assign_search(id,kind):
 	if kind not in ["Village","Specialist"] or not options(kind): return false
 	if search(p).get("kind","")!=kind:
 		state.searches[id]={"kind":kind,"worked":0}
+	if state.get("intro",false) and state.get("landed",false):
+		var targets=t.with_job("scout").map(func(worker):return search(worker).get("kind",""))
+		if "Village" in targets and "Specialist" in targets: state.assigned=true
 	return true
 
 # Only the first expedition of each kind gets the introductory duration.

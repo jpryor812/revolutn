@@ -25,7 +25,7 @@ static func sync(f):
 	var drivers=int(f.get("drivers",0))
 	f.driver_level=0
 	f.sales_levels=0
-	f.defense=base.defense+3*int(a.get("guard_tower",0))
+	f.defense=Economy.services(true,f.get("driver_grows",false)).defense+3*int(a.get("guard_tower",0))
 	for p in f.roster+f.experts:
 		if p.get("status","active")!="active": continue
 		match p.job:
@@ -48,13 +48,18 @@ static func sync(f):
 	f.happy=base.happy+4*int(a.get("park",0))+5*f.benefits.count("festival")
 	f.productivity=Economy.productivity(f.happy-2*residents(f))
 	f.room=Economy.storage(a)
+	if f.get("driver_grows",false):
+		f.cycle=Economy.DAY
+		f.limit=f.room
+		f.daily_supply=mini(f.room,floori(f.grove*Economy.Farm.YIELDS[f.yield_level]*factor(f)))
+		return
 	if not f.get("driver_grows",false): f.farmer_levels=picking_levels
 	f.cycle=Economy.cycle(f.farmer_levels)
 	f.limit=mini(Economy.packing(false),Economy.field_limit(f.farmers,picking_levels,42.))
 	f.daily_supply=mini(f.limit,floori(f.grove*Economy.DAY/f.cycle*Economy.Farm.YIELDS[f.yield_level]*factor(f)))
 
 static func factor(f):
-	return Economy.crop_factor(f.productivity,f.benefits,f.profession_perks)
+	return (Economy.daily_yield(f.farmer_levels) if f.get("driver_grows",false) else 1.)*Economy.crop_factor(f.productivity,f.benefits,f.profession_perks)
 
 # Signing gifts are granted once, never on save restoration or a daily tick.
 static func signing_bonus(f,h):
@@ -146,7 +151,7 @@ static func shortage(f):
 	if base.food+Economy.COOP*f.facilities.get("coop",0)<n: return "coop"
 	if base.water+Economy.WELL*f.facilities.get("well_house",0)<n: return "well_house"
 	if 4*base.beds+3*f.facilities.get("cottage",0)<n: return "cottage"
-	if f.defense<n: return "guard_tower"
+	if f.defense<(Economy.security_minimum(n) if f.get("driver_grows",false) else n): return "guard_tower"
 	if f.happy<2*n: return "park"
 	return ""
 

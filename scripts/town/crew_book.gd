@@ -61,6 +61,9 @@ func staffing_totals(jobs:Array) -> Array:
 			"farmer":
 				output="Every "+Town.span(t.grow_minutes()).replace("min","m").replace(" hours"," h")
 				tip="Each farmer level trims ten minutes from the six-hour harvest cycle. Driving preserves the full growth bonus."
+				if t.civic.has("estate"):
+					output="+%d%% yield"%t.farmer_levels()
+					tip="One percent per farmer level. Drivers count."
 			"shipper":
 				output="+%d%% pay"%t.sales_bonus()
 				tip="How much more new contracts pay with this team."

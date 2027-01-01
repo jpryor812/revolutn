@@ -13,6 +13,7 @@ const DATA_PATH := "res://data/trade.json"
 static var _data := {}
 
 signal changed
+signal decision(kind: String, info: Dictionary)
 signal news(kind: String, info: Dictionary)   ## offer, accepted, sailed, landed, paid, failed, rotted, upgrade
 
 var _town: WeakRef               ## the Town owns this; a weak link back so neither keeps the other alive
@@ -823,6 +824,9 @@ func sign_problem(id: int) -> String:
 		if step!="": return step
 	if o.get("emergency",false) and Exchange.spare(town,o)<o.crates:
 		return "Reserve %d spare crates through tomorrow's departure."%o.crates
+	if o.has("sail_day") and not berth_problem(o):
+		var slot=project(7,[o]).plan[o.id]
+		if slot.left and slot.get("blocked","") and not "Load " in slot.blocked: return slot.blocked
 	var blocked:=Markets.problem(town,o)
 	return blocked if blocked!="" else berth_problem(o)
 
@@ -1539,7 +1543,7 @@ func _depart(batch:Dictionary,leave:float) -> void:
 			if still_needed(other)>0:
 				loading=other.id
 				break
-	news.emit("sailed", {"boat":batch.boat,"city": c.city, "crates": take.size(), "arrive": arrive})
+	news.emit("sailed", {"id":c.id,"departure":leave,"boat":batch.boat,"city": c.city, "crates": take.size(), "arrive": arrive})
 	changed.emit()
 
 func _land(v: Dictionary) -> void:
@@ -1750,6 +1754,8 @@ func load_state(s: Dictionary) -> void:
 	for v in voyages:
 		if not s.has("midnight") and is_equal_approx(fmod(float(v.arrive),1440.),720.): v.arrive-=120.
 		v.contract = int(v.contract)
+		var order=contract(v.contract)
+		if order.has("sail_day"): v.arrive=Exchange.return_time(order,v.arrive)
 		v.good = int(v.good)
 		v.ids = Array(v.get("ids", [])).map(func(x): return int(x))
 	changed.emit()

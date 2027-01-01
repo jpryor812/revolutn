@@ -35,7 +35,7 @@ func play():
 	root.add_child(main)
 	current_scene=main
 	for i in 8: await physics_frame
-	main._enter_settlement()
+	main._enter_settlement(true)
 	var day=main.day
 	var game=main.estate
 	var raid=main.town_world.raid
@@ -52,7 +52,7 @@ func play():
 	day.river_seed=371
 	main.management.leave(true)
 	main.load_settlement()
-	check(game.forecast()==forecast and forecast.contains("Forest"),"Planning reload keeps the forest forecast")
+	check(game.forecast()==forecast and not forecast.contains("Forest"),"Planning reload conceals the next route")
 	game.end_day()
 	check(raid.active and raid.forest and not raid.river and not raid.northern and raid.garrison and raid.standing()==10,"Ten regulars deploy in a forest assault")
 	check(main.company.front.alert().contains("Forest"),"Combat alert matches the forecast")
@@ -91,6 +91,8 @@ func play():
 	for i in 40:
 		if game.planning(): break
 		await physics_frame
+	game.end_day()
+	main.story.card.close()
 	check(game.planning() and day.clock.day==2 and game.state.history[0][0].contains("Forest"),"Forest assault closes once and returns to planning")
 	print("VILLAGE FLANKS FAILURES ",errors)
 	quit(errors)

@@ -28,9 +28,14 @@ static func caption(o,discount:int=0)->String:
 	if ranged(o): return "$%.2f–$%.2f"%[(o.low_cents-discount)*.01,(o.high_cents-discount)*.01]
 	return "$%.2f"%[(o.get("price_cents",o.get("price",0)*100.)-discount)*.01]
 
-static func quote(t,o,day:int,auction:=false):
+# Dated contracts occupy each hull until the promised return day.
+# Cash clears at that day's close. A same-day rush still needs sailing time.
+static func return_time(o,physical:float)->float:
+	return maxf(physical,(payday(o)-1)*1440.)
+
+static func quote(t,o,day:int,auction:=false,opening:=false):
 	var days=lag(city(o))
-	o.sail_day=day+1
+	o.sail_day=day if opening else day+1
 	o.pay_day=o.sail_day+(0 if o.get("emergency",false) else days)
 	if o.get("emergency",false):
 		o.pay_day=_unloading_day(t,o,0)
@@ -217,6 +222,11 @@ static func _delay(t,o,firm:int):
 	o.delivery_day=release
 	if firm:
 		o.arrive=release*1440.-1.
+		if o.has("back"):
+			o.back=return_time(o,o.back)
+			for j in o.get("berths",[]):
+				var fleet=t.firms[firm].back
+				if j<fleet.size(): fleet[j]=maxf(fleet[j],o.back)
 		return
 	o.due=release*1440.-1.
 	if not o.has("departure"): return
@@ -225,6 +235,7 @@ static func _delay(t,o,firm:int):
 		if v.contract!=o.id: continue
 		v.receipt=o.due
 		if v.has("schedule"):
+			v.arrive=return_time(o,v.arrive)
 			for part in v.schedule: part.at=o.due
 		else: v.arrive=o.due
 

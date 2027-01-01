@@ -24,7 +24,7 @@ func play():
 	root.add_child(m)
 	current_scene=m
 	for i in 8: await physics_frame
-	m._enter_settlement()
+	m._enter_settlement(true)
 	var g=m.estate
 	var battery=g.siege
 	var raid=m.town_world.raid
@@ -132,6 +132,8 @@ func play():
 	for i in 90:
 		if g.planning(): break
 		await physics_frame
+	g.end_day()
+	m.story.card.close()
 	check(g.planning() and g.clock.day==2 and not battery.data and get_nodes_in_group("siege_targets").is_empty(),"Raid cleanup and next day")
 	# Start the first land bombardment through the same end-turn path as a player.
 	g.clock.day=12

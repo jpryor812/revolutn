@@ -90,6 +90,7 @@ func _ready() -> void:
 ## Paper colour for this card: "ledger" (default), "form" (the cable office) or "kraft".
 func _paper() -> Color:
 	match String(spec.get("paper", "ledger")):
+		"newsprint": return Color("f6f6f4")
 		"form": return Paper.FORM
 		"kraft": return Paper.KRAFT
 	return Paper.LEDGER
@@ -212,7 +213,7 @@ func _show() -> void:
 	_dress_frame()
 	var width: float = spec.get("width", 640.0)
 	_box.custom_minimum_size.x = width + 60.0
-	_box.add_child(_band())
+	if not spec.get("plain",false): _box.add_child(_band())
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", 7)
 	var pad := MarginContainer.new()
@@ -379,6 +380,19 @@ func _choice(item: Dictionary) -> void:
 	var off := String(item.get("off", ""))
 	b.disabled = off != ""
 	b.set_meta("words", item.text)
+	if spec.get("paper")=="newsprint":
+		b.text=String(item.text).to_upper()
+		b.custom_minimum_size.y=36
+		b.add_theme_font_override("font",Paper.plate())
+		b.add_theme_font_size_override("font_size",16)
+		for state in ["normal","hover","pressed","focus"]:
+			var light=state=="normal"
+			b.add_theme_stylebox_override(state,Paper.sheet(_paper() if light else Color.BLACK,Color.BLACK,1,3))
+			b.add_theme_color_override("font_color" if light else "font_"+state+"_color",Color.BLACK if light else Color.WHITE)
+		_choices.append(b)
+		b.pressed.connect(_act.bind(item.get("do")))
+		_box.add_child(b)
+		return
 	_style(b, false, item.get("quiet", false))
 	_choices.append(b)
 	var line := HBoxContainer.new()

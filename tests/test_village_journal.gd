@@ -33,10 +33,11 @@ func play():
 	root.add_child(m)
 	current_scene=m
 	for i in 8: await physics_frame
-	m._enter_settlement()
+	m._enter_settlement(true)
 	panel=m.management.panel
 	var t=panel.office.town
 	var journal=panel.estate_journal
+	var field=m.management.field
 	var bars=panel.office.desk.journal_bars
 	check(panel.ledger(t).profit.size()==7,"Ledger spans the same seven days as orders")
 	check(panel.sections.keys()==["Company","Operations","Research lab","Commerce","Settlement","Republic"],"Six economic journal sections")
@@ -45,6 +46,10 @@ func play():
 		check(panel.page==journal.PAGES[section][0],section+" home")
 		for tab in journal.PAGES[section]:
 			panel.tabs[tab].pressed.emit()
+			if tab=="Build":
+				check(field.visible and m.build_mode.enabled and not paused,"Build opens live placement")
+				m.campaign.open_tab("Settlement")
+				continue
 			await process_frame
 			await process_frame
 			check(check_controls(panel),tab+" uses the shared journal controls")
@@ -70,27 +75,29 @@ func play():
 	check(panel.page=="Shipping","Commerce exposes contracts directly")
 	panel.open("Hiring")
 	var crew=panel.body.find_children("*","Button",true,false).filter(func(b):return b.get_meta("job","")=="farmer")
-	check(crew.size()==12 and crew[0].text.begins_with("-20 min") and crew[2].text.begins_with("-10 min"),"Farmer cells display minutes")
-	check(t.growth_label().contains("4 h 40 min") and not crew[0].tooltip_text.contains("crates per day"),"Shared growth total and farmer tip")
+	check(crew.size()==12 and crew[0].text.begins_with("+2% yield") and crew[2].text.begins_with("+1% yield"),"Farmer cells display yield")
+	check(t.growth_label().contains("Farmers +8%") and not crew[0].tooltip_text.contains("crates per day"),"Shared growth total and farmer tip")
 	var farmer=t.with_job("farmer")[0]
 	var xp=farmer.id+"farmer"
 	t.civic.xp[xp]=16
 	panel.refresh()
-	check(t.grow_minutes()==270 and t.job_output(farmer,"farmer")=="-30 min","Level 3 adds ten more minutes to the team reduction")
+	check(t.farmer_levels()==9 and t.job_output(farmer,"farmer")=="+3% yield","Level 3 adds its full yield to the team")
 	var rival=m.company.competition.s.firms[1].duplicate(true)
 	rival.home_route={"kind":"small"}
 	preload("res://scripts/town/rival_workforce.gd").sync(rival)
-	check(rival.driver_level==2 and rival.farmer_levels==8 and rival.cycle==280,"Rival drivers keep all growth levels")
+	check(rival.driver_level==2 and rival.farmer_levels==8 and rival.cycle==1440,"Rival drivers keep all growth levels")
 	t.civic.xp.erase(xp)
 	check(press("Farm · ") and journal.job_detail=="farmer","Job levels open from heading")
 	check(press("Farm · ") and journal.job_detail=="","Job levels fold away")
 	panel.open("Production")
 	check(panel.body.find_child("CrateLedger",true,false)!=null,"Daily projections use the estate grid")
-	for kind in journal.IMPROVEMENTS:
-		check(press(journal.IMPROVEMENTS[kind]) and journal.expanded==kind,"Improve "+kind)
+	for link in ["Plant trees","Increase storage","Vehicles","Fleet"]:
+		m.campaign.open_tab("Production")
+		var target={"Plant trees":"tree","Increase storage":"warehouse","Vehicles":"small","Fleet":"schooner"}[link]
+		check(press(link) and field.visible and field.choices[field.index].key==target,"Improve "+link)
 		for j in 3: await process_frame
-		check(panel.scroll.get_h_scroll_bar().max_value<=panel.scroll.size.x+1,kind+" fits")
-	panel.open("Shipping")
+		check(field.dock.get_rect().end.x<=field.size.x,link+" fits")
+	m.campaign.open_tab("Shipping")
 	for j in 3: await process_frame
 	check(press("Exclusive (") and panel.scroll.scroll_vertical>0,"Jump to private offers")
 	m.estate.state.reviewed.erase("Sealed bids")
@@ -99,26 +106,22 @@ func play():
 	panel.open("Sealed bids")
 	check(not panel.get_meta("bid_history_open") and "Sealed bids" in m.estate.state.reviewed,"Opening bids shows the current round")
 	panel.open("Shipping")
-	check(press("Vehicles") and panel.page=="Production" and journal.expanded=="Logistics","Shipping vehicles control")
-	panel.open("Build")
-	for group in journal.Board.GROUPS:
-		check(press(group) and journal.build_page==group,"Build "+group)
-		await process_frame
-		await process_frame
-		check(panel.scroll.get_h_scroll_bar().max_value<=panel.scroll.size.x+1,group+" previews fit")
-	check(press("Materials"),"Materials tab")
+	check(press("Vehicles") and field.visible and field.sections()[field.category]=="Vehicles","Shipping vehicles control")
+	field.materials()
+	check(panel.visible and panel.page=="Build","Open materials from live builder")
 	var cash=t.money
 	var wood=t.stock.count("wood")
 	var bill=t.material_bill("wood",1)
 	check(press("Buy 1 wood") and t.money==cash-bill and t.stock.count("wood")==wood+1,"Materials purchase updates actual stock")
-	check(press("Buildings") and journal.build_page=="Defense","Return to the last building group")
+	check(press("Return to builder") and field.visible and field.sections()[field.category]=="Vehicles","Return to the last building group")
+	m.campaign.open_tab("Ledger")
 	for i in 3:
 		bars.rivals.get_child(i).pressed.emit()
-		check(panel.page=="Trade" and panel.get_meta("trade_firm")==i+1,"Rival meeting "+str(i+1))
+		check(m.story.card.is_open and m.story.card._screen.index==i+1,"Rival meeting "+str(i+1))
+		m.story.card.close()
 	panel.open("Build")
-	press("Production")
-	check(press("Place Small warehouse") and m.management.building and m.management.build.current_def().id=="warehouse","Choose real warehouse in build mode")
-	m.management.set_build(false)
+	check(field.visible and m.build_mode.enabled and m.survivor.player_camera.current and m.management.build.current_def().id=="warehouse","Choose real warehouse in build mode")
+	m.build_mode.set_enabled(false)
 	for name in ["Hiring","Shipping","Lab"]:
 		m.management.leave(true)
 		m.campaign.open_tab(name)

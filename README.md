@@ -10,37 +10,58 @@ cd ~/Downloads/revolutn && zsh "Play Banana Company.command"
 
 You can also double-click **Play Banana Company.command** in Finder. Both launchers look for Godot 4.7.2 in Downloads or Applications. In the editor, F5 starts Village Defense.
 
-Choose your founder, company and difficulty. **Take Command** buys the village for $100 out of $1,000. You start on **Company → Ledger** with $900, 12 employees, five each of wood, metal and stone, a schooner and a loaded revolver.
+Choose your founder, company and difficulty. **Step Ashore** starts you in third person with $1,000. Walk to Doña Remedios and press **E** to buy the village for $100. Loading an established company keeps its existing progress.
+
+Village Defense records local playtest data automatically and keeps separate checkpoints every five days. See [Playtest recording and reports](docs/PLAYTEST.md) for the offline charts, replay instructions and opt-out.
 
 ## Taking a turn
 
-Planning is untimed, even on foot. **T / Next Task** opens the next decision directly. Red dots mark the menus that need attention. Press **T** again to skip ahead. Unresolved decisions stay marked, and **End Day** is always available during planning. **L** opens the ledger, **M** opens Scouts, **B** opens construction and **Tab** switches between management and third person.
+Planning is untimed. **T** opens the next decision. Press it again to move on, leaving undecided offers available until their deadlines. **B** opens the builder over your village. **Tab** opens the overhead survey.
 
-1. In **Settlement → Build**, buy seven wood, select **Build Small warehouse** and place it on open ground. The former rack site starts clear. Storage starts at zero. Small, medium and large warehouses add 80, 160 and 320 spaces each.
-2. Buy the $300 donkey cart under **Operations → Production**. It parks near the old rack site. Any available farmer can drive it without losing the growth bonus. In **Commerce → Shipping**, sign an order. Each seven-day schedule separates the crates leaving port from the payment coming back. Review unsuccessful bids in **Competitive bids**.
-3. Check **Operations → Production**. Farmers replant two empty plots from a starting grove of 14. Sixteen trees yield 64 crates per day before bonuses. Each farmer level cuts ten minutes from the six-hour cycle, down to two hours. Eight levels give a 280-minute cycle, about 82 crates per day before picking, storage and shipping limits. Warehouse space and ship holds are separate.
-4. Assign residents to **Scout** under **Settlement → Hiring**. Press **M** and choose a continuing search for each scout. Start both on Day 1 with two scouts to meet the first specialist on Day 2 and the first village on Day 3. Starting later takes the same one or two turns. Regular searches take 10 days minus half a day per scout level. Reports arrive in the morning and unused half-days carry over. Changing targets or jobs resets that search. Pitch candidates with **K** or help councils under **Republic → Villages**. Select **Visit** on the morning ledger, in Scouts or under **Republic → Villages**.
-5. Check **Settlement → Defense** and prepare defenses. Lumberjacks and miners work in the woods and take cover during raids. **End Day** runs the economy and starts a live raid. Night one brings ten riflemen, night two brings twelve and night three introduces fast infantry among twelve attackers. The primary approach rolls 50% road, 25% dock and 25% scattered forest. Red lanterns mark every threatened approach. The attack plan survives a reload. Every fifth night brings a major offensive.
-6. Left click fires, **R** reloads, **X** takes cover and **H** eats a banana to heal. Press **E** to man a turret. With no crate in hand, press **R** beside it to transfer six rounds. After defense the game settles the accounts and opens the next morning’s ledger.
+1. Follow the compass to hire Lupe and Beto with **E**, then build the Banana Revolver at the workbench. Defend the plaza against six soldiers. This counts as the first night's defense. Left click fires, **R** reloads, **X** takes cover and **H** eats a banana to heal.
+2. Meet the arrivals at the dock. Collect their building supplies and two seedlings, build a cottage with **B** and hire the new residents as scouts. Click either scout’s name in **Settlement → Hiring** to switch targets. With both searches active from Day 1, expect a specialist on Day 2 and a village on Day 3.
+3. Plant the seedlings in **Shipping → Production**. The introduction selects your first small warehouse for placement. Later, use **B → Shipping → Storage** for additional warehouses. New trees start producing the next day. Warehouses add 80, 160 or 320 spaces each.
+4. Buy a $300 donkey cart in **B → Shipping → Vehicles**. Any available farmer can drive it and keep their yield bonus. Select a contract on the right to review and sign it. The seven-day forecast shows the sailing and payment dates. Opening offers sail on Day 1 and pay at the close of Day 3. A ship is booked until its return day, so two simultaneous departures require two ships.
+5. **Operations → Production** tracks trees, storage, dock transport and ships. Each mature tree yields four crates per day. Each farmer level adds 1% to the daily harvest. With eight farmer levels, 14 mature trees yield 60 whole crates on the first day and the remaining fraction carries over. Warehouse space limits how much you can store.
+6. On subsequent days, **Start Raid** begins a live defense. Loot the field, repair damaged buildings with **E** or **Settlement → Defense**, and make any last purchases. **End Day** settles the business once. Review cash flow, achievement progress and tasks, then open the **Banana Land Gazette**. Closing it returns you to the village in third person with tasks on the right.
+
+## Building from the village
+
+Use **↑ ↓** to move between the three rows, **← →** to browse and **Enter** to select. Walk and aim while browsing. Hold **Option** on Mac or **Alt** to click the tabs, item tiles and side panels. **Settlement** includes defenses, housing and services. **Shipping** includes ships, vehicles, warehouses, plantation expansion and upgrades. **Supplies** buys the materials missing for the selected building. Place it on the ground with a left click, rotate with **Q / E** and finish with **B**.
+
+| Key | During planning |
+| --- | --- |
+| **F1**, **F2**, **F3** | Toggle Finances, Production and Contracts independently. Choose a separate set while walking. Use **fn** with these keys on Macs with media keys. |
+| **P** in the builder | Track one purchase. The Finances panel shows the skill or cash needed, or the first morning you could afford it based on the seven-day ledger. The estimate includes missing materials. Click the plan to return to that item. Planning reserves no money. |
+| **K**, **I**, **M** | Open Specialists, Villages or Scouts while walking. In Build, **M** changes construction material. |
+| **L**, **U** | Open the full ledger or founder skills. |
+
+Side panels show today and the next four days. Finances tracks cash and profit, Production reconciles crates from opening to closing stock, and Contracts lists sailings and estimated payments. Offers and pending bids stay separate from signed totals. In **Build**, scroll for details or select a heading to open the full seven-day journal. On foot, extra contracts collapse to a summary.
+
+The **Tomorrow** line highlights incoming payments, returning ships, scout reports and bids. Compare your achievements with your closest rival on the right. **Race** opens the campaign standings. Auction results, prices and damage can change the outlook.
+
+The first three level gains take 12, 20 and 30 XP. Spend your skill points when the village is safe. New building cards show their benefits, health, price and materials. Under **Staff**, select a resident's name to see their contribution and promotion progress. Scout names switch search targets.
 
 ## Trading by city
 
-In **Commerce → Shipping**, an ordinary contract is one full shipment on the next day. Stage crates at the pier in advance. A ship can return before the customer pays. Havana and New Orleans pay two days after sailing, Miami and Houston three, New York and Boston four, and Liverpool five. Rail adds a day up to the five-day limit. Missing the sailing incurs a penalty.
+In **Commerce → Contracts**, an ordinary contract is one full shipment on the next day. Stage crates at the pier in advance. A ship can return before the customer pays. Havana and New Orleans pay two days after sailing, Miami and Houston three, New York and Boston four, and Liverpool five. Rail adds a day up to the five-day limit. Missing the sailing incurs a penalty.
 
 - **Price.** The two prices on an order are the minimum and maximum per crate. One supplier earns the maximum and four earn the minimum. For a $6–$9 order, two suppliers earn $8 per crate and three earn $7. The calculation counts distinct companies delivering to that city on the payment day, including your own. Two ships from one company count once. Unshipped promises do not count.
 - **Competitive bids.** Pass a private order to open bidding for the other companies. When bidding on someone else’s pass, offer one discount per crate. A $0.50 discount shifts a $6–$9 offer to $5.50–$8.50. The biggest discount wins at close and commits your shipment. Check the seven-day shipping and payment rows before bidding.
 - **Emergency orders.** Two per week offer a fixed $12.50 per crate for ten spare crates to Havana. Sign with inventory already on hand, then ship and collect the next day if the port is open. Declined emergencies expire.
 - **Markets.** Select a city to compare recent prices, arriving crates, delivery history, orders and port warnings. A $35 report covers seven days in that city and uses rival commitments to estimate the odds of each payout. The likely range covers at least 80% of modeled outcomes. Neither forecasts nor competing bids rewrite a signed agreement.
 - **City news.** Hover or focus the (i) button for dated stories. **Company → Newspaper** includes the morning report, rival activity and warnings. Demand shocks affect new quotes. Disruption risks can raise an offer, discourage rivals and postpone payment until the port reopens. A delayed cargo competes on its new payment date. Use **Research lab → Meteorology** for earlier warnings and more precise odds. With Universal Language at Politician II, hire a private crew before a strike for $45.
-- **Banking.** Compare the cash forecast in **Company → Banking** before borrowing. A five-day loan costs 20% total interest, ten days cost 30% and fifteen days cost 40%. Payments start tomorrow. Unpaid installments compound by 10% each late day, rounded up to whole dollars. Try negotiating with another company under **Republic → Trade**. Outstanding debt reduces your business value.
+- **Banking.** Compare the cash forecast in **Company → Banking** before borrowing. A five-day loan costs 20% total interest, ten days cost 30% and fifteen days cost 40%. Payments start tomorrow. Unpaid installments compound by 10% each late day, rounded up to whole dollars. Try negotiating with another company under **Commerce → Trade**. Outstanding debt reduces your business value.
 
 ## Defending Platanera
 
-Open **Settlement → Defense** to see the approaches, troop counts, planned assignments, available guards, repairs and recent results. The morning ledger links here ahead of an offensive. Plan ammunition and building materials before pressing **End Day**.
+Open **Settlement → Defense** in the journal to review damage, repairs, guards and past attacks. Yellow repair labels appear above damaged buildings. Guards and fortifications contribute to defense. The settlement needs one defense point per six residents, rounded up. **Start Raid** shows how many warehouses are in turret range. Check ammunition, staffing and sight lines yourself. The approach is revealed when combat begins.
+
+From Night 4, the government sends one extra soldier for each business value threshold reached that morning ($10,000, $50,000, $150,000, $400,000 and $800,000). The morning report tracks damaged buildings, storage lost and turret performance.
 
 | Night | What to prepare for |
 | --- | --- |
-| 1–3 | Ten riflemen, then twelve. Fast infantry join the third raid. |
+| 1–3 | Six soldiers in the introduction, then twelve. Fast infantry join the third raid. |
 | 4–5 | Thieves and snipers arrive. Night 5 opens a second front. |
 | 6–10 | Heavy infantry, captors, saboteurs, medics and rocket launchers arrive in that order. Night 10 and later fifth nights hit all three fronts. |
 | 11–15 | Torch bearers appear on Night 11. Expect field artillery on Night 12, second chances for some soldiers on Night 13, and a battleship on Night 15. |
@@ -68,15 +89,15 @@ A visit takes you straight to the council flag during planning. Check the illust
 
 **Return to Platanera** resumes the same day. Retreat preserves completed work and the remaining opposition. You still need to defend your home that night. A save made during a peaceful visit resumes at home with village work preserved. Finish or retreat from a village fight before saving.
 
-Use **Republic → Villages** or **Operations → Logistics** to build a road, then send a cart. Road construction costs $50 plus $25 per started 100 m of the freight route. Export shares are reserved at settlement. The cart delivers the money to the partner and brings crates home. Keep the dock cart working so your exports can still sail.
+Use **Republic → Villages** or **Operations → Vehicles** to build a road, then send a cart. Road construction costs $50 plus $25 per started 100 m of the freight route. Export shares are reserved at settlement. The cart delivers the money to the partner and brings crates home. Keep the dock cart working so your exports can still sail.
 
 ## Company progress
 
-Build a research bench and assign a botanist to develop new varieties. The lab can buy an extra day of research for $100 once per day. Track independence under **Republic → Revolution**. Earn 20 of 25 marks, at least three in each category, reach $1,000,000 in business value and reserve $100,000 in free cash. After declaring, cover payroll, complete an export and hold the plaza on the final night.
+Build a research bench and assign a botanist to develop new varieties. The lab can buy an extra day of research for $100 once per day. Track independence through **Path to the palace** in the journal footer. Earn 20 of 25 marks, at least three in each category, reach $1,000,000 in business value and reserve $100,000 in free cash. After declaring, cover payroll, complete an export and hold the plaza on the final night.
 
 **F5** saves, **F9** loads and **F8** restores the daily checkpoint. Village Defense uses `user://saves/village_defense.json` and `user://saves/village_defense_morning.json`. Exploration uses separate files in the same Godot data directory. Graphics settings are shared.
 
-Run the standalone checks in a disposable copy with `zsh tools/check_charter.zsh charter_exchange charter_market_events charter_contract_rates charter_rival_markets charter_morning_news village_finance village_tactics village_damage village_siege village_offensive village_orders village_defense village_supply village_progress village_calendar village_yard village_journal village_scouts village_visits village_visit_sites village_roads village_flanks charter_calendars`. The progression check stages a late-game company and resolves combat programmatically.
+Run the standalone checks in a disposable copy with `zsh tools/check_charter.zsh field_desk village_daily village_opening charter_exchange charter_market_events charter_contract_rates charter_rival_markets charter_morning_news village_finance village_tactics village_damage village_siege village_offensive village_orders village_defense village_supply village_progress village_calendar village_yard village_journal village_scouts village_visits village_visit_sites village_roads village_flanks charter_calendars`. The progression check stages a late-game company and resolves combat programmatically.
 
 ## Play the exploration campaign
 

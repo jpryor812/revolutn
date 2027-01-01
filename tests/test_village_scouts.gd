@@ -15,7 +15,7 @@ func play():
 	root.add_child(m)
 	current_scene=m
 	for i in 8: await physics_frame
-	m._enter_settlement()
+	m._enter_settlement(true)
 	var game=m.estate
 	var t=game.t
 	var panel=m.management.panel

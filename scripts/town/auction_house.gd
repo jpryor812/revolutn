@@ -113,7 +113,7 @@ static func _player_offers(t, day:int, firm:Dictionary={}) -> Array:
 		board.append(o)
 	if t.civic.has("estate"):
 		Exchange.open_day(t,day)
-		for order in board: Exchange.quote(t,order,day)
+		for order in board: Exchange.quote(t,order,day,false,day==1 and lesson and order.port in ["havana","new_orleans"])
 		# Rush telegrams are offered after the raid. Never turn declined rush
 		# orders into auctions or treat tomorrow's harvest as spare inventory.
 		if mine and day%7 in [2,5]:
@@ -233,6 +233,7 @@ static func pass_offer(t,id:int) -> bool:
 		if not t.civic.has("auctions"): t.civic.auctions=[]
 		if not o.get("emergency",false): t.civic.auctions.push_front(_pass(o,0,t.day,t))
 		tr.offers.erase(o)
+		tr.decision.emit("passed",o)
 		tr.changed.emit()
 		return true
 	return false
@@ -243,6 +244,7 @@ static func bid(t, id:int, cents:int) -> bool:
 		if o.id!=id or o.passed_by==0 or cents>o.max_cents or t.trade.now()>=o.expires: continue
 		if cents and cents<Exchange.minimum_bid(o): return false
 		o.bid_cents=cents
+		t.trade.decision.emit("bid",o)
 		t.trade.changed.emit()
 		return true
 	return false
@@ -326,7 +328,12 @@ static func _close(t, day:int) -> void:
 			line.reason="Demand filled"
 			line.winner=-1
 			line.winning=0
-		elif won==0: wins+=1
+		else:
+			if won==0: wins+=1
+			if t.civic.has("estate"):
+				var estate=t.civic.estate
+				if not estate.has("auction_wins"): estate.auction_wins=[0,0,0,0]
+				estate.auction_wins[won]+=1
 	if results:
 		if not t.civic.has("bid_history"): t.civic.bid_history=[]
 		t.civic.bid_history.push_front({"day":day-1,"results":results,"wins":wins})
@@ -347,7 +354,7 @@ static func refresh(t) -> void:
 			t.civic.city_board=true
 			Exchange.open_day(t,t.day)
 			for offer in t.trade.offers:
-				if offer.get("private_order",false) and not offer.has("sail_day"): Exchange.quote(t,offer,t.day)
+				if offer.get("private_order",false) and not offer.has("sail_day"): Exchange.quote(t,offer,t.day,false,t.day==1 and offer.port in ["havana","new_orleans"])
 			for lot in t.civic.get("auctions",[]):
 				if not lot.get("bid_cents",0) and not lot.has("sail_day"): Exchange.quote(t,lot,t.day,true)
 		return

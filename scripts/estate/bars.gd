@@ -63,18 +63,16 @@ func setup(controller):
 	conditions.clip_text=true
 	advance=link(header,"Next Task   T",func(): office.main.estate.next_task(),true)
 	end_button=link(header,"End Day",func(): office.main.estate.end_day())
-	end_button.tooltip_text="Run production and shipping, then defend the flag in third person."
+	end_button.tooltip_text="Defend the flag, then loot and choose End Day."
 	link(header,"Save",office.main.save_settlement)
 	link(header,"Load",restore)
 	var footer=HBoxContainer.new()
 	panel(GREEN,[0,1,1,1],[0,-50,0,0],footer)
-	link(footer,"Third person   Tab",office.leave)
+	link(footer,"Village   Tab",office.leave)
 	payment_button=link(footer,"Shipping",office.panel.open.bind("Shipping"))
 	race_button=link(footer,"Milestones",office.panel.open.bind("Competition"))
 	deadline_button=link(footer,"Path to the palace",office.panel.open.bind("Revolution"))
-	link(footer,"Scouts   M",office.main._open_map)
 	link(footer,"Build   B",func(): office.set_build(not office.building))
-	link(footer,"Journal   L",office.toggle_panel)
 	footer.add_child(hint)
 	hint.size_flags_horizontal=SIZE_EXPAND_FILL
 	hint.add_theme_font_size_override("font_size",14)
@@ -100,6 +98,9 @@ func refresh():
 	for k in mini(rows.size(),needs.size()):
 		var cell=needs[k][1]
 		cell.text="%s %d"%[needs[k][0],rows[k][1]]+("/%d"%rows[k][2] if rows[k][2]>0 else "")
+		if needs[k][0]=="Defense":
+			cell.mouse_filter=MOUSE_FILTER_PASS
+			cell.tooltip_text="Armed guards and working defenses. Minimum one point per six residents."
 		cell.add_theme_color_override("font_color",GREEN if rows[k][1]>=rows[k][2] else Paper.LABEL_RED)
 	clock.text="Day %d   •   %s"%[t.day,"Defense" if m.town_world.raid.active else "Planning"]
 	stats.text="$%d    Wood %d    Stone %d    Metal %d    •    %s"%[t.money,t.stock.count("wood"),t.stock.count("stone"),t.stock.count("scrap_metal"),cm.badge_text().get_slice("\n",0)]
@@ -114,16 +115,19 @@ func refresh():
 	if available and office.panel.visible and office.panel.marked_actions!=pending:
 		office.panel.action_badges(pending)
 	var next=game.Turn.next(game,pending)
-	var offensive=available and game.major(game.clock.day) and not game.league.won
-	end_button.tooltip_text=("Major offensive tonight   •   "+game.route(game.clock.day)) if offensive else "Resolve the day and start the defense"
+	end_button.text="End Day" if available and game.cleared() else "Start Raid"
+	if available and game.state.get("intro",false) and game.Opening.step(game)[0]!="Done": end_button.text="End Day" if game.Opening.step(game)[0]=="Shipping" and "Shipping" in game.state.get("reviewed",[]) else "Continue"
+	end_button.tooltip_text=game.hint() if available else ""
 	end_button.disabled=not available
-	advance.disabled=not available or next==""
-	advance.text="All caught up" if available and next=="" else "Next Task   T"
-	advance.tooltip_text=pending.get(next,"End Day when ready")
-	hint.text="Finish placement to resume planning" if office.building else (game.forecast() if game.t.civic.has("estate") else "")
-	hint.add_theme_color_override("font_color",Color("ffbb72") if offensive else Color("fffae4"))
+	advance.disabled=not available
+	advance.text="Next Task   T"
+	advance.tooltip_text=pending.get(next,end_button.text+" when ready")
+	hint.text=game.forecast() if game.t.civic.has("estate") else ""
+	if game.state.get("intro",false) and game.Opening.step(game)[0]!="Done": hint.text=""
+	if office.building: hint.text="Finish placement to resume planning"
+	hint.add_theme_color_override("font_color",Color("fffae4"))
 	var active=t.trade.open_contracts().size()
-	payment_button.text="Shipping   •   "+("%d orders"%active if active else "Find buyers")
+	payment_button.text="Contracts   •   "+("%d orders"%active if active else "Find buyers")
 	rivals.visible=league.active and not office.building and not m.town_world.raid.active
 	if not league.active: return
 	var lead=1

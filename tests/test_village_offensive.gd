@@ -20,7 +20,7 @@ func play():
 	root.add_child(m)
 	current_scene=m
 	for i in 8: await physics_frame
-	m._enter_settlement()
+	m._enter_settlement(true)
 	var g=m.estate
 	var w=m.town_world
 	var t=g.t
@@ -101,6 +101,8 @@ func play():
 			if is_instance_valid(row.who) and row.who.is_alive(): row.who.take_damage(10000.)
 		await physics_frame
 	for i in 5: await process_frame
+	g.end_day()
+	m.story.card.close()
 	check(g.planning() and t.day==16 and g.state.closed==15 and not g.siege.pending(),"Offensive resolves exactly once into next morning")
 	check(g.state.get("debrief","").contains("blasts") and g.Turn.actions(g).has("Defense"),"Morning reviews damage")
 	if g.planning():
@@ -145,4 +147,7 @@ func unguarded_plaza(g):
 		raid.combat_minutes+=1.
 		await physics_frame
 	for i in 4: await process_frame
+	check(g.cleared() and t.day==20,"Defeat waits for End Day")
+	g.end_day()
+	m.story.card.close()
 	check(g.planning() and t.day==21 and g.state.history[0][0].contains("Overrun"),"Defeat closes once and permits recovery")

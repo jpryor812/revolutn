@@ -85,6 +85,7 @@ static func metrics(panel,t):
 	var harvest=0
 	for q in t.minded_plants():
 		if t.person(q.minder).get("state","")!="bonked": harvest+=t.yield_next_day(q)
+	if planning: harvest=t.daily_potential()
 	var profits=[] if planning else panel.ledger(t,f.plan).profit
 	var daily=0.
 	for v in profits: daily+=v
@@ -135,6 +136,12 @@ static func metrics(panel,t):
 		"Fleet capacity":capacity,"Fleet / day":tr.daily_cost(tr.next_sailing())}
 	if planning:
 		values.erase("Gross due on full orders")
+		for key in ["Harvest / 24h","Growth cycle","Radio hours saved"]: values.erase(key)
+		values["Crates / day"]=harvest
+		values["Farmer yield"]="+%d%%"%t.farmer_levels()
+		values["Radio days saved"]=snappedf(float(radio)/24.,.1)
+		values["Storage life"]="%.1f days"%(tr.shelf_minutes()/t.storage_rate()/1440.)
+		values["Export window"]="%.1f days"%(tr.export_age({})/t.storage_rate()/1440.)
 		values["Est. gross if filled"]=paid
 		values.erase("New orders after 15m")
 		values["New order bonus"]=sales
@@ -164,7 +171,7 @@ static func compare(panel,request):
 			if p.hired:
 				if not sim.assign(id,role): return {}
 			elif not sim.hire(id,role): return {}
-			keep.append_array(["Growth cycle","Harvest / 24h","Staff wages / day"])
+			keep.append_array(["Farmer yield","Crates / day","Growth cycle","Harvest / 24h","Staff wages / day"])
 		"dismiss":
 			title="Dismiss "+sim.person(id).name
 			sim.dismiss(id)
@@ -175,7 +182,7 @@ static func compare(panel,request):
 		"yield":
 			title="Increase yield"
 			sim.upgrade_yield()
-			keep.append("Harvest / 24h")
+			keep.append("Crates / day" if sim.civic.has("estate") else "Harvest / 24h")
 		"reserve":
 			title="Keep crates for local use"
 			sim.set_reserve(id)
@@ -227,7 +234,7 @@ static func compare(panel,request):
 		"fertilize":
 			title="Compost • next 24 hours"
 			if not sim.fertilize(): return {}
-			keep.append("Harvest / 24h")
+			keep.append("Crates / day" if sim.civic.has("estate") else "Harvest / 24h")
 			extras.append(["Spoiled crates",sim.count("spoiled")+4,sim.count("spoiled")])
 		"loading":
 			title="Load "+sim.trade.contract(id).city+" first"
@@ -253,7 +260,7 @@ static func compare(panel,request):
 			match kind:
 				"driver":
 					if not Freight.assign(sim,id,request[2]): return {}
-					keep.append("Harvest / 24h")
+					keep.append("Crates / day" if sim.civic.has("estate") else "Harvest / 24h")
 				"stop": Freight.toggle_stop(sim,id,request[2])
 				"car": Freight.add_car(sim,id)
 				"retire": Freight.retire(sim,id)
@@ -319,7 +326,7 @@ static func compare(panel,request):
 	if kind=="shop": note="Example with a level 1 seller and sufficient stock, before wages and fines. The shop starts unstaffed."
 	if kind=="bid": note="Assumes the offered price wins. Stock and rival bids can change before close."
 	if kind=="sign" and after.get("Contract shortage",0)>0: note="At risk. Forecast excludes full payment for short orders."
-	if kind=="vehicle": note="Donkey carts use an available farmer automatically. All drivers keep their growth bonus." if sim.civic.has("estate") else "No trips until a farmer is assigned. Driver wages are already in payroll."
+	if kind=="vehicle": note="Donkey carts use an available farmer automatically. All farmers keep their yield bonus." if sim.civic.has("estate") else "No trips until a farmer is assigned. Driver wages are already in payroll."
 	if kind=="expand": note="The plots start empty. Each new tree uses a seed crate."
 	if kind=="market": note="New buyers depend on shared demand. Future offers are excluded."
 	return {"title":title,"rows":rows,"cost":cost,"note":note}

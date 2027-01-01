@@ -1,4 +1,5 @@
 extends Node
+const Milestones=preload("res://scripts/estate/milestones.gd")
 const Paper = preload("res://scripts/ui/paper.gd")
 const VL=preload("res://scripts/world/village_layout.gd")
 const Road=preload("res://scripts/world/north_road.gd")
@@ -63,6 +64,11 @@ func show_progress():
 	if stamp>=sample_at:
 		sample_at=stamp+450
 		watch_goals(g.main.company.competition)
+	# Keep queued notices readable after the right-hand contracts ledger closes.
+	var field=g.main.management.field
+	if field and ((field.visible and field.boards[2]) or (field.pins.visible and field.walking[2])):
+		flash.hide()
+		return
 	if stamp>=next_flash or progress_queue.has(flash_key) and progress_queue.size()==1:
 		if progress_queue:
 			flash_key=progress_queue.keys()[0]
@@ -185,21 +191,34 @@ func timers() -> Array:
 func progress() -> Dictionary:
 	var xp=float(c.get("xp_total",0))
 	var level=1
-	while xp>=(level+1)*10:
-		xp-=(level+1)*10
+	var goal=xp_goal(level)
+	while xp>=goal:
+		xp-=goal
 		level+=1
-	return {"level":level,"xp":xp,"goal":(level+1)*10}
+		goal=xp_goal(level)
+	return {"level":level,"xp":xp,"goal":goal}
+
+func xp_goal(level:int)->int:
+	if c.has("estate") and level<=3: return [0,12,20,30][level]
+	return (level+1)*10
 
 func gain(n:float) -> void:
-	var before=progress().level
+	var before=progress()
+	var previous=Milestones.available(self) if c.has("estate") and before.xp+n>=before.goal else []
 	c.xp_total=float(c.get("xp_total",0))+n
 	recent=n+(recent if Time.get_ticks_msec()<until else 0.)
 	until=Time.get_ticks_msec()+2100
-	if progress().level>before:
+	if progress().level>before.level:
+		if c.has("estate"):
+			c.estate.level_pending=true
+			Milestones.enqueue(self,previous)
 		g.main.hud.toast("Level up!   U  •  Choose a perk")
 
 ## Shown after a level up: spend the new point now, or later in L → Skills.
 func level_card() -> Dictionary:
+	if c.has("estate"):
+		c.estate.erase("level_pending")
+		g.main.estate.Turn.visited(g.main.estate,"Skills")
 	var tree=g.skill_tree(Callable())
 	return {"screen":tree,"keys":tree.keys,"founder":true}
 
@@ -221,6 +240,8 @@ func _process(_delta:float) -> void:
 	clocks.show_rows(timers(),g.main.day)
 	badge.position.x=g.main.get_viewport().get_visible_rect().size.x-badge.size.x-18   # stays in the corner when the window changes
 	clocks.position=Vector2(badge.position.x+badge.size.x-clocks.size.x,badge.position.y+badge.size.y+8+(flash.size.y+12 if flash.visible else 0))
+	if c.has("estate") and (c.estate.get("level_pending",false) or c.estate.get("unlocks",[])) and quiet():
+		Milestones.offer(g.main.estate)
 	if c.get("needs_card",false) and quiet():
 		c.erase("needs_card")
 		
@@ -330,12 +351,14 @@ func improve(key:String) -> void:
 	if not key.is_valid_int() or points()<1:return
 	var i:=int(key)
 	if not Founder.ready(c,i):return
+	var previous=Milestones.available(self) if c.has("estate") else []
 	if not c.has("founder"):c.founder={}
 	c.founder[str(i)]=true
 	if i==4 and c.get("charter",false): t.book(2000,"finance","Founder capital grant","founder:capital")
 	if not c.has("skills"):c.skills={}
 	if i in [10,11,12]:c.skills.Builder=maxi(rank("Builder"),i-9)
 	if i==6:c.skills.Gunsmith=maxi(rank("Gunsmith"),1)
+	if c.has("estate"): Milestones.enqueue(self,previous)
 	scan()
 	t.trade.changed.emit()
 
@@ -554,7 +577,7 @@ func levels() -> Array:
 	var n:int=t.present().size()
 	var e:=extra()
 	c.productivity=t.productivity_for(happy()-2*n)
-	var base=t.Economy.services(c.get("founding_crew",false))
+	var base=t.Economy.services(c.get("founding_crew",false),c.has("estate"))
 	var food:int=floori(base.food+(3 if c.get("bread_day",0)==t.day else 0)+t.Freight.food_bonus(t)+(t.Economy.COOP+e)*units("coop")+(6+e)*units("dairy")+(8+e)*units("butcher")+(2+e)*minf(peelers_fed(),units("peeler")))
 	var water:int=floori(base.water+(t.Economy.WELL+e)*units("well_house")+(t.Economy.PUMP+e)*units("water_pump")+(t.Economy.PURIFIER+e)*units("purifier"))
 	var defense:int=base.defense+Stats.defense(g.main.build_grid,t)
@@ -563,7 +586,7 @@ func levels() -> Array:
 		["Citizens",n,0,"%d employed   /   %d available"%[t.hired().size(),n-t.hired().size()]],
 		["Food",food,n,"Chicken coop +%d   •   Another coop $60 + 4 wood, +%d   •   Dairy cow $80 + 6 wood, +%d   •   Banana peeler +%d"%[t.Economy.COOP+e,t.Economy.COOP+e,6+e,2+e]],
 		["Water",water,n,"Well +%d   •   Pump +%d   •   Purifier +%d"%[t.Economy.WELL+e,t.Economy.PUMP+e,t.Economy.PURIFIER+e]],
-		["Defense",defense,n,"Guards +1 to +5 by level   •   Tower +%d / staffed +%d   •   Peel +%d / staffed +%d   •   Auto +%d"%[3+e,5+e,4+e,6+e,10+e]],
+		["Defense",defense,t.Economy.security_minimum(n) if c.has("estate") else n,"Guards +1 to +5 by level   •   Tower +%d / staffed +%d   •   Peel +%d / staffed +%d   •   Auto +%d"%[3+e,5+e,4+e,6+e,10+e]],
 		["Happiness",happy(),2*n,"+%d%% productivity • Church +8 • Park +%d • Soccer field +%d"%[t.productivity(),next_amenity("park"),next_amenity("pitch")]],
 		["Beds",base.beds*(VL.HUTS.size()-int(c.get("burned_huts",0)))+homes().size()+extra_beds(),n,"%d per cottage"%(3+e)]]
 
@@ -626,8 +649,9 @@ func allocate() -> void:
 	for p in t.people:
 		if p.arrives>t.day or p.has("away"): continue
 		var lost=int(c.get("burned_huts",0))
-		var beds=2*(VL.HUTS.size()-lost)
-		if i<beds: p.home=VL.HUTS[lost+i/2]+Vector2(3.2,0)
+		var per_hut=t.Economy.services(c.get("founding_crew",false)).beds
+		var beds=per_hut*(VL.HUTS.size()-lost)
+		if i<beds: p.home=VL.HUTS[lost+i/per_hut]+Vector2(3.2,0)
 		elif i-beds<slots.size():
 			var at:Vector3=slots[i-beds]
 			p.home=Vector2(at.x,at.z)-VL.RL.CENTER
@@ -653,7 +677,7 @@ func check_needs() -> void:
 		if not c.get("needs_told",false):
 			c.needs_told=true
 			c.needs_card=true
-		g.main.hud.toast("Shortage!   L → Settlement   •   24 hours to fix it")
+		g.main.hud.toast("Shortage • L → Settlement • Resolve by tomorrow" if g.main.standalone else "Shortage!   L → Settlement   •   24 hours to fix it")
 	if now()<float(c.leave_by): return
 	var residents:Array=t.present()
 	var reason:=", ".join(shortages())

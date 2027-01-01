@@ -190,10 +190,10 @@ static func staffed_routes(t):
 
 static func instruction(t):
 	if not t.storage_limit():
-		if t.civic.has("estate"): return "Build a small warehouse • Settlement → Build"
+		if t.civic.has("estate"): return "B → Shipping → Storage   •   Place a warehouse"
 		return "Build a small warehouse • B → Utilities or L → Operations → Production"
 	if not has_home_driver(t):
-		if not home_cart(t): return "Buy a donkey cart • L → Operations → Production → Vehicles" if t.civic.has("estate") else "Buy a donkey cart • L → Operations → Logistics • Warehouse → Dock"
+		if not home_cart(t): return "B → Shipping → Vehicles   •   Buy a donkey cart" if t.civic.has("estate") else "Buy a donkey cart • L → Operations → Logistics • Warehouse → Dock"
 		if t.civic.has("estate"): return "Hire a farmer for the cart • Settlement → Hiring"
 		return "Assign a farmer to the dock cart • L → Operations → Logistics"
 	if not t.field_farmers() and not t.civic.has("estate"): return "Keep at least one farmer in the field • L → Settlement → Hiring"
@@ -306,7 +306,8 @@ static func leg(t,r,index):
 	var level=t.level(p,"farmer") if p else 0
 	if not r.get("charter",false):
 		return maxf(.1,d/600.*maxf(120,360-15*level)/LEGACY[r.kind][4])
-	return leg_minutes(r.kind,d,level,has(t,"axles"),t.learned(17))
+	var travel=leg_minutes(r.kind,d,level,has(t,"axles"),t.learned(17))
+	return travel*.8 if t.civic.has("estate") and t.learned(14) else travel
 
 static func leg_minutes(kind,d,level,axles=false,trained=false):
 	var pace=120.*RIGS[kind][4]

@@ -238,6 +238,13 @@ var _tap_crouch := false
 # ---------------------------------------------------------------- nodes
 var player_camera: Camera3D
 var orbit: Node3D
+var first_person:=false:
+	set(on):
+		if first_person==on: return
+		first_person=on
+		if body_pivot: body_pivot.visible=not on
+var _first_gun:Node3D
+var _first_id:=""
 var spring: SpringArm3D
 var collider: CollisionShape3D
 var capsule: CapsuleShape3D
@@ -1188,6 +1195,10 @@ func _update_camera(delta: float) -> void:
 	var safe := get_world_3d().direct_space_state.cast_motion(_shoulder_probe)[0] * offset
 	var shoulder := lerpf(spring.position.x,offset,1.-exp(-11.*delta))
 	spring.position.x = clampf(shoulder,-absf(safe),absf(safe))
+	if first_person:
+		spring.position.x=0.
+		spring.spring_length=0.
+	if first_person or _first_gun: _first_person_weapon()
 	var fov := CAM_FOV
 	if aiming:
 		fov = RIFLE_ADS_FOV if WeaponModels.kind_of(String(weapon.get("id", ""))) == "rifle" else ADS_FOV
@@ -1392,6 +1403,23 @@ func rounds_for(id: String) -> int:
 		if weapons[i].id == id:
 			return (mag if i == slot else int(weapons[i].mag)) + int(ammo.get(String(weapon_stats(id).ammo), 0))
 	return 0
+
+# Display only. The existing rig still owns aim, hit detection and effects.
+func _first_person_weapon() -> void:
+	var id:=String(weapon.get("id","")) if first_person and slot>=0 and not _building() else ""
+	if id!=_first_id:
+		_first_id=id
+		if _first_gun:
+			_first_gun.queue_free()
+			_first_gun=null
+		if id!="":
+			_first_gun=WeaponModels.make(id)
+			player_camera.add_child(_first_gun)
+	if not _first_gun: return
+	var kick:=maxf(0.,1.-_since_shot*6.)
+	var lowered:=1. if _reload_left>0 or sprinting else 0.
+	_first_gun.position=Vector3(.09 if aiming else .19,(-.14 if aiming else -.2)-.08*lowered,-.39+.06*kick)
+	_first_gun.rotation=Vector3(.14*kick-.38*lowered,.08,.14*lowered)
 
 func _refresh_gun() -> void:
 	if rig and rig.has_method("set_gun"):

@@ -19,7 +19,7 @@ func play():
 	root.add_child(main)
 	current_scene=main
 	for i in 8: await physics_frame
-	main._enter_settlement()
+	main._enter_settlement(true)
 	var game=main.estate
 	var t=game.t
 	var stock=t.stock
@@ -77,7 +77,7 @@ func play():
 	await process_frame
 	var link=panel.body.find_children("*","Button",true,false).filter(func(b):return b.text=="Buy materials")
 	if link: link[0].pressed.emit()
-	check(link.size()==1 and panel.page=="Build" and panel.estate_journal.build_page=="Materials","Repair shortage leads to materials counter")
+	check(link.size()==1 and panel.page=="Build" and panel.body.find_children("*","Button",true,false).any(func(b):return "Buy 1 wood" in b.text),"Repair shortage leads to materials counter")
 	stock.set_counts({"wood":100,"stone":100,"scrap_metal":100})
 	panel.open("Defense")
 	await process_frame

@@ -231,30 +231,38 @@ func ensure_units(scene,r,consist,width,radius):
 
 # Park in the former rack's place, facing the road. If the player built
 # there or already has a cart, use the next clear lane in the same yard.
+func yard_slot(exclude,preferred=Vector2.INF):
+	box.size=Vector3(2.35,1.5,5.6)
+	probe.exclude=exclude
+	probe.collision_mask=3|CART_LAYER
+	var slots=[]
+	for dx in [0.,6.,-6.,12.]:
+		for dz in [0.,-3.,3.,-6.,6.,-9.,9.]:
+			var slot=VL.STOREHOUSE+Vector2(dx,dz)
+			if not parking.has(slot): slots.append(slot)
+	if preferred.is_finite():
+		slots.sort_custom(func(a,b):return a.distance_squared_to(preferred)<b.distance_squared_to(preferred))
+	for slot in slots:
+		var center=VL.at(slot,world._terrain.ground_height)
+		probe.transform=Transform3D(Basis(Vector3.UP,-PI*.5),center+Vector3.UP*1.1)
+		if not blocked(): return slot
+	return Vector2.INF
+
 func park_cart(scene,r,dt):
 	ensure_units(scene,r,1,1.12,HALF_LENGTH.small)
 	var body=scene.units[0]
 	if scene.get("parked",-1)!=yard_revision:
-		var basis=Basis(Vector3.UP,-PI*.5)
-		box.size=Vector3(2.35,1.5,5.6)
-		probe.exclude=scene.exclude
-		probe.collision_mask=3|CART_LAYER
-		for dx in [0.,6.,-6.,12.]:
-			for dz in [0.,-3.,3.,-6.,6.,-9.,9.]:
-				var slot=VL.STOREHOUSE+Vector2(dx,dz)
-				if parking.has(slot):continue
-				var center=VL.at(slot,world._terrain.ground_height)
-				probe.transform=Transform3D(basis,center+Vector3.UP*1.1)
-				if blocked():continue
-				body.global_transform=Transform3D(basis,center+Vector3.UP*.025)
-				body.set_driver({})
-				body.show()
-				scene.solids[0].collision_layer=CART_LAYER
-				scene.meters=-1.
-				scene.parked=yard_revision
-				scene.slot=slot
-				break
-			if scene.get("parked",-1)==yard_revision:break
+		var site=r.get("yard",[])
+		var slot=yard_slot(scene.exclude,Vector2(site[0],site[1]) if site.size()==2 else Vector2.INF)
+		if slot.is_finite():
+			var center=VL.at(slot,world._terrain.ground_height)
+			body.global_transform=Transform3D(Basis(Vector3.UP,-PI*.5),center+Vector3.UP*.025)
+			body.set_driver({})
+			body.show()
+			scene.solids[0].collision_layer=CART_LAYER
+			scene.meters=-1.
+			scene.parked=yard_revision
+			scene.slot=slot
 		if scene.get("parked",-1)!=yard_revision:
 			park_offscreen(scene)
 			scene.parked=yard_revision

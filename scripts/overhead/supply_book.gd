@@ -6,7 +6,7 @@ const Production=preload("res://scripts/overhead/production.gd")
 const Freight=preload("res://scripts/town/freight.gd")
 const Auction=preload("res://scripts/town/auction_house.gd")
 const ROWS=[
-	["Opening inventory","opening"],["Picked and packed","picked"],
+	["Opening inventory","opening"],["Harvested","picked"],
 	["Partners and purchases","partners"],["Local sales and use","used"],
 	["Spoiled","spoiled"],["To be shipped","shipped"],
 	["Exports if bids win","bids"],["Closing inventory","closing"],

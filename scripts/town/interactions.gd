@@ -211,6 +211,13 @@ func options(at: Vector2) -> Array:
 			add.call("seed"+fruit,"Collect "+fruit+" seed at office desk",Vector2(-8.3,58.1),3.,0.,collect_seed.bind(fruit),-5.)
 			break
 	main.campaign.interactions(add)
+	if main.standalone and main.estate.planning():
+		var damage=main.estate.damage
+		for obj in damage.repairs():
+			var pos=obj.global_position
+			var price=damage.materials(damage.quote([obj]))
+			add.call("repair_"+str(obj.get_instance_id()),"Repair "+obj.def.name+" • "+price,Vector2(pos.x,pos.z)-RL.CENTER,6.,0.,func():
+				if not is_instance_valid(obj) or not damage.repair(obj): main.hud.toast("Need "+price),-4.)
 	add.call("elder", "Talk to Doña Remedios", VL.ELDER, 3.6, 0.0, story.talk_elder)
 	add.call("captain", "Talk to Captain Hale" if not town.civic.get("shipping", false) else "Trade with Captain Hale", world.CAPTAIN, 4.4, 0.0, story.open_dock)
 	for p in town.present():
@@ -285,6 +292,7 @@ func _field(at: Vector2, add: Callable) -> void:
 				add.call("plot_%d" % i, "Plant one crate  (%d left)" % town.suckers, q.pos, 2.0, 1.1, func():
 					story.beats["planted_self"] = true
 					town.plant_at(i))
+		elif town.civic.has("estate"): continue
 		elif int(q.stage) == 3:
 			var blocked:bool=town.harvest_plan(q,town.yield_size()).is_empty()
 			add.call("plot_%d" % i, "Full • make room for %d crates"%town.yield_size() if blocked else "Cut • %d crate(s)"%town.yield_size(), q.pos, 2.2, 1.0, func():

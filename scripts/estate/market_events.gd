@@ -217,11 +217,8 @@ static func research_rows(panel)->Array:
 
 static func _masthead(_activate,day:int):
 	var cover=Print.box(null,true,1)
-	var paper=Print.box(Print.pad(cover,Print.FOREST,8),true,0)
-	var title=Print.text(paper,"The Platanera Gazette",25,Print.LIGHT,Print.Paper.money())
-	title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	var sub=Print.text(paper,"MORNING EDITION    •    DAY %d    •    PORTS & TRADE"%day,12,Print.GOLD,Print.Paper.plate())
-	sub.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	var paper=Print.box(Print.pad(cover,Color("f6f6f4"),9))
+	preload("res://scripts/estate/review.gd").masthead(paper,day)
 	return cover
 
 static func rows(panel)->Array:

@@ -61,6 +61,11 @@ static func test(t,o,active,fit):
 		Preview.Production.route(sim,"export")
 		if fits(sim,o,active): lines.append("Exports first covers the orders. Shops get lower priority.")
 		sim=Preview.snapshot(t)
+	if t.civic.has("estate"):
+		if fit.get("blocked",""): lines.append(fit.blocked)
+		elif fit.get("short",0)>0: lines.append("Short %d crates. Buy crates in Operations → Production or check your storage."%fit.short)
+		elif not lines and fit.reason: lines.append(fit.reason)
+		return lines
 	if t.field_farmers().is_empty():
 		lines.append("No field farmer to haul new fruit. Check staffing before counting future harvests.")
 		return lines

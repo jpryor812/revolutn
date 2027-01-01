@@ -24,7 +24,7 @@ func play():
 	root.add_child(main)
 	current_scene=main
 	for i in 8: await physics_frame
-	main._enter_settlement()
+	main._enter_settlement(true)
 	t=main.town_world.town
 	panel=main.management.panel
 	var day=main.day
@@ -36,12 +36,15 @@ func play():
 	check(day.clock.minute==start and not main.company.competition.open(main.company.competition.s.heroes[0]),"Assignment alone does not advance scouting")
 	# Exercise the first production period separately from the combat test.
 	game.Turn.progress(game,600)
-	check(t.plants().size()==16,"Farmers restored sixteen trees (actual %d)"%t.plants().size())
-	check(t.storage_used()==0 and t.crates_grown()==2,"Only two seed crates picked without storage (%d grown, %d held)"%[t.crates_grown(),t.storage_used()])
+	check(t.plants().size()==14,"No automatic planting (actual %d)"%t.plants().size())
+	check(t.storage_used()==0 and t.crates_grown()==0,"No crates picked without storage (%d grown, %d held)"%[t.crates_grown(),t.storage_used()])
 	panel.open("Build")
-	main.management.set_speed(0)
-	check(click_label("Buy 7 wood"),"Buy starter warehouse materials")
-	check(click_label("Build Small warehouse") and main.management.building,"Build shortcut")
+	var builder=main.management.field
+	check(builder.visible and main.build_mode.enabled and main.survivor.player_camera.current and not paused,"Open the live warehouse builder")
+	var supplies=builder.Catalog.supplies(t,builder.choices[builder.index])
+	check(supplies.missing.get("wood")==7,"Quote starter warehouse materials")
+	builder.buy_supplies(supplies.missing,supplies.cost)
+	check(builder.Catalog.supplies(t,builder.choices[builder.index]).missing.is_empty(),"Buy starter warehouse materials")
 	var mode=main.build_mode
 	var def=mode.current_def()
 	check(def.id=="warehouse","Warehouse selected")
@@ -49,12 +52,12 @@ func play():
 	mode.target={"slot":def.slot,"key":key,"transform":mode.piece_transform(def,def.slot,key,0),"reason":"","offset":[0.,0.]}
 	mode.place()
 	for i in 5: await process_frame
-	main.management.set_build(false)
-	panel.open("Production")
+	mode.set_enabled(false)
+	main.campaign.open_tab("Logistics")
 	check(t.storage_limit()==80 and not t.Freight.has_home_driver(t),"Storage built and still no deliveries")
-	check(click_label("Buy donkey cart") and t.Freight.home_cart(t),"Cart purchase")
+	check(click_label("Buy") and t.Freight.home_cart(t),"Cart purchase")
 	var growth=t.grow_minutes()
-	check(t.Freight.has_home_driver(t) and t.field_farmers().size()==4 and growth==280.,"Cart automatically uses the crew without a permanent driver")
+	check(t.Freight.has_home_driver(t) and t.field_farmers().size()==4 and growth==1440.,"Cart automatically uses the crew without a permanent driver")
 	var idle=t.Freight.home_cart(t)
 	var roster=t.Freight.routes(t)
 	for k in 4: roster["extra"+str(k)]=idle.duplicate(true)
@@ -62,7 +65,7 @@ func play():
 	check(staffed.size()==4 and staffed[0].driver!=staffed[1].driver and not idle.driver and t.field_farmers().size()==4,"Five parked carts quote only four drivers and reserve none")
 	for k in 4: roster.erase("extra"+str(k))
 	for lv in [1,2,3]:
-		check(t.job_output(t.with_job("farmer")[0],"farmer",lv)=="-%d min"%(lv*10),"Hiring shows minutes for farmer level %d"%lv)
+		check(t.job_output(t.with_job("farmer")[0],"farmer",lv)=="+%d%% yield"%lv,"Hiring shows yield for farmer level %d"%lv)
 	panel.open("Shipping")
 	check(click_label("Sign and load"),"First contract")
 	if not t.trade.contracts:
@@ -71,6 +74,7 @@ func play():
 	main.management.leave(true)
 	var order=t.trade.contracts[0]
 	var driving=false
+	t.daily_harvest()
 	for i in 4500:
 		if t.minute>=1440.:
 			t.payday()
@@ -81,7 +85,7 @@ func play():
 			driving=true
 			check(t.Freight.home_cart(t).driver!="" and t.grow_minutes()==growth and t.farmer_levels()==8,"In transit the driver's levels still count")
 	check(driving and t.trade.voyages.size()==1 and t.trade.voyages[0].good==20,"Twenty crates from grove to schooner")
-	check(t.day==2 and order.sail_day==2 and order.paid==0,"One next-day departure, payment outstanding")
+	check(t.day==1 and order.sail_day==1 and order.paid==0,"One opening-day departure, payment outstanding")
 	for i in 4600:
 		if t.minute>=1440.:
 			t.payday()
@@ -89,6 +93,6 @@ func play():
 		if order.state=="done": break
 		t.tick(2./3.,1.)
 	check(t.Freight.home_cart(t).driver=="" and t.field_farmers().size()==4,"After delivery the driver rejoins the field crew")
-	check(order.state=="done" and t.day==4 and order.paid==roundi(20*order.settled_cents*.01) and order.low_cents<=order.settled_cents and order.settled_cents<=order.high_cents and t.minute==1439,"Havana clears inside its signed range two days after departure")
+	check(order.state=="done" and t.day==3 and order.paid==roundi(20*order.settled_cents*.01) and order.low_cents<=order.settled_cents and order.settled_cents<=order.high_cents and t.minute==1439,"Havana clears inside its signed range two days after departure")
 	print("VILLAGE SUPPLY FAILURES ",errors)
 	quit(errors)

@@ -91,7 +91,7 @@ func journal():
 	root.add_child(m)
 	current_scene=m
 	for k in 8:await physics_frame
-	m._enter_settlement()
+	m._enter_settlement(true)
 	var panel=m.management.panel
 	var t=panel.office.town
 	var race=m.company.competition.race

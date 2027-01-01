@@ -19,6 +19,7 @@ var shown_day := 0
 var folded := false
 var todo := false          ## × turns the news into a list of things to do next; C closes it
 var _todo_timer := 0.0
+var _reserve_contracts := false
 var _box: VBoxContainer
 var _title: Button
 var _list: VBoxContainer
@@ -31,7 +32,7 @@ func setup(owner: Node) -> void:
 	add_theme_stylebox_override("panel", Paper.sheet(Color(0.98, 0.95, 0.86, 0.94), Paper.LABEL_GREEN, 2, 10, 6))
 	set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	offset_top = 64.0     # under the XP badge, so the P&L and the list fit above the bottom bar
+	offset_top = 138.0 if main.standalone else 64.0     # under the XP badge, so the P&L and the list fit above the bottom bar
 	offset_right = -10.0
 	custom_minimum_size.x = 320
 	_box = VBoxContainer.new()
@@ -44,19 +45,20 @@ func setup(owner: Node) -> void:
 	_title.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title.add_theme_font_override("font", Paper.stencil())
-	_title.add_theme_font_size_override("font_size", 16)
+	_title.add_theme_font_size_override("font_size", 14 if main.standalone else 16)
 	_title.add_theme_color_override("font_color", Paper.LABEL_GREEN)
 	_title.pressed.connect(func(): fold(not folded))
 	top.add_child(_title)
 	var x := Button.new()
 	x.text = "×"
+	if main.standalone: x.add_theme_color_override("font_color",Paper.LABEL_GREEN)
 	x.flat = true
-	x.tooltip_text = "Show what to do next. C closes this panel."
-	x.add_theme_font_size_override("font_size", 20)
+	x.tooltip_text = "Close task list   C" if main.standalone else "Show what to do next. C closes this panel."
+	x.add_theme_font_size_override("font_size", 17 if main.standalone else 20)
 	x.pressed.connect(_on_x)
 	top.add_child(x)
 	_list = VBoxContainer.new()
-	_list.add_theme_constant_override("separation", 4)
+	_list.add_theme_constant_override("separation", 2 if main.standalone else 4)
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_box.add_child(_scroll)
@@ -86,7 +88,8 @@ func _button(caption: String, action: Callable) -> Button:
 	return button
 
 func _fit() -> void:
-	var room := maxf(100.0, get_viewport_rect().size.y - 228.0)
+	var room := maxf(100.0, get_viewport_rect().size.y - (328.0 if main.standalone else 228.0))
+	if _reserve_contracts: room=minf(room,150.)
 	_scroll.custom_minimum_size.y = minf(room, _list.get_combined_minimum_size().y)
 	reset_size()
 
@@ -136,6 +139,9 @@ func _morning(day: int) -> void:
 				results.append("%s signed with %s. %s" % [h.name, league.firm(h.owner), h.get("reason", "")])
 	_report = {"day": shown_day, "books": books, "news": shown, "results": results, "seen": 0, "closed": false}
 	_civic.briefing = _report
+	if main.standalone:
+		hide()
+		return
 	fold(false)
 	show()
 
@@ -159,9 +165,6 @@ func _on_x() -> void:
 	else: show_todo()
 
 func show_todo() -> void:
-	if main.standalone:
-		close()
-		return
 	todo = true
 	if _report: _report.todo = true
 	fold(false)
@@ -183,17 +186,24 @@ func _process(dt: float) -> void:
 		_civic = main.town_world.town.civic
 		_report = _civic.get("briefing", {})
 		lines = []
+		todo = false
 		visible = not _report.is_empty() and not _report.closed
 		if visible:
 			shown_day = int(_report.day)
 			books = _report.books
 			shown = _report.news
-			todo = _report.get("todo", false)
+			todo = main.standalone or _report.get("todo", false)
 			fold(_report.get("folded", false))
+	if main.standalone:
+		visible=todo and main.exploring and not main.build_mode.enabled and not main.management.active and not main.story.card.is_open and main.estate.planning()
+		var pinned=main.management.field.walking[2]
+		if _reserve_contracts!=pinned:
+			_reserve_contracts=pinned
+			_fit()
 	if not visible or not todo or folded: return
 	_todo_timer -= dt
 	if _todo_timer <= 0.0:
-		_todo_timer = 3.0
+		_todo_timer = .6 if main.standalone else 3.0
 		if suggestions() != _last_tasks:
 			var position_before := _scroll.scroll_vertical
 			_draw_list()
@@ -210,7 +220,11 @@ func suggestions() -> Array:
 	var co: Node = main.company
 	var d: Node = main.day
 	# When the soldiers come.
-	if main.standalone: return out
+	if main.standalone:
+		var game=main.estate
+		for words in game.Turn.actions(game).values(): out.append(_task(words))
+		out.append(_task("T   •   End Day" if game.cleared() else "T   •   Next task or start raid"))
+		return out
 	if main.story.has("raid_1"):
 		if d.imminent(): out.append(_task("Soldiers are on the march now. Get home and take cover with your guards.", "Missions"))
 		elif d.countdown()!="": out.append(_task(d.countdown()+" • Troops march at 11 pm. Prepare the plaza.", "Missions"))
@@ -281,7 +295,7 @@ func _draw_list() -> void:
 		_list.remove_child(c)
 		c.queue_free()
 	_scroll.visible = not folded
-	_footer.visible = not folded
+	_footer.visible = not folded and not main.standalone
 	if folded:
 		reset_size()
 		return
@@ -315,10 +329,10 @@ func _open(page: String, candidate := -1) -> void:
 
 func _bullet(words) -> void:
 	var row := HBoxContainer.new()
-	var dot := Paper.label("•", 15, Paper.LABEL_GREEN, Paper.typed_bold())
+	var dot := Paper.label("•", 13 if main.standalone else 15, Paper.LABEL_GREEN, Paper.typed_bold())
 	dot.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	row.add_child(dot)
-	var l := Paper.label(String(words), 14, Paper.INK, Paper.typed(), true)
+	var l := Paper.label(String(words), 13 if main.standalone else 14, Paper.INK, Paper.typed(), true)
 	l.custom_minimum_size.x = 250
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(l)

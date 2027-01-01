@@ -84,7 +84,9 @@ static func manifests(tr, queue:Array, stock:Array, leave:float, rows:Dictionary
 		var back:=leave+duration(tr,o,group,hulls)
 		var receipt:=close_at(back+(1440. if o.has("inland") else 0.))
 		if receipt>due(tr,o): continue
-		if o.has("sail_day"): receipt=due(tr,o)
+		if o.has("sail_day"):
+			receipt=due(tr,o)
+			back=tr.Exchange.return_time(o,back)
 		var chosen:=[]
 		if not capacity_only:
 			var source:String=o.get("source","port")

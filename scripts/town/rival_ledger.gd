@@ -146,8 +146,8 @@ static func _remove(f,fruit,n,location:=""):
 	f.stock=f.stock.filter(func(x):return x.n>0)
 
 static func _produce(f,at):
-	if not f.plot_owned or not f.farmers: return
-	var raw=f.grove*Farm.YIELDS[f.yield_level]*Staff.factor(f)+f.fraction
+	if not f.plot_owned or (not f.farmers and not f.get("driver_grows",false)): return
+	var raw=(f.get("mature_grove",f.grove) if f.get("driver_grows",false) else f.grove)*Farm.YIELDS[f.yield_level]*Staff.factor(f)+f.fraction
 	f.fraction=raw-floorf(raw)
 	var picked=mini(f.limit-f.harvested,mini(floori(raw),f.room-f.storage))
 	if picked<=0: return
@@ -243,7 +243,9 @@ static func dispatch(t,f,at):
 		var port=tr.port(o.port)
 		var back=at+15.*ceilf(4.*port.hours*slowest)
 		var receipt=tr.Charter.close_at(back+(DAY if o.inland!="" else 0.))
-		if o.has("sail_day"): receipt=o.pay_day*DAY-1.
+		if o.has("sail_day"):
+			receipt=o.pay_day*DAY-1.
+			back=Exchange.return_time(o,back)
 		elif receipt>float(o.due_minutes): continue
 		for j in berths: f.back[j]=back
 		_remove(f,o.strain,o.left,"ship")
@@ -444,7 +446,7 @@ static func _close(t,f):
 	f.cash+=royalties-f.expenses
 	f.earnings=0
 	f.materials=0
-	f.score=score(f,d)
+	if not t.civic.has("estate"): f.score=score(f,d)
 
 # Sample only events between frames, so a skip and a played day use
 # the same harvest, sailing and closing times.
@@ -511,6 +513,7 @@ static func operate(race,d,i):
 		f.assets+=price
 		f.plot_owned=true
 	f.owner_level=mini(10,1+int(f.orders/6.))
+	if f.get("driver_grows",false): f.mature_grove=f.grove
 	_build(t,f,i,d)
 	_villages(race,f,i,d,at)
 	House.open_firm(t,i,d)
@@ -525,8 +528,17 @@ static func operate(race,d,i):
 	dispatch(t,f,at)
 	if f.cash>0:
 		if f.botanists: race.discovered(Staff.research(f),i,d)
-		if d%3==0 and f.defense>=8+3*f.partners:
+		if t.civic.has("estate"):
+			# Resolve the previous night once, after paying the guards.
+			if d>1 and f.guards:
+				var pressure=4+int((d-2)/5)+f.partners+3*int((d-1)%5==0)
+				var total=10+2*int((d-1)/2)
+				var held=f.defense+f.guards>=pressure
+				f.nights+=int(held)
+				f.kos+=mini(total,f.defense+f.guards*2)
+				f.guard_kos+=mini(total,2*f.guards)
+		elif d%3==0 and f.defense>=8+3*f.partners:
 			f.nights+=1
 			f.guard_kos+=8+3*f.partners
 			f.kos+=8+3*f.partners
-	f.score=score(f,d)
+	if not t.civic.has("estate"): f.score=score(f,d)

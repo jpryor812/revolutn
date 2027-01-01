@@ -57,7 +57,9 @@ func copy_piece(move:bool):
 	rotation_steps=hovered.rotation_steps
 	select(idx)
 	if move: moving_piece=hovered
-	if enabled: hud.set_build_mode(true,pieces,selected)
+	if enabled:
+		hud.set_build_mode(true,pieces,selected,live_menu!=null)
+		if live_menu: live_menu.follow_piece()
 	hud.toast("Click to move for free • V cancels" if move else "Click to build another")
 
 func relocate():
@@ -149,11 +151,14 @@ func _job_blocked(xform: Transform3D) -> bool:
 func change_material() -> void:
 	if not job.is_empty(): return
 	var id: String = current_def().base_id
+	if live_menu and (live_menu.is_purchase() or id=="cottage" or id in Catalog.Services): return
 	material = (material+1)%Catalog.MATERIALS.size()
 	pieces = Catalog.menu(material)
 	var index := pieces.find_custom(func(d):return d.base_id==id)
 	select(maxi(index,0))
-	if enabled: hud.set_build_mode(true,pieces,selected)
+	if enabled:
+		hud.set_build_mode(true,pieces,selected,live_menu!=null)
+		if live_menu: live_menu.follow_piece()
 
 ## Up/down moves between rows of the menu (walls, homes, defense, food, water...).
 func change_row(step: int) -> void:
@@ -177,6 +182,7 @@ func row_info(index: int) -> Array:
 	return [Catalog.ROWS[r], members.find(index) + 1, members.size()]
 
 func navigate(code: Key) -> bool:
+	if live_menu and code in [KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT]: return live_menu.navigate(code)
 	match code:
 		KEY_LEFT: select(selected-1)
 		KEY_RIGHT: select(selected+1)
@@ -231,6 +237,15 @@ func setup(build_grid: Node3D, survivor: CharacterBody3D, game_hud: CanvasLayer)
 
 const VL=preload("res://scripts/world/village_layout.gd")
 func suggest_cottage() -> void:
+	var main=get_parent()
+	if main.standalone and main.estate.state.get("intro",false):
+		var goal=main.estate.Opening.step(main.estate)[0]
+		if goal in ["House","Storage"]:
+			material=0
+			pieces=Catalog.pieces()
+			select(pieces.find(Catalog.get_def("cottage" if goal=="House" else "warehouse")))
+			rotation_steps=1
+			return
 	var campaign=get_parent().get("campaign")
 	if campaign==null: return
 	var q=campaign.quests
@@ -240,7 +255,14 @@ func suggest_cottage() -> void:
 		select(pieces.find(Catalog.get_def("cottage")))
 		rotation_steps=1
 
+# The home builder owns movement and placement throughout browsing.
+# Mission work sites and the exploration campaign retain their own tools.
+var live_menu
+
 func set_enabled(on: bool) -> void:
+	if not on and live_menu:
+		live_menu.detach()
+		live_menu=null
 	if on:
 		if job.is_empty(): job = _nearby_job()
 		if job.is_empty(): suggest_cottage()
@@ -258,11 +280,17 @@ func set_enabled(on: bool) -> void:
 	if not on:
 		reset_edit()
 		grid.set_overlay_visible(false)
-	hud.set_build_mode(on, pieces, selected)
+	var main=get_parent()
+	if on and not job and main.standalone and main.estate.planning() and main.estate.t.plot_owned and not main.management.active:
+		live_menu=main.management.field
+	hud.set_build_mode(on, pieces, selected,live_menu!=null)
+	if on and live_menu: live_menu.attach()
 
 func current_def() -> Dictionary:
 	if selected>=pieces.size():return {}
-	var def:Dictionary=pieces[selected]
+	return priced(pieces[selected])
+
+func priced(def:Dictionary) -> Dictionary:
 	var game=get_parent()
 	if game and game.get("campaign") and game.campaign.town and game.campaign.town.learned(10):
 		def=def.duplicate(true)
@@ -298,10 +326,12 @@ func _input(event: InputEvent) -> void:
 		_pad_input(event)
 		return
 	# Handled in _input so the click that places a piece isn't swallowed by the player's mouse capture.
+	if live_menu and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED: return
 	if not enabled or not event is InputEventMouseButton or not event.pressed:
 		return
 	if event.button_index == MOUSE_BUTTON_LEFT and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		place()
+		if live_menu: live_menu.commit()
+		else: place()
 		get_viewport().set_input_as_handled()
 	elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
 		change_row(-1)
@@ -314,7 +344,8 @@ func _pad_input(event: InputEvent) -> void:
 	if event is InputEventJoypadMotion and event.axis == Pad.R2:
 		var down: bool = event.axis_value > Pad.TRIGGER_DOWN
 		if down and not _r2_down:
-			place()
+			if live_menu: live_menu.commit()
+			else: place()
 		_r2_down = down
 		return
 	if not event is InputEventJoypadButton or not event.pressed:
@@ -334,6 +365,7 @@ func _pad_input(event: InputEvent) -> void:
 			grid.set_overlay_visible(not grid.overlay_visible)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if live_menu and event is InputEventKey and event.physical_keycode>=KEY_1 and event.physical_keycode<=KEY_9: return
 	if not enabled or not event is InputEventKey or not event.pressed or event.echo:
 		return
 	match event.physical_keycode:
@@ -355,6 +387,12 @@ func _physics_process(_delta: float) -> void:
 		_update_aim()
 
 func _update_aim() -> void:
+	if live_menu and live_menu.is_purchase():
+		_set_hover(null)
+		target={}
+		ghost.visible=false
+		hud.set_hover("",live_menu.preview_purchase())
+		return
 	var camera: Camera3D = player.player_camera
 	var centre := get_viewport().get_visible_rect().size * 0.5
 	var from := camera.project_ray_origin(centre)
@@ -614,6 +652,7 @@ func _ground_drops_away(slot: String, key, xform: Transform3D) -> bool:
 	return false
 
 func place() -> void:
+	if live_menu and live_menu.is_purchase(): return
 	if target.is_empty():
 		return
 	if target.reason != "":

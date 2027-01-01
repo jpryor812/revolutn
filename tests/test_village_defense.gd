@@ -16,7 +16,7 @@ func play():
 	root.add_child(main)
 	current_scene=main
 	for i in 8: await physics_frame
-	main._enter_settlement()
+	main._enter_settlement(true)
 	var t = main.town_world.town
 	var game = main.estate
 	var panel = main.management.panel
@@ -62,7 +62,10 @@ func play():
 		await physics_frame
 	check(saved_at_knockout,"Reloaded between last knockout and defense result")
 	check(not raid.active and game.state.streak==1,"Win counted once")
-	check(main.management.active and panel.page=="Ledger" and main._last_light_minute==game.DAWN,"Morning ledger opens in daylight")
+	check(game.clock.day==1 and game.cleared(),"Remain on the field before settling")
+	game.end_day()
+	main.story.card.close()
+	check(not main.management.active and game.clock.minute==game.DAWN,"Morning opens on foot")
 	var v=league.s.villages[0]
 	check(v.owner==0 and t.Freight.active(t).has(v.site),"Defense secures a working estate")
 	game.open_desk("Partners")
@@ -96,6 +99,8 @@ func play():
 	check(game.state.failed and raid.retreating,"Flag loss withdraws soldiers")
 	raid.combat_minutes+=raid.TROOP_OFF+1
 	for i in 40: await physics_frame
+	game.end_day()
+	main.story.card.close()
 	check(main.day.clock.day==3 and main.day.garrison_day()==3 and game.strength(3)==12,"Third night scheduled after defeat")
 	check(not raid.active and game.state.streak==0 and game.state.history.size()==2,"Defeat recorded and regrouped")
 	game.end_day()
@@ -110,9 +115,11 @@ func play():
 		raid.combat_minutes+=1.
 		await physics_frame
 	check(not raid.active and game.state.streak==1 and league.s.defended==victories+1 and game.state.history[0][1].contains("Crates lost  1"),"Escaping soldiers cost cargo, not the flag")
+	game.end_day()
+	main.story.card.close()
 	# Older continuous saves could reach midnight with a fight underway.
 	game.end_day()
-	game.clock.advance(65.)
+	game.clock.advance(1445.-game.clock.minute)
 	main.save_settlement()
 	main.load_settlement()
 	check(raid.active and game.state.night==4 and game.clock.day==5 and t.paid_day==4,"Loaded legacy raid after payroll")

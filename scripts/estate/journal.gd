@@ -11,40 +11,23 @@ const GREEN=Color("175446")
 const RED=Paper.LABEL_RED
 const CAPITALS=Color("fff7e2")
 const PAGES={
-	"Company":["Ledger","Newspaper","Banking","Accounts","Office","Tasks in progress"],
-	"Operations":["Production","Logistics"],
+	"Company":["Ledger","Newspaper","Banking","Accounts"],
+	"Operations":["Production","Logistics","Fleet"],
 	"Research lab":["Lab","Meteorology"],
-	"Commerce":["Shipping","Sealed bids","Markets","Fleet","Manifest"],
+	"Commerce":["Shipping","Markets","Trade"],
 	"Settlement":["Hiring","Settlement","Build","Defense"],
-	"Republic":["Scouts","Villages","Specialists","Trade","Competition","Revolution"]}
-const TITLES={"Lab":"Research projects","Fleet":"Fleet","Tasks in progress":"Shifts & history","Sealed bids":"Bids","Trade":"Trade","Settlement":"Needs","Specialists":"Recruiting"}
-const DEEP={"Office":"Company","Missions":"Company","Trade":"Republic","Logistics":"Operations","Field":"Operations","Sealed bids":"Commerce","Manifest":"Commerce","Markets":"Commerce"}
-const CUSTOM=["Meteorology","Markets","Newspaper","Banking","Ledger","Production","Shipping","Villages","Scouts","Accounts","Build","Defense","Specialists"]
-const IMPROVEMENTS={"farm":"Plant trees","Hiring":"Add farmers","packing":"Packing floor","small_warehouse":"Increase storage","Logistics":"Vehicles","Fleet":"Fleet & chart","Shipping":"Contracts"}
-var expanded=""
+	"Republic":["Scouts","Villages","Specialists","Competition"]}
+const TITLES={"Logistics":"Vehicles","Shipping":"Contracts","Lab":"Research projects","Fleet":"Fleet","Tasks in progress":"Shifts & history","Sealed bids":"Bids","Trade":"Trade","Settlement":"Needs","Specialists":"Recruiting"}
+const DEEP={"Office":"Company","Missions":"Company","Revolution":"Republic","Tasks in progress":"Company","Trade":"Commerce","Logistics":"Operations","Field":"Operations","Sealed bids":"Commerce","Manifest":"Commerce","Markets":"Commerce"}
+const CUSTOM=["Logistics","Meteorology","Markets","Newspaper","Banking","Ledger","Production","Shipping","Villages","Scouts","Accounts","Build","Defense","Specialists"]
 var job_detail=""
-var build_page="Village"
-var last_build="Village"
-
-func select_build(panel,title):
-	if title=="Buildings": title=last_build
-	if title!="Materials": last_build=title
-	build_page=title
-	panel.scroll.scroll_vertical=0
-	panel.refresh()
-
-func open_build(panel,title):
-	build_page=title
-	last_build=title
-	panel.open("Build")
 
 func board(_act,panel,g):
 	var view=Board.new()
 	view.g=g
 	view.sidebar=panel
-	view.journal=self
 	return view
-const JOBS={"scout":["Scout","Search"],"farmer":["Farm","Growth"],"shipper":["Sales","Price"],"guard":["Guard","Aim / def."],"logger":["Timber","Per load"],"miner":["Miner","Per load"],"botanist":["Botany","Research"],"recruiter":["Recruit","Arrival"]}
+const JOBS={"scout":["Scout","Search"],"farmer":["Farm","Yield"],"shipper":["Sales","Price"],"guard":["Guard","Aim / def."],"logger":["Timber","Per load"],"miner":["Miner","Per load"],"botanist":["Botany","Research"],"recruiter":["Recruit","Arrival"]}
 
 func job_header(panel,grid,t,job):
 	var info=JOBS.get(job,[t.JOB_NAMES[job],"Visits"])
@@ -73,7 +56,21 @@ func rows(panel,g,t):
 			items.append_array(MorningNews.rows(panel))
 			items.append_array(edition.slice(2))
 		"Scouts": desk.scouts(items,g.main,t,game.league,game.state)
-		"Accounts": desk.accounts(items,g.main,t,game.state)
+		"Accounts":
+			desk.accounts(items,g.main,t,game.state)
+			items.append({"buttons":[P.go(g,"Office"),P.go(g,"Tasks in progress")]})
+		"Logistics":
+			items.append({"band":"Vehicles   /   Warehouse to dock"})
+			var controls=[]
+			for row in P.logistics(g,t):
+				if row.has("project"):
+					items.append({"custom":project.bind(panel,row),"detail":row})
+					continue
+				if row.has("vehicle"):
+					controls.append(row)
+				else: items.append(row)
+			items.insert(1,{"custom":vehicles.bind(panel,controls),"cash":t.money,"vehicles":controls})
+			items.insert(2,{"say":"Donkey carts use any farmer. Larger vehicles need a driver. All farmers keep their yield bonus."})
 		"Specialists":
 			var league=game.league
 			var cm=g.community
@@ -84,22 +81,20 @@ func rows(panel,g,t):
 				items.append_array(cm.caller_rows())
 			elif cm.minutes_to_settler()>=0:
 				items.append({"say":"Next arrival   •   "+panel.due_in(cm.minutes_to_settler())})
-			items.append({"buttons":[P.action("Radio office",panel.open.bind("Radio")),P.go(g,"Hiring"),P.action("Construction",open_build.bind(panel,"Company"))]})
+			if cm.count("radio_post"): items.append(P.action("Radio office",panel.open.bind("Radio")))
 			items.append({"band":"Specialist offers"})
-			var options=[P.action("All specialists   K",league.ui.show.bind("Specialists")),P.action("Send a scout",game.open_desk.bind("Scouts"))]
-			items.append({"buttons":options})
 			var active=league.s.heroes.filter(league.open)
-			if active.is_empty(): items.append({"say":"Send a scout to find a specialist. Review the candidate’s interests before making pitches and promises."})
+			if active.is_empty(): items.append({"say":"Assign a scout in Hiring to find a specialist."})
 			for h in active:
 				var id=league.s.heroes.find(h)
 				items.append(P.section(h.name+"   •   "+league.profession(h),"%d pitches left today   •   "%league.pitches_left(h)+league.ui.left_text(h),P.action("Open offer",league.ui.show.bind("Offer",id))))
+			items.append(P.action("All specialists   K",league.ui.show.bind("Specialists")))
 		"Villages":
 			desk.partners(items,g.main,t,game.league,game.state)
 		"Defense":
 			desk.watch(items,g.main,t,game.state)
 		"Build":
-			if not t.storage_limit() and build_page!="Materials": items.append_array(P.export_steps(g,t,true))
-			items.append({"custom":board.bind(panel,g),"category":build_page,"cash":t.money,
+			items.append({"custom":board.bind(panel,g),"category":"Materials","cash":t.money,
 				"levels":g.community.levels(),"stock":Board.STOCK.keys().map(func(k):return t.stock.count(k)),
 				"buildings":g.main.build_grid.all_pieces().size(),"rank":g.community.rank("Builder")})
 		"Ledger":
@@ -112,7 +107,7 @@ func rows(panel,g,t):
 			items.append(panel.ledger(t,t.trade.project(Supply.DAYS).plan))
 		"Production","Shipping":
 			var port=panel.page=="Shipping"
-			if not port and t.Freight.instruction(t): items.append_array(P.export_steps(g,t))
+			if not port and not t.Freight.has_home_driver(t): items.append({"say":"Build storage, then buy a donkey cart to supply the dock."})
 			var forecast=Supply.forecast(panel)
 			var r=metrics(t)
 			if port:
@@ -137,34 +132,54 @@ func rows(panel,g,t):
 				elif not r.haul: items.append({"say":t.Freight.instruction(t),"color":RED,"size":13})
 			items.append({"estate_projection":{"data":forecast[2].data,"start":t.day+panel.outlook_start,"stock":r.stored,"sea":t.trade.voyages.reduce(func(n,v):return n+int(v.get("good",0)),0),"bids":panel.include_bids and not panel.AuctionBook.House.pending(t).is_empty()}})
 			if forecast[1].buttons.size()==1: items.append(forecast[1])
-			if panel.page=="Production":
-				for kind in IMPROVEMENTS:
-					items.append({"improvement":kind,"active":kind==expanded})
-					if expanded==kind: improve(items,kind,panel,g,t)
-				desk.supply(items,g.main,t)
+			if port: items.append_array(panel.dashboard(g,t))
 			else:
-				items.append_array(panel.dashboard(g,t))
+				var cost=t.crate_cost("")
+				items.append({"row":"Warehouse   •   %d free"%t.storage_free(),"buttons":[P.action("Buy crate   $%d"%cost,t.buy_into_storage,false,not t.storage_free() or not t.can_pay(cost) or not t.plot_owned,"From Hale, directly into storage.")]})
+				if t.civic.get("shops",{}) or t.replanting() or not t.auto_cart:
+					var priorities=[]
+					for key in ["export","shops","store"]:
+						priorities.append(P.action({"export":"Exports first","shops":"Shops first","store":"Store only"}[key],P.route.bind(t,key),t.civic.get("routing","shops")==key))
+					items.append({"row":"Priority","buttons":priorities})
+				items.append({"line":"Contracts","value":"%d crates committed"%r.demand})
 	return items
 
-func improve(items,kind,panel,g,t):
-	match kind:
-		"farm":
-			var plot=t.next_free_plot()
-			items.append({"buttons":[P.action("Plant next mound",panel.office.desk.plant_here.bind(plot),false,plot<0 or not t.plot_owned),P.action("Inspect field",panel.office.panel.field.bind(-1))]})
-			items.append_array(P.overview(g,t))
-		"Hiring":
-			items.append({"say":"Every farmer level shortens the harvest cycle by 10 minutes, including time spent driving."})
-			items.append(P.go(g,"Hiring"))
-		"packing":
-			items.append({"say":"Packing capacity   •   %d crates per day. Check your skills to improve packing."%t.packing_capacity()})
-			items.append(P.action("Skills   U",panel.open.bind("Skills")))
-		"small_warehouse":
-			items.append({"buttons":[P.build(g,"warehouse"),P.build(g,"extension"),P.build(g,"depot")]})
-			items.append({"say":"Warehouses stack. Small holds 80 crates, medium holds 160 and large holds 320."})
-		"Logistics": items.append_array(P.logistics(g,t))
-		"Fleet": items.append_array(panel.fleet_page(g,t))
-		"Shipping":
-			items.append_array(panel.dashboard(g,t))
+func project(_act,panel,row):
+	var line=HBoxContainer.new()
+	var title=VBoxContainer.new()
+	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	line.add_child(title)
+	panel.label(title,row.project,14,Paper.INK)
+	panel.label(title,row.requirements if row.requirements else row.tip,12,Color("775c43"))
+	var opt=row.control
+	var button=panel.button(line,opt.text,panel.act.bind(opt),not opt.off,opt.off,row.tip,[])
+	button.custom_minimum_size=Vector2(120,38)
+	return line
+
+func vehicles(_act,panel,controls):
+	var grid=GridContainer.new()
+	grid.columns=6
+	grid.add_theme_constant_override("h_separation",12)
+	grid.add_theme_constant_override("v_separation",8)
+	for title in ["","Vehicle","Load","Daily","Cost",""]:
+		panel.label(grid,title,13,GREEN,title=="Vehicle")
+	for row in controls:
+		var icon=HaulIcon.new()
+		icon.kind=row.vehicle
+		icon.custom_minimum_size=Vector2(64,42)
+		grid.add_child(icon)
+		var name=VBoxContainer.new()
+		grid.add_child(name)
+		name.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		panel.label(name,row.spec[0],14,Paper.INK)
+		if row.reason: panel.label(name,row.reason,11,Color("775c43"))
+		for value in ["%d crates"%row.spec[3],"$%d"%row.spec[2],"$%d"%row.cost]:
+			panel.label(grid,value,13,Paper.INK,false).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+		var opt=row.control
+		var btn=panel.button(grid,"Buy",panel.act.bind(opt),not opt.off,opt.off,opt.tip,opt.preview)
+		btn.custom_minimum_size=Vector2(78,38)
+		btn.accessibility_name="Buy "+row.spec[0]
+	return grid
 
 func open_bids(panel,history):
 	panel.open("Sealed bids",history)
@@ -178,9 +193,7 @@ func jump(panel,prefix):
 func metrics(t):
 	var r=Supply.throughput(t)
 	r.crop=t.daily_potential()
-	r.farm=t.farmer_capacity()
-	r.pack=t.packing_capacity()
-	r.rate=minf(r.crop,minf(r.farm,r.pack))
+	r.rate=r.crop
 	r.demand=0
 	for order in t.trade.open_contracts(): r.demand+=t.trade.still_needed(order)
 	r.stored=t.storage_used()
@@ -203,25 +216,12 @@ func projection(panel,data):
 		lines.append([entry[0],values,ink])
 	panel.expected_crates(data.start,"Now   •   %d in storage   •   %d at sea"%[data.stock,data.sea],"Staged crates count toward storage until ships sail. Parentheses show shortages.","Oldest crates ship first   •   "+("Including pending wins" if data.bids else "Signed orders"),lines)
 
-func toggle(panel,kind,collapse=false):
-	if panel.page=="Shipping" and kind=="Shipping":
-		jump(panel,"Open offers")
-		return
-	expanded="" if collapse and expanded==kind else kind
-	if panel.page=="Shipping":
-		panel.open("Production")
-	else: panel.refresh()
-	if expanded!="": reveal(panel,kind)
-
-func reveal(panel,kind):
-	var version=panel.revision
-	await panel.get_tree().process_frame
-	await panel.get_tree().process_frame
-	if not is_instance_valid(panel) or not panel.visible or version!=panel.revision: return
-	for child in panel.body.get_children():
-		if child.get_meta("anchor","")=="op_"+kind:
-			panel.scroll.scroll_vertical=int(child.position.y)
-			break
+func toggle(panel,kind,_collapse=false):
+	if kind=="farm": panel.office.field.open("Production","tree")
+	elif kind=="small_warehouse": panel.office.field.open("Storage","warehouse")
+	elif kind=="Logistics": panel.office.field.open("Vehicles","small")
+	elif kind=="Fleet": panel.office.field.open("Fleet","schooner")
+	else: panel.open(kind)
 
 func capacity(ui,r):
 	var grid=GridContainer.new()
@@ -229,22 +229,17 @@ func capacity(ui,r):
 	grid.add_theme_constant_override("h_separation",12)
 	ui.body.add_child(grid)
 	var rows=[
-		["Crop",r.crop,"Plant trees","farm",r.crop<r.pack],
-		["Picking",r.base,"Add farmers","Hiring",false],
-		["After travel",r.farm,"","",r.farm<r.crop],
-		["Packing",r.pack,"Packing floor","packing",r.pack<minf(r.crop,r.farm)],
-		["Packed potential",r.rate,"","",false],
+		["Trees",r.crop,"Plant trees","farm",false],
 		["Warehouse",null,"Increase storage","small_warehouse",r.storage==0],
 		["To dock",r.haul,"Vehicles","Logistics",r.haul<r.rate],
-		["Docked holds",r.vessels,"Fleet & chart","Fleet",r.demand>0 and r.vessels<minf(r.rate,minf(r.haul,r.demand))],
-		["Orders left",null,"Contracts","Shipping",r.demand<r.rate]]
+		["Ships in port",r.vessels,"Fleet","Fleet",r.demand>0 and not r.vessels]]
 	for title in ["","Supply chain","Crates","Basis","Improve"]:
 		var h=ui.label(grid,title,13,GREEN,false)
 		if title in ["Crates","Basis"]:h.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	for row in rows:
 		var kind=row[3]
 		var icon
-		if kind in ["farm","packing","small_warehouse","Hiring","Shipping"]:
+		if kind in ["farm","small_warehouse"]:
 			icon=preload("res://scripts/ui/stock_plate.gd").new(kind)
 		elif kind in ["Fleet","Logistics"]:
 			icon=BoatIcon.new() if kind=="Fleet" else HaulIcon.new()
@@ -258,7 +253,6 @@ func capacity(ui,r):
 		var values=["%.1f"%row[1] if floorf(row[1])!=row[1] else str(int(row[1])),"per day"] if row[1]!=null else []
 		if kind=="small_warehouse": values=["%d / %d"%[r.stored,r.storage],"%d free"%maxi(0,r.storage-r.stored)]
 		if kind=="Fleet": values=[str(r.vessels),"spaces now"]
-		if kind=="Shipping": values=[str(r.demand),"committed"]
 		for value in values:
 			var cell=ui.label(grid,value,13,ink,false)
 			cell.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
@@ -271,17 +265,3 @@ func capacity(ui,r):
 		btn.add_theme_font_size_override("font_size",12)
 	ui.label(ui.body,"%d trees   •   "%r.trees+r.growth,12,GREEN)
 
-func fold(ui,kind):
-	var active=expanded==kind
-	var b=ui.button(ui.body,IMPROVEMENTS[kind],toggle.bind(ui,kind,true),active,false,"",[],true)
-	b.alignment=HORIZONTAL_ALIGNMENT_LEFT
-	b.custom_minimum_size.y=36
-	b.set_meta("anchor","op_"+kind)
-	var arrow=Label.new()
-	arrow.text="▲" if active else "▼"
-	arrow.add_theme_font_size_override("font_size",12)
-	arrow.add_theme_color_override("font_color",CAPITALS if active else GREEN)
-	arrow.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	b.add_child(arrow)
-	arrow.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
-	arrow.position.x-=12

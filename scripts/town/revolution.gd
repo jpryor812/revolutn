@@ -16,6 +16,15 @@ const CHARTER_GOALS=[
 	["Paid orders",30],["Gross exports ($)",250000],["Ships",4],["Gross exports ($)",750000],["Ships",6],
 	["Partner villages",1],["Partner villages",2],["Partner villages",3],["Partner villages",4],["Partner villages",5],
 	["Trees",80],["Trees",160],["Crates grown",20000],["New varieties",3],["New varieties",6]]
+# The village campaign plays one day per turn. Keep the weekly campaign's
+# thresholds intact and keep indices stable for earned marks in old saves.
+const DAILY_GOALS=[
+	["Residents",15],["Residents",30],["Happiness",60],["Active specialists",1],["Completed buildings",8],
+	["Knockouts",25],["Successful defenses",1],["Knockouts",300],["Successful defenses",5],["Successful defenses",14],
+	["Paid orders",1],["Auctions won",1],["Ships",2],["Gross exports ($)",250000],["Ships",6],
+	["Partner villages",1],["Partner villages",2],["Partner villages",3],["Partner villages",4],["Partner villages",5],
+	["Trees",16],["Trees",80],["Crates grown",2000],["New varieties",1],["New varieties",6]]
+const TACTICS=["","Volume buyer · bids aggressively","Margin buyer · avoids risky ports","Fast turnaround · favors short routes"]
 var charter=false
 var GOALS=CHARTER_GOALS
 var LEGACY_GOALS=[
@@ -42,6 +51,7 @@ func init(league):
 	g=league
 	charter=t.civic.get("charter",false)
 	GOALS=CHARTER_GOALS if charter else LEGACY_GOALS
+	if daily_race(): GOALS=DAILY_GOALS
 	if not s.has("race"):
 		s.race={"marks":[[],[],[],[]],"show":true,"winner":0 if s.won else -1,"attempt":{},"retry":[0,0,0,0],"day":-1,"deals":[],"discoveries":{},"last":"","nights":0}
 		for fruit in g.Lab.state(s).known:
@@ -75,6 +85,14 @@ func init(league):
 			if k>=0 and k<GOALS.size(): seen[k]=true
 		state.marks[0]=seen.keys()
 		state.deals.clear()
+	if daily_race():
+		# Reconstruct historic auction wins for existing company saves.
+		if not t.civic.estate.has("auction_wins"):
+			t.civic.estate.auction_wins=[0,0,0,0]
+			for round_data in t.civic.get("bid_history",[]):
+				for result in round_data.results:
+					if result.winner>=0: t.civic.estate.auction_wins[int(result.winner)]+=1
+		for i in range(1,4): record(i)
 	t.civic.founder_marks=count(0)
 	if day>=3 and state.day==-1: trade_day(day)
 
@@ -91,6 +109,22 @@ func ready_to_fund(i):
 
 # Use the same residents, services and receipts as the village journal.
 # Partner trees live on their own estates, never as duplicate home plots.
+func daily_race():
+	return charter and t.civic.has("estate")
+
+func daily_rival(i):
+	var f=s.firms[i]
+	var trees=f.grove+f.remote_trees
+	var bred=maxi(0,g.Lab.state(f).known.size()-1)
+	var buildings=0
+	for key in f.facilities:
+		if key not in ["road","bed","workbench","barricade"] and "wall" not in key: buildings+=int(f.facilities[key])
+	return [f.people,f.people,f.happy,f.specials,buildings,
+		f.kos,f.nights,f.kos,f.nights,f.nights,
+		f.orders,t.civic.estate.auction_wins[i],f.boats,f.sales,f.boats,
+		f.partners,f.partners,f.partners,f.partners,f.partners,
+		trees,trees,f.grown,bred,bred]
+
 func charter_progress():
 	var cm=g.co.main.campaign.community
 	var citizens=t.present().size()
@@ -108,11 +142,12 @@ func charter_progress():
 	var bred=g.Lab.state(s).known.size()-1
 	return [citizens,citizens,cm.happy(),staff,buildings,
 		s.kos,defended,s.kos,defended,defended,
-		s.orders,s.sales,ships,s.sales,ships,
+		s.orders,t.civic.estate.auction_wins[0] if daily_race() else s.sales,ships,s.sales,ships,
 		villages,villages,villages,villages,villages,
 		trees,trees,t.crates_grown(),bred,bred]
 
 func metrics(i):
+	if i>0 and daily_race(): return daily_rival(i)
 	if charter and i==0: return charter_progress()
 	var f=s.firms[i]
 	var mine=i==0
@@ -149,20 +184,20 @@ func count(i,group=-1):
 	if charter:
 		# Rival progress is one public aggregate, saved after the day's operations.
 		# Never infer their treasury, contracts or population from player marks.
-		if i>0: return clampi(int(s.firms[i].get("score",0)),0,25) if group<0 else 0
-		if group<0: return state.marks[0].size()
+		if i>0 and not daily_race(): return clampi(int(s.firms[i].get("score",0)),0,25) if group<0 else 0
+		if group<0: return state.marks[i].size()
 	if group<0: return state.marks[i].filter(func(k):return k<25).size()+mini(2,count(i,5))
 	return state.marks[i].filter(func(k):return int(k)/5==group).size()
 
 func eligible(i):
 	if count(i)<REQUIRED: return false
-	if charter and i>0: return true
+	if charter and i>0 and not daily_race(): return true
 	for j in 5:
 		if count(i,j)<3: return false
 	return true
 
 func record(i):
-	if charter and i>0: return
+	if charter and i>0 and not daily_race(): return
 	var was=eligible(i)
 	var stats=metrics(i)
 	var gained=[]
@@ -170,6 +205,7 @@ func record(i):
 		if stats[j]>=GOALS[j][1] and not j in state.marks[i]:
 			state.marks[i].append(j)
 			gained.append("%s • %d"%GOALS[j])
+	if i>0 and daily_race(): s.firms[i].score=count(i)
 	if i==0:t.civic.founder_marks=count(0)
 	if i==0 and not gained.is_empty():
 		if charter: g.co.main.campaign.community.gain(15*gained.size())
@@ -509,12 +545,12 @@ func charter_standings():
 	seats.sort_custom(func(a,b):return count(a)>count(b) if count(a)!=count(b) else a<b)
 	for i in seats:
 		var title=g.firm(i)
-		if i>0: title+="   •   "+Trade.LEADERS[i]
+		if i>0: title+="   •   "+Trade.LEADERS[i]+("   /   "+TACTICS[i] if daily_race() else "")
 		out.append({"line":title,"value":"%d / 25"%count(i)})
 		if i>0:
 			var report=Trade.briefing(s.firms[i])
 			if report: out.append({"say":report,"size":13})
-	out.append({"say":"Trade → Informants reveals individual company reports. Rival points reflect alliances, specialists, fleets, paid orders, plantations and time."})
+	out.append({"say":"Every company earns the same 25 marks. First auction win earns one point." if daily_race() else "Trade → Informants reveals individual company reports. Rival points reflect alliances, specialists, fleets, paid orders, plantations and time."})
 	for fruit in state.discoveries:
 		out.append({"line":fruit,"value":"Discovered by "+g.firm(state.discoveries[fruit].owner)})
 	return out

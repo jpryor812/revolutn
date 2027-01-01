@@ -2,9 +2,17 @@ extends SceneTree
 const Town=preload("res://scripts/town/town.gd")
 const Paper=preload("res://scripts/estate/morning_news.gd")
 const House=preload("res://scripts/town/auction_house.gd")
+class Scoreboard:
+	var scores=[0,0,0,0]
+	func record(_i): pass
+	func count(i): return scores[i]
+class League:
+	var race=Scoreboard.new()
+	func firm(i): return House.FIRMS[i]
+	var s={"villages":[{"owner":-1,"name":"Mesa","seen":[true]},{"owner":-1,"name":"Secret","seen":[false]}],"heroes":[{"owner":-1,"name":"Elena","role":"Botanist"}]}
 class Game:
 	var t
-	var league={"s":{"villages":[{"owner":-1,"name":"Mesa","seen":[true]},{"owner":-1,"name":"Secret","seen":[false]}],"heroes":[{"owner":-1,"name":"Elena","role":"Botanist"}]}}
+	var league=League.new()
 	func forecast(): return "North road • 10 soldiers"
 class Desk:
 	var office
@@ -79,4 +87,12 @@ func _initialize():
 	t.day=3
 	Paper.daily(game,3)
 	check(t.civic.estate.paper.moves.is_empty() and "new scout report" not in str(Paper.rows(panel)),"No duplicate hiring, auction, scout or partnership reports")
+	game.league.race.scores[1]=1
+	t.day=4
+	Paper.daily(game,4)
+	check(t.civic.estate.paper.moves==["Imperial Fruit pulls ahead, 1 to 0."],"One notice when a rival gains the lead")
+	game.league.race.scores[0]=2
+	t.day=5
+	Paper.daily(game,5)
+	check(t.civic.estate.paper.moves.has("You pass Imperial Fruit, 2 to 1."),"The next issue records overtaking that rival")
 	quit(failures)

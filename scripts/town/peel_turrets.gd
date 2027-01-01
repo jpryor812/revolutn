@@ -4,6 +4,7 @@ extends Node
 ## button; during a raid a free guard does it by themself. Fifteen hits break it (buildable.gd),
 ## and it's repaired in build mode (build_mode.gd). Auto turrets are community.gd's.
 
+signal discharge(piece: Node3D, operator_name: String, rounds: int, hit: bool)
 const VL = preload("res://scripts/world/village_layout.gd")
 const Bananas = preload("res://scripts/fx/banana_fx.gd")
 const Fx = preload("res://scripts/fx/fx.gd")
@@ -336,6 +337,7 @@ func shoot(piece: Node3D, point: Vector3, by: Node3D, damage: float) -> Dictiona
 		var battery_state:Dictionary=g.main.estate.siege.data if _siege() else {}
 		var launched:=Mortar.launch(piece,point,by,by!=player,damage,_mortar_range(point),_tech("piercing"),battery_state)
 		if launched:
+			discharge.emit(piece,"player" if by==player else "guard",Mortar.COST,false)
 			Sfx.play(piece,"shot",piece.global_position,-1.,.08,300.)
 			if by==player: sight.feed(piece.rounds)
 		return {"enemy":false,"launched":launched}
@@ -388,6 +390,7 @@ func shoot(piece: Node3D, point: Vector3, by: Node3D, damage: float) -> Dictiona
 		who.take_damage(damage*(4. if heavy else 1.),hit.position,mark,{"defender":by!=player,"source":by,"kind":"coastal","ap":_tech("piercing")})
 		if heavy: preload("res://scripts/estate/blast.gd").burst(world,end,3.)
 	elif enemy: who.take_damage(damage, hit.position, mark, {"defender": by!=player, "source": by, "kind": "bullet"})
+	discharge.emit(piece,"player" if by==player else "guard",3 if heavy else 1,enemy)
 	hit["enemy"] = enemy
 	return hit
 

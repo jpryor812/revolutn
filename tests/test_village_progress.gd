@@ -14,7 +14,7 @@ func play():
 	root.add_child(main)
 	current_scene = main
 	for i in 10: await physics_frame
-	main._enter_settlement()
+	main._enter_settlement(true)
 	var game = main.estate
 	var league = game.league
 	var t = game.t
@@ -71,6 +71,8 @@ func play():
 		for row in raid.soldiers:
 			if is_instance_valid(row.who) and row.who.is_alive(): row.who.take_damage(10000.)
 		await physics_frame
+	game.end_day()
+	main.story.card.close()
 	check(not raid.active and game.state.streak==1 and league.now()>=deadline,"Holding home completes the final night")
 	check(league.won and race.state.winner==0,"Victory without an expedition")
 	print("VILLAGE PROGRESS FAILURES ",errors)

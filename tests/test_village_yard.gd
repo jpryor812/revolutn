@@ -15,7 +15,7 @@ func play():
 	root.add_child(main)
 	current_scene=main
 	for i in 8: await physics_frame
-	main._enter_settlement()
+	main._enter_settlement(true)
 	var w=main.town_world
 	var t=w.town
 	var mode=main.build_mode
@@ -32,7 +32,8 @@ func play():
 	check(mode.target.reason=="","Warehouse fits behind shelf site "+str(mode.target.reason))
 	mode.place()
 	for i in 6: await process_frame
-	main.management.set_build(false)
+	mode.set_enabled(false)
+	main.campaign.open_tab("Ledger")
 	check(t.storage_limit()==80 and not t.storage_sites.is_empty() and w.floor_art.display_slots()==8,"Paid store supplies 80 spaces and visible crate bays")
 	if t.storage_sites:
 		check(main.management.location("Warehouse").distance_to(VL.at(t.storage_sites[0]))<1,"Pin is on real warehouse")

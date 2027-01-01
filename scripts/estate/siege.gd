@@ -105,6 +105,7 @@ func _clear():
 	data={}
 
 func finish():
+	if data and game.recorder: game.recorder.siege_end(data)
 	_clear()
 	game.state.erase("siege")
 

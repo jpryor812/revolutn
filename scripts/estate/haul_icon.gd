@@ -52,17 +52,22 @@ static func illustrate(id:String)->String:
 			art+=wheel(22,9)+wheel(79,9)
 		_:
 			var large=id=="large"
-			art+=crates(8,18,3)
-			if large:art+=crates(14,6,2)
-			art+='''<path d="M9 38L4 24H51L47 38Z" fill="url(#oak)"/>
-			<path d="M6 27H49M8 32H48" stroke="#ecab59" stroke-width="2"/>
-			<path d="M12 24V37M43 24V37M7 38H51" stroke-width="2.3"/>'''
-			art+=wheel(15,9,true)+wheel(41,8,true) if large else wheel(26,12,true)
+			if id=="pack": art+='<g transform="translate(-63,-12) scale(1.35)">'
+			else:
+				art+=crates(8,18,3)
+				if large:art+=crates(14,6,2)
+				art+='''<path d="M9 38L4 24H51L47 38Z" fill="url(#oak)"/>
+				<path d="M6 27H49M8 32H48" stroke="#ecab59" stroke-width="2"/>
+				<path d="M12 24V37M43 24V37M7 38H51" stroke-width="2.3"/>'''
+				art+=wheel(15,9,true)+wheel(41,8,true) if large else wheel(26,12,true)
 			art+='''<path d="M63 31L57 48H61L70 35 81 48H85L80 30Z" fill="#623c31"/>
 			<path d="M59 26Q53 25 54 37L51 40" stroke-width="2.4" fill="none"/>
 			<path d="M62 50L63 37Q54 28 62 24Q66 22 76 25L81 15 80 5Q85 6 86 14L91 6Q94 10 89 16L96 23Q97 28 91 28L85 24 82 34 79 50H75L76 36 68 35 66 50Z" fill="url(#oak)"/>
 			<path d="M79 15L75 24M61 49H66M75 49H79" stroke-width="3"/>
 			<path d="M91 21L89 25Q95 30 96 24Z" fill="#fbe0ab" stroke="none"/>
 			<path d="M84 16L91 25M60 25Q67 35 81 29" stroke="#f5c552" fill="none" stroke-width="2"/>
-			<circle cx="87" cy="19" r="1.3"/><path d="M45 36L77 31" stroke-width="2.3"/>'''
+			<circle cx="87" cy="19" r="1.3"/>'''
+			if id=="pack":
+				art+='<rect x="59" y="18" width="16" height="14" rx="3" fill="#ac502e"/><path d="M61 22H74M67 18V32" stroke="#ffce60"/></g>'
+			else: art+='<path d="M45 36L77 31" stroke-width="2.3"/>'
 	return art+"</g>"

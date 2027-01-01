@@ -1,5 +1,7 @@
 extends PanelContainer
 
+signal page_built(title: String, usec: int)
+
 const Town=preload("res://scripts/town/town.gd")
 const Paper=preload("res://scripts/ui/paper.gd")
 const Symbols=preload("res://scripts/ui/settlement_bar.gd")
@@ -9,6 +11,16 @@ const Production=preload("res://scripts/overhead/production.gd")
 const TradeMeeting=preload("res://scripts/overhead/trade_meeting.gd")
 
 func meet_firm(i):
+	if estate_journal:
+		if not office.active: office.main.campaign.open_tab("Trade")
+		if not TradeMeeting.Trade.available(office.town,i): return
+		var screen=preload("res://scripts/estate/diplomacy.gd").new()
+		screen.setup(self,i)
+		office.main.story.card.open(func():return {"screen":screen},func():
+			if office.active:
+				Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+				refresh())
+		return
 	TradeMeeting.select(self,i)
 	office.main.campaign.open_tab("Trade")
 
@@ -72,12 +84,23 @@ const ROW_HEAD=62
 const ROW_CELL=46
 const ROW_TOTAL=24
 
+var journal_heading
+var village_heading
+
+func village_popup():
+	return estate_journal and not office.overhead and page=="Villages"
+
 func setup(m):
 	mouse_force_pass_scroll_events=false
 	office=m
 	if m.main.standalone:
 		estate_journal=preload("res://scripts/estate/journal.gd").new()
 		groups=estate_journal.PAGES
+		m.town.ledger_changed.connect(changed_stock)
+		m.town.crate_changed.connect(changed_stock)
+		m.town.person_changed.connect(changed_stock)
+		m.town.plot_changed.connect(changed_stock)
+		m.town.trade.changed.connect(changed_stock)
 		cell_width=64
 	anchor_left=0
 	anchor_right=1
@@ -90,6 +113,13 @@ func setup(m):
 	add_child(stack)
 	var top=HBoxContainer.new()
 	stack.add_child(top)
+	journal_heading=top
+	if estate_journal:
+		village_heading=HBoxContainer.new()
+		stack.add_child(village_heading)
+		label(village_heading,"VILLAGES",22,GREEN,true).add_theme_font_override("font",Paper.stencil())
+		button(village_heading,"Close   Esc",hide).custom_minimum_size=Vector2(116,36)
+		village_heading.hide()
 	label(top,"BUSINESS JOURNAL",16,GREEN,true).add_theme_font_override("font",Paper.stencil())
 	button(top,"Journal guide",start_guide)
 	tabs.Skills=button(top,"Skills   U",open.bind("Skills"),false,false,"",[],true)
@@ -170,7 +200,7 @@ func _resize_tabs():
 		navigation.columns=5 if pages.size()==5 and size.x>=620 else 3
 	else:
 		navigation.columns=pages.size() if size.x>=530 else 2
-	navigation.visible=not estate_journal or pages.size()>1
+	navigation.visible=not village_popup() and (not estate_journal or pages.size()>1)
 	for tab in sections.values(): tab.add_theme_font_size_override("font_size",13 if size.x>=580 else 11)
 
 func _input(event):
@@ -185,6 +215,9 @@ func _input(event):
 		scroll.scroll_vertical+=roundi((scroll.size.y-32)*(1 if key==KEY_PAGEDOWN else -1))
 	elif directions.has(key):
 		var next=tabs.get(page)
+		if village_popup():
+			var available=body.find_children("*","Button",true,false).filter(func(b):return b.is_visible_in_tree() and not b.disabled)
+			next=available.front() if available else village_heading.get_child(1)
 		if focused and is_ancestor_of(focused): next=focused.find_valid_focus_neighbor(directions[key])
 		if focused and key in [KEY_LEFT,KEY_RIGHT]:
 			for container in [navigation,sections.Company.get_parent()]:
@@ -215,6 +248,13 @@ func restore_focus(version,button_index,caption,x,y):
 func open(title,history:=false):
 	if estate_journal and title=="Missions": title="Scouts"
 	if title=="Overview": title="Ledger"
+	if estate_journal and title in ["Build","Field","Materials"]:
+		if title!="Materials" and office.town.plot_owned and office.main.estate.planning():
+			if title=="Field": office.field.open("Production","tree")
+			elif not office.town.storage_limit(): office.field.open("Storage","warehouse")
+			else: office.field.open()
+			return
+		title="Build"
 	if title=="Happiness" or (title=="Defense" and not estate_journal): title="Settlement"
 	if title=="Skills":
 		office.main.story.card.open(office.main.campaign.community.level_card)
@@ -229,7 +269,7 @@ func open(title,history:=false):
 	if title=="Sealed bids":
 		set_meta("bid_history_open",history)
 		set_meta("bid_round",0)
-	elif estate_journal:
+	if estate_journal and not (title=="Sealed bids" and history):
 		var game=office.main.estate
 		game.Turn.visited(game,title)
 	show()
@@ -255,6 +295,18 @@ func field(index):
 
 var comparing:Button
 
+var dirty_revision=-1
+func changed_stock(_id=null):
+	if not visible or not office.active or page not in ["Production","Ledger","Shipping","Sealed bids","Manifest","Fleet","Logistics","Build","Trade"]: return
+	if dirty_revision==revision: return
+	dirty_revision=revision
+	redraw_stock.call_deferred()
+
+func redraw_stock():
+	var dirty=dirty_revision
+	dirty_revision=-1
+	if visible and office.active and revision==dirty and not office.building: refresh()
+
 func _process(dt):
 	if estate_journal: return # Planning is frozen. Commands explicitly refresh the journal.
 	if not visible or not office.active or office.main.story.card.is_open: return
@@ -277,13 +329,30 @@ func wide():
 	return not estate_journal and page in TABS
 
 func refresh(force=true):
+	var started = Time.get_ticks_usec()
 	anchor_left=0.
 	anchor_right=.65 if wide() else .5
 	offset_top=86 if wide() else 64
 	offset_bottom=-90 if wide() else -68
+	anchor_top=0.
+	anchor_bottom=1.
 	if estate_journal:
 		offset_top=60
 		offset_bottom=-50
+		var popup=village_popup()
+		journal_heading.visible=not popup
+		sections.Company.get_parent().visible=not popup
+		village_heading.visible=popup
+		if office.active and not office.overhead: office.desk.visible=not popup
+		if popup:
+			anchor_left=.18
+			anchor_right=.82
+			var contacts=office.main.estate.league.s.villages.filter(func(v):return v.seen[0]).size()
+			anchor_top=.5
+			anchor_bottom=.5
+			var half=mini(340,132+contacts*115)
+			offset_top=-half
+			offset_bottom=half
 	var g=office.main.campaign
 	var t=office.town
 	var items=[]
@@ -325,6 +394,7 @@ func refresh(force=true):
 			"Lab": items=g.lab_rows()
 			"Radio": items=g.community.radio_rows()
 			"Shipping": g.shipping(items)
+	if estate_journal and page=="Competition": items.append(Production.go(g,"Revolution"))
 	if tour>=0: items=guide_rows(t)+items
 	elif not estate_journal and page in ["Ledger","Production","Shipping"] and not t.civic.get("journal_guide",false):
 		items.push_front({"buttons":[{"text":"New here? Follow a crate from tree to payday","do":start_guide},{"text":"Dismiss","do":finish_guide}]})
@@ -354,8 +424,10 @@ func refresh(force=true):
 		body.remove_child(child)
 		child.queue_free()
 	for item in items: render(item)
+	if estate_journal and office.active and visible: office.desk.refresh()
 	update_countdowns()
 	if is_inside_tree() and (x or y or index>=0): restore_focus.call_deferred(revision,index,caption,x,y)
+	page_built.emit(page,Time.get_ticks_usec()-started)
 
 ## Render journal items into a fresh column (for the on-foot journal card, which has no panel).
 func embed(_act,items):
@@ -400,8 +472,7 @@ func roster(items,t):
 			var levels=[]
 			for grade in range(1,Town.MAX_LEVEL+1): levels.append(["L%d"%grade,t.job_output(sample,role,grade),Town.wage_text(Town.wage_at(grade))])
 			items.append(Production.table([Town.JOB_NAMES[role],"Effect","Daily wage"],levels))
-		if t.with_job("scout"): items.append(Production.action("Choose scout targets   M",open.bind("Scouts")))
-		items.append({"say":"Choose a job to assign it. Green shows the current job. Select it again to idle. Send scouts from M → Scouts.","size":12,"color":GREEN})
+		items.append({"say":"Click a job to assign or release it. Click a scout’s name to switch targets.","size":12,"color":GREEN})
 	else:
 		items.append_array(office.main.campaign.community.caller_rows())
 		items.append({"heading":"Puerto Platanera","note":"%d employed   •   $%d a day"%[t.hired().size(),t.daily_wages()]})
@@ -409,7 +480,7 @@ func roster(items,t):
 	# Split the roster before a job cell would overflow the journal.
 	var cols=clampi(floori((size.x-165)/(cell_width+3)),2,8 if estate_journal else COLUMNS)
 	for at in range(0,jobs.size(),cols):
-		if at>0: items.append({"heading":"More jobs","note":"Shops open 8 am to 8 pm"})
+		if at>0: items.append({"heading":"More jobs","note":"" if estate_journal else "Shops open 8 am to 8 pm"})
 		items.append({"grid":jobs.slice(at,at+cols),"people":t.present(),"shift_times":t.present().map(func(p):return t.shift_left(p)),"productivity":t.productivity(),"skills":t.civic.xp,"specialists":t.civic.get("specialists",{}),"radios":t.civic.get("radios",0)})
 	if estate_journal: items.append_array(office.main.campaign.community.caller_rows())
 	if co.s.signed and not co.front.occupied:
@@ -419,7 +490,7 @@ func roster(items,t):
 		items.append({"heading":"San Plátano","note":"%d of %d jobs filled   •   $%d per worker a day"%[co.north.hired().size(),int(co.s.offer.jobs),int(co.s.offer.wage)]})
 		items.append({"north_grid":people})
 	if estate_journal:
-		items.append({"say":"★ Talent   •   Select a guard’s name to choose a post. Drivers keep their growth bonuses. Choose a search for each scout with M.","size":12})
+		items.append({"say":"★ Talent   •   Select a guard’s name to choose a post. Select a scout’s name to switch searches. Farmers add 1% yield per level, including drivers.","size":12})
 		items.append(Production.action("Open scout office",office.main.estate.open_desk.bind("Scouts")))
 	else:
 		items.append({"say":"★ Talent   •   Green = current job   •   Select again to idle. Select a guard’s name to choose a post. Shifts last 24 hours with 15 minutes for changes. Sales bonuses start after that window.","size":12})
@@ -460,6 +531,10 @@ func north_grid(i):
 
 func select_worker(id):
 	worker=id
+	if estate_journal and not office.main.story.card.is_open:
+		refresh()
+		office.main.estate.Milestones.profile(office,id)
+		return
 	if office.main.story.card.is_open: office.main.story.card.refresh()
 	else: refresh()
 
@@ -514,15 +589,15 @@ func staff_grid(i):
 			l.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	for p in i.people:
 		var role=Town.JOB_NAMES[p.job] if p.hired else "Available"
-		if estate_journal and p.job=="scout": role=office.main.estate.search(p).get("kind","Scout")
-		elif t.shift_left(p)>0: role+=" • "+Town.span(t.shift_left(p))
+		if estate_journal and p.job=="scout": role="↔ "+office.main.estate.search(p).get("kind","Scout")
+		elif t.shift_left(p)>0: role+=" • Tomorrow" if estate_journal else " • "+Town.span(t.shift_left(p))
 		if t.civic.get("drivers",{}).has(p.id): role="Farmer • cart" if estate_journal and t.Freight.automatic(t,t.Freight.routes(t)[t.civic.drivers[p.id]]) else "Driving "+t.civic.drivers[p.id]
 		if estate_journal: role=role.replace(" hours"," h").replace(" min","m")
-		var name_button=button(names,p.name+"\n"+role,select_worker.bind(p.id),worker==p.id)
+		var name_button=button(names,p.name+"\n"+role,office.main.estate.toggle_scout.bind(p.id) if estate_journal and p.job=="scout" else select_worker.bind(p.id),worker==p.id)
 		name_button.add_theme_font_size_override("font_size",11 if estate_journal else 12)
 		name_button.clip_text=true
 		name_button.custom_minimum_size.y=40 if estate_journal else ROW_CELL
-		name_button.tooltip_text=p.name+" • "+story._doing(p)
+		name_button.tooltip_text="Switch search • resets progress" if estate_journal and p.job=="scout" else p.name+" • "+story._doing(p)
 		for job in i.grid:
 			var lv=t.level(p,job)
 			var pay=Town.wage_at(t.own_level(p,job))
@@ -760,7 +835,7 @@ func dashboard(g,t):
 	for o in active: next_load+=int(plan[o.id].ships.get(cut,0))
 	var potential=crop.daily[0].picked if estate_journal else crop.balance[0].picked
 	if not tr.charter(): rows.append(Production.table(["Home crop today","Stored now","Next shipment","Free slots"],[["Up to %d crates"%potential,"%d crates"%t.count("store"),"%d crates"%next_load,str(maxi(0,tr.slots()-occupied))]],{"Next shipment":"Only signed orders due to load next. The manifest shows each hull and its assigned cargo.","Free slots":"How many additional contracts you can hold, regardless of cargo capacity."}))
-	if occupied>=tr.slots(): rows.append({"say":tr.berth_problem({}),"color":Paper.LABEL_RED})
+	if occupied>=tr.slots() and not estate_journal: rows.append({"say":tr.berth_problem({}),"color":Paper.LABEL_RED})
 	if active.is_empty(): rows.append({"say":"No signed contracts."})
 	var total_ship=[]
 	var total_pay=[]
@@ -775,7 +850,7 @@ func dashboard(g,t):
 		rows.append(table)
 	if active.size()>1:
 		rows.append({"days":true,"title":"Total","estimate":active.any(func(o):return SupplyBook.Exchange.ranged(o)),"sub":"All signed contracts","ship":total_ship,"pay":total_pay,"good":true,"total":true})
-	if tr.charter() and not tr.contracts.any(func(x):return x.state=="done"):
+	if tr.charter() and not estate_journal and not tr.contracts.any(func(x):return x.state=="done"):
 		rows.append_array(Production.export_steps(g,t))
 	rows.append({"band":"Open offers   /   Each forecast includes your signed orders"})
 	if t.civic.has("estate"):
@@ -1357,7 +1432,7 @@ func contract_table(o,plan,active,crop={}):
 	var rail_fee=tr.US.toll(office.town,o.get("inland",""),0,o.crates)
 	var net=gross-labor-fuel-upkeep-share-specialists-cuts-rail_fee
 	if good:
-		sub+="\nEst. net $%d   •   $%.2f/crate   •   %.0f%% margin"%[net,float(net)/maxi(1,o.crates),net*100./maxi(1,gross)]
+		sub+=("\nAt the estimated price, net $%d   •   $%.2f/crate   •   %.0f%% margin" if schedule.estimate else "\nEst. net $%d   •   $%.2f/crate   •   %.0f%% margin")%[net,float(net)/maxi(1,o.crates),net*100./maxi(1,gross)]
 		sub+="\nLabor $%d   /   Vessel $%d   /   Fuel & rush $%d   /   Villages $%d   /   Specialists $%d   /   Tax & dividends $%d"%[labor,upkeep,fuel,share,specialists,cuts]
 		if rail_fee: sub+="   /   US freight tolls $%d"%rail_fee
 	var strain="Gros Michel or Cavendish" if o.get("bulk",false) else o.get("strain","")
@@ -1366,6 +1441,20 @@ func contract_table(o,plan,active,crop={}):
 	if o.get("emergency",false) and not active:
 		covered=mini(covered,SupplyBook.Exchange.spare(office.town,o))
 	var stats=[["Crates",str(o.crates)],["Covered",str(covered)],["Est. gross" if schedule.estimate else "Gross","$%d"%gross],["Est. net","$%d"%net if good else "—"],["Ship by",tr.sailing_date(tr.last_sailing(o))]]
+	if o.has("sail_day") and not good and plan.get("blocked",""):
+		stats[1]=["Can ship",str(o.crates-plan.left)]
+		if active: button={"text":"Fleet","do":open.bind("Fleet")}
+	if schedule.estimate:
+		var rate=int(tr.town.civic.get("dividend_pct",tr.partner_percent()*tr.sharing()))+int(office.town.civic.get("shares",0))
+		var amounts=[]
+		var profits=[]
+		for cents in [o.low_cents,o.high_cents]:
+			var amount=roundi(cents*o.crates*.01)
+			var fees=roundi(amount*rate*.01)+(roundi(amount*.03) if office.town.civic.get("union","")=="dividends" else 0)+(roundi(amount*.1) if tr.tax(floori(plan.eta/1440.)+1) else 0)
+			amounts.append(Paper.dollars(amount))
+			profits.append(Paper.dollars(amount-fees-labor-fuel-upkeep-rail_fee))
+		stats[2][1]="–".join(amounts)
+		stats[3][1]="–".join(profits)
 	if not active and not good and button.text=="Sign" and not button.off:
 		if risk_confirm==o.id:
 			button.text="Confirm risk"
@@ -1376,7 +1465,7 @@ func contract_table(o,plan,active,crop={}):
 			button["do"]=review_risk.bind(o.id)
 	if not good:
 		var penalty=ceili(int(o.crates)*int(o.price_cents)/1000.) if market else ceili(.1*gross)
-		sub+="\nPotential payment $%d before shares   •   Penalty if none delivered $%d"%[gross,penalty]
+		sub+="\nPotential payment %s before shares   •   Penalty if none delivered $%d"%[stats[2][1],penalty]
 	if active and o.has("departure"):
 		stats[4]=["Departed",tr.sailing_date(o.departure)]
 	elif active and o in tr.waiting():
@@ -1431,6 +1520,7 @@ func city_news(top,column,i):
 
 func days_table(i):
 	var box=PanelContainer.new()
+	if i.has("contract"): box.set_meta("contract_id",i.contract.id)
 	var good=i.get("good",true)
 	var ink=GREEN if good else Color("982e22")
 	box.add_theme_stylebox_override("panel",Paper.sheet(Color("efe6cc") if i.get("total",false) else (Color("e9f1e2") if good else Color("fbe5da")),ink,1,6,6))
@@ -1518,8 +1608,8 @@ func order_card(i):
 	var message=label(desc,row.reason,13,ink)
 	if good:
 		timers.append({"label":message,"eta":row.eta,"active":i.active})
-	var timeline=tr.terms(o,row)+"   /   Last ship "+Paper.when(tr.last_sailing(o))
-	if not i.active and o.has("expires"): timeline+="   /   Sign by "+Paper.when(minf(o.expires,tr.last_sailing(o)))
+	var timeline=tr.terms(o,row)+"   /   Last ship "+tr.sailing_date(tr.last_sailing(o))
+	if not i.active and o.has("expires"): timeline+="   /   Sign by "+tr.sailing_date(minf(o.expires,tr.last_sailing(o)))
 	label(desc,timeline,12)
 	if i.active:
 		if tr.still_needed(o)>0:
@@ -1533,6 +1623,9 @@ func order_card(i):
 
 func update_countdowns():
 	for entry in timers:
+		if estate_journal:
+			entry.label.text="Estimated payment   •   "+office.town.trade.sailing_date(entry.eta)
+			continue
 		var remaining=ceili(maxf(0,entry.eta-office.town.trade.now()))
 		entry.label.text=("On track" if entry.active else "Fits") + "   •   Est. pay in %dh %02dm   •   "%[remaining/60,remaining%60]+Paper.when(entry.eta)
 
@@ -1647,7 +1740,7 @@ func action_badges(pending):
 	marked_actions=pending
 	var groups_due={}
 	for title in tabs:
-		var due=title in pending
+		var due=title in pending or (title=="Shipping" and "Sealed bids" in pending)
 		if due and title!="Skills": groups_due[group_of(title)]=true
 		var caption=estate_journal.TITLES.get(title,CAPTIONS.get(title,title))
 		tabs[title].text=("Skills   U" if title=="Skills" else "     "+caption)+("  ●" if due else "")

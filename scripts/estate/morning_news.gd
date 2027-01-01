@@ -9,8 +9,20 @@ const US=preload("res://scripts/town/us_network.gd")
 
 static func _rivals(game,last:Dictionary)->Dictionary:
 	var t=game.t
-	var now={"villages":[],"heroes":[],"fleets":{},"lines":{}}
+	var now={"villages":[],"heroes":[],"fleets":{},"scores":{},"lines":{}}
 	var moves=[]
+	var race=game.league.race
+	for i in 4:
+		race.record(i)
+		now.scores[str(i)]=race.count(i)
+	for i in range(1,4):
+		var before=last.get("scores",{})
+		var key=str(i)
+		if not before.has(key): continue
+		if before[key]<=before["0"] and now.scores[key]>now.scores["0"]:
+			moves.append("%s pulls ahead, %d to %d."%[game.league.firm(i),now.scores[key],now.scores["0"]])
+		elif before[key]>=before["0"] and now.scores[key]<now.scores["0"]:
+			moves.append("You pass %s, %d to %d."%[game.league.firm(i),now.scores["0"],now.scores[key]])
 	for category in ["villages","heroes"]:
 		var records=game.league.s.get(category,[])
 		var before=last.get(category,[])

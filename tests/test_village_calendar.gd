@@ -21,7 +21,7 @@ func play():
 	for i in 6: await physics_frame
 	check(main.standalone and main.save_path=="user://saves/village_defense.json" and main.morning_path()=="user://saves/village_defense_morning.json","Default launcher and independent save names")
 	main.save_path = "user://village_calendar_test.json"
-	main._enter_settlement()
+	main._enter_settlement(true)
 	var game = main.estate
 	var t = game.t
 	var league = game.league
@@ -42,9 +42,10 @@ func play():
 	for day in range(1,10):
 		check(game.planning() and clock.day==day,"Fresh decisions each morning")
 		main.day.toggle_sim()
-		check(main.management.panel.page=="Build","T opens the first outstanding action")
+		var builder=main.management.field
+		check(builder.visible and builder.choices[builder.index].key=="warehouse","T selects the missing warehouse on foot")
 		main.day.toggle_sim()
-		check(main.management.panel.page!="Build" and main.management.panel.page!="Missions","T skips ahead to another action")
+		check(not builder.visible and main.management.panel.page!="Build" and main.management.panel.page!="Missions","T skips ahead to another action")
 		if day<=3:
 			check(league.s.heroes.any(func(h):return h.found>=0 and h.get("by",-1)==0)==(day>=2),"First specialist on Day 2")
 			check(league.s.villages[0].seen[0]==(day>=3),"First village on Day 3")
@@ -90,6 +91,9 @@ func play():
 			quit(1)
 			return
 		for i in 3: await process_frame
+		check(game.clock.day==day and game.cleared(),"Loot before advancing")
+		game.end_day()
+		main.story.card.close()
 		check(t.paid_day==day and game.state.closed==day and game.state.streak==day,"Close and credit night %d exactly once"%day)
 	check(league.s.villages.any(func(v):return v.has("last_visit")),"Rival envoys negotiate without a player expedition")
 	check(game.state.history.size()==7 and not main.expedition.camps and not main.campaign.bay.prepared,"Seven recent nights at home with no outside missions")

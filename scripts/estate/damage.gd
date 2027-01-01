@@ -4,6 +4,7 @@ extends RefCounted
 const P=preload("res://scripts/overhead/production.gd")
 const Catalog=preload("res://scripts/build/piece_catalog.gd")
 const MATERIALS={"wood":"wood","scrap_metal":"metal","stone":"stone"}
+signal repaired(bill: Dictionary)
 var game
 
 func setup(estate):
@@ -88,6 +89,7 @@ func restore(work) -> bool:
 	for obj in work:
 		obj.health=obj.max_health
 		obj.show_turret()
+	repaired.emit(bill)
 	refresh()
 	return true
 
@@ -110,8 +112,7 @@ func label(obj) -> String:
 
 func open_materials():
 	var panel=game.m.management.panel
-	panel.estate_journal.build_page="Materials"
-	panel.open("Build")
+	panel.open("Materials")
 
 func rows() -> Array:
 	var work=repairs()

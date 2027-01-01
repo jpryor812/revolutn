@@ -202,6 +202,6 @@ static func rows(panel) -> Array:
 		_choose(panel,principal,term)
 		rows.append(P.section("Repay $%d   •   $%d interest"%[balance(a),balance(a)-principal],schedule,sign))
 		if issue:rows.append({"say":issue})
-	rows.append({"say":"To negotiate directly with another company, open Republic → Trade.","size":13})
+	rows.append({"say":"To negotiate directly with another company, open Commerce → Trade.","size":13})
 	_forecast(panel,t,P,rows,preview)
 	return rows

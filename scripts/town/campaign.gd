@@ -61,7 +61,9 @@ func restore() -> void:
 	quests.refresh()
 	if main.day.first_due == -2.0 and not world.raid.active and not main.story.has("raid_1"):
 		main.story.beats["raid_1"] = true
-	if main.day.first_due == -2.0 or main.day.raided:
+	if main.standalone:
+		c.accepted = town.plot_owned
+	elif main.day.first_due == -2.0 or main.day.raided:
 		c.accepted = true
 	if main.day.raided and not world.raid.active and not main.story.has("raid_1"):
 		main.story.beats["raid_1"] = true
@@ -243,6 +245,14 @@ func map_action(id:String) -> void:
 	main.story.card.close()
 	var m=main.management
 	if not m.active: m.enter()
+	if main.standalone and main.estate.planning() and town.plot_owned:
+		if id=="map":
+			if m.overhead: return
+			m.leave(true)
+			m.enter(true)
+		elif id=="field": m.field.open("Production")
+		else: m.field.place(id)
+		return
 	if id=="map": return
 	if id=="field":
 		m.focus_at(VL.at(VL.SMALL_FIELD.get_center()))
@@ -290,7 +300,7 @@ func settlement_rows(view:="Settlement") -> Array:
 	var warning:bool=not needs.is_empty() and community.watching()
 	var left:=float(c.get("leave_by",community.now()+1440.*community.grace_days()))-community.now()
 	items.append({"village":"Puerto Platanera","note":"Capital   •   %d residents"%town.present().size(),"build":build_village.bind(false),"alert":warning})
-	if warning: items.append({"say":"Fix "+", ".join(needs)+" within "+Paper.span(maxf(0,left))+" or one resident leaves.","color":Paper.LABEL_RED})
+	if warning: items.append({"say":"Fix "+", ".join(needs)+(" before End Day" if main.standalone else " within "+Paper.span(maxf(0,left)))+" or one resident leaves.","color":Paper.LABEL_RED})
 	items.append({"custom":settlement_board})
 	items.append({"row":"Village services","buttons":[{"text":"Dividends","do":show_hall},{"text":"Wardrobe","do":wardrobe}]})
 	var cd:String=main.estate.forecast() if main.standalone else main.day.countdown()
@@ -418,6 +428,9 @@ func travel_rows(items:Array) -> void:
 	items.append({"row":"","buttons":buttons})
 
 func open_tab(title:String) -> void:
+	if main.standalone and title=="Skills":
+		main.story.card.open(community.level_card)
+		return
 	if main.standalone and not main.management.active:
 		# A dock or hiring interaction should use the same journal as L.
 		main.story.card.close()
@@ -675,7 +688,7 @@ func drop(pos: Vector2, deck_height:= -INF) -> void:
 		"wood":randi_range(0,1),"scrap_metal":randi_range(0,1),"stone":randi_range(0,1)}
 	# One soldier in each of the first two attacks carries the army's orders.
 	var raid:Node=main.town_world.raid
-	if raid.active and not raid.garrison and not raid.river and not raid.report.get("orders_left",false):
+	if not main.standalone and raid.active and not raid.garrison and not raid.river and not raid.report.get("orders_left",false):
 		var stage:int=2 if main.day.second_done else 1
 		if int(c.get("orders_dropped",0))<stage:
 			c.orders_dropped=stage
@@ -697,8 +710,8 @@ func collect(bag: Dictionary) -> void:
 			town.stock.add(m,1)
 			bits += ", 1 %s" % ("metal" if m=="scrap_metal" else m)
 	main.hud.toast("$%d, %d bananas%s%s" % [bag.money,bag.ammo,bits,", and a %s!" % bag.loot if bag.loot!="" else ""])
-	if int(bag.get("orders",0))>int(c.get("intel",0)): read_orders(int(bag.orders))
-	elif bag.has("next_attack"):
+	if not main.standalone and int(bag.get("orders",0))>int(c.get("intel",0)): read_orders(int(bag.orders))
+	elif not main.standalone and bag.has("next_attack"):
 		var page=preload("res://scripts/ui/letter.gd").new().setup(["Captain,","Regroup for the next attack.","Bring dry socks this time."],"Gen. Bombardón","Day %d at %s • %s"%[int(bag.next_attack),main.day.GameClock.format_time(bag.get("attack_time",1380)),bag.get("attack_route","Plantation road")],main.story.card.close)
 		main.story.card.open(func():return {"title":"Army orders","screen":page,"keys":page.key},page.queue_free)
 	if c.drops.is_empty() and main.story.has("raid_1") and not c.get("looted",false):
@@ -719,7 +732,7 @@ func read_orders(stage:int) -> void:
 	if main.day.prologue():
 		o=["After their first export payment, send a garrison at 11 pm every third night. Approach by road or by water.","The next raid waits for your first successful export"]
 	if main.standalone:
-		o=["Take the plaza flag. Approach from the %s."%main.estate.route(main.day.garrison_day()).to_lower(), main.estate.forecast()]
+		o=["Take the plaza flag.", main.estate.forecast()]
 	var page=preload("res://scripts/ui/letter.gd").new().setup(["Captain,",o[0],"Do not disappoint me again."],"Gen. Bombardón",
 		o[1]+(". Check Settlement → Defense." if main.standalone else ". The countdown starts after payment." if main.day.prologue() else ". The countdown is top right."),main.story.card.close)
 	main.story.card.open(func() -> Dictionary: return {"title":"Army orders","screen":page,"keys":page.key,"close":"Get ready"},page.queue_free)
@@ -759,7 +772,7 @@ func interactions(add: Callable) -> void:
 				add.call("bench"+str(piece.key),"Use the workbench",Vector2(at.x,at.z)-RL.CENTER,2.3,0.0,main.story.open_workbench.bind(at))
 	for i in c.drops.size():
 		var bag: Dictionary = c.drops[i]
-		add.call("bag_"+str(i),"Read army orders and collect loot" if bag.has("orders") or bag.has("next_attack") else "Collect bananas, cash and valuables",Vector2(bag.x,bag.z),2.5,0.0,collect.bind(bag),-1.0)
+		add.call("bag_"+str(i),"Read army orders and collect loot" if not main.standalone and (bag.has("orders") or bag.has("next_attack")) else "Collect bananas, cash and valuables",Vector2(bag.x,bag.z),2.5,0.0,collect.bind(bag),-1.0)
 
 
 func builder() -> Dictionary:

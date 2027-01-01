@@ -114,6 +114,16 @@ func _ready() -> void:
 			interface.hide()
 		if arg == "--night":
 			_toggle_night()
+		if standalone and arg.begins_with("--checkpoint="):
+			var file = arg.trim_prefix("--checkpoint=")
+			if file == file.get_file() and "-day-" in file and file.ends_with(".json"):
+				var checkpoint = "user://playtests/".path_join(file)
+				if SaveGame.exists(checkpoint):
+					var original = save_path
+					save_path = checkpoint
+					load_settlement(true)
+					save_path = original
+					if _loaded_save: _enter_settlement()
 		if arg == "--play":
 			_enter_settlement()
 		if arg == "--build":
@@ -285,7 +295,7 @@ func _build_interface() -> void:
 	bottom.add_theme_constant_override("separation", 12)
 	root.add_child(bottom)
 	var button := Button.new()
-	button.text = "TAKE COMMAND    •    $100" if standalone else "STEP ASHORE     ↗"
+	button.text = "STEP ASHORE" if standalone else "STEP ASHORE     ↗"
 	button.focus_mode = Control.FOCUS_NONE
 	button.custom_minimum_size = Vector2(260, 48)
 	button.add_theme_font_size_override("font_size", 15)
@@ -313,7 +323,7 @@ func _build_interface() -> void:
 			_enter_settlement())
 		bottom.position.y -= 60
 		bottom.add_child(resume)
-	hint_label = _label("ENTER   Buy the field     /     M   Scouts" if standalone else "ENTER   Step ashore     /     TAB   Manage in game", 12)
+	hint_label = _label("ENTER   Meet Doña Remedios     /     M   Scouts" if standalone else "ENTER   Step ashore     /     TAB   Manage in game", 12)
 	bottom.add_child(hint_label)
 	var corner := VBoxContainer.new()
 	corner.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -321,9 +331,9 @@ func _build_interface() -> void:
 	corner.add_theme_constant_override("separation", 5)
 	root.add_child(corner)
 	corner.add_child(_label("DAY 1    /    THE BANANA FIELD", 14))
-	corner.add_child(_label("$1,000   /   End Day starts the raid" if standalone else "$1,000 and a moustache.", 12, Color("dce6d5")))
+	corner.add_child(_label("$1,000   /   Step ashore" if standalone else "$1,000 and a moustache.", 12, Color("dce6d5")))
 
-func _enter_settlement() -> void:
+func _enter_settlement(quick:=false) -> void:
 	if not survivor or exploring:
 		return
 	if not _loaded_save:
@@ -343,7 +353,7 @@ func _enter_settlement() -> void:
 	hint_label.text = "WASD  move  ·  SHIFT  sprint  ·  SPACE  jump  ·  B  build  ·  TAB  manage"
 	interface.hide()
 	hud.show()
-	if standalone and not _loaded_save: estate.begin()
+	if standalone and not _loaded_save: estate.begin(quick or "--quick-start" in OS.get_cmdline_user_args())
 
 func _notification(what:int) -> void:
 	if what in [NOTIFICATION_PAUSED,NOTIFICATION_UNPAUSED] and is_node_ready():
@@ -396,7 +406,7 @@ func _pause_card() -> Dictionary:
 			{"text":"Village council" if visiting else "Open management", "do":func():
 				story.card.close()
 				if visiting: estate.visits.show_council()
-				else: management.enter()},
+				else: _show_overview()},
 			{"text":"Save game", "note":"F5   ·   Saves council work. Resume in Platanera." if visiting else "F5   ·   Replaces the company’s last manual save.", "off":"Finish the ambush or retreat first." if visiting and estate.visits.fighting() else "", "do":func():
 				story.card.close()
 				save_settlement()},
@@ -404,9 +414,17 @@ func _pause_card() -> Dictionary:
 				story.card.close()
 				load_settlement()},
 			{"rule":true},
-			{"say":"Tab opens the village council. Choose Return to Platanera to resume planning at home." if visiting else "M opens Scouts. L opens the ledger. T opens the next decision. End Day starts a live defense every night." if standalone else "Tab opens your office. Select workers, land and buildings on the map. Explore on foot to lift the clouds."},
-			{"say":"E talks to the council at the flag. B builds at a yellow work site or places defenses around the square." if visiting else "WASD pans the map. Q and E turn it. Scroll to zoom. Take as long as you like to plan. Tab returns to third person." if standalone else "WASD pans the map. Q and E turn it. Scroll to zoom. Space pauses. 0 runs at half speed. Keys 1, 2 and 3 run at 1×, 2× and 4×. T simulates to the next event at 16×. Tap again to stop."}],
+			{"say":"Tab opens the village council. Choose Return to Platanera to resume planning at home." if visiting else "M opens Scouts. L opens the ledger. T opens the next decision. Start Raid to defend, then loot and choose End Day." if standalone else "Tab opens your office. Select workers, land and buildings on the map. Explore on foot to lift the clouds."},
+			{"say":"E talks to the council at the flag. B builds at a yellow work site or places defenses around the square." if visiting else "B opens Build. Arrow keys browse and Enter selects. F1–F3 pin ledgers. K opens specialists, I opens villages and Tab surveys the map." if standalone else "WASD pans the map. Q and E turn it. Scroll to zoom. Space pauses. 0 runs at half speed. Keys 1, 2 and 3 run at 1×, 2× and 4×. T simulates to the next event at 16×. Tap again to stop."}],
 		"close":"Back to the village"}
+
+func _toggle_construction() -> void:
+	if not exploring or not build_mode or company.competition.mine.inside: return
+	if standalone and not build_mode.enabled and estate.state.get("intro",false) and estate.Opening.step(estate)[0]=="Plant":
+		estate.next_task()
+	elif standalone and not build_mode.enabled and estate.planning() and estate.t.plot_owned and (not estate.state.get("intro",false) or estate.Opening.step(estate)[0] not in ["House","Storage"]):
+		management.field.open("Vehicles" if estate.state.get("intro",false) and estate.Opening.step(estate)[0]=="Logistics" else "")
+	else: build_mode.set_enabled(not build_mode.enabled)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if standalone and estate.visits.active() and not story.card.is_open:
@@ -420,9 +438,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			JOY_BUTTON_START:
 				if not exploring:
 					_enter_settlement()
-			JOY_BUTTON_Y:
-				if exploring and build_mode and not company.competition.mine.inside:
-					build_mode.set_enabled(not build_mode.enabled)
+			JOY_BUTTON_Y: _toggle_construction()
 			JOY_BUTTON_BACK:
 				_show_overview()
 			JOY_BUTTON_DPAD_UP:
@@ -444,6 +460,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_show_overview()
 			KEY_N:
 				if not standalone: _toggle_night()
+			KEY_I:
+				if standalone and exploring and estate.planning() and estate.t.plot_owned: estate.open_desk("Villages")
 			KEY_K:
 				if exploring and not survivor.dead: _open_heroes()
 			KEY_M:
@@ -453,9 +471,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					if town_world.carried>0 and company.s.horse and not expedition.at_home() and not town_world.town.civic.has("pack_eta"):
 						expedition.dispatch_pack()
 					else: company.mount(not company.riding)
-			KEY_B:
-				if exploring and build_mode and not company.competition.mine.inside:
-					build_mode.set_enabled(not build_mode.enabled)
+			KEY_B: _toggle_construction()
 			KEY_Z:
 				if exploring and survivor.active and not survivor.dead and not build_mode.enabled: story.offer_sleep()
 			KEY_U:
@@ -499,6 +515,7 @@ func _on_trade_news(kind: String, info: Dictionary) -> void:
 
 ## K: the specialists list once the rival companies have arrived, the company overview before.
 func _open_heroes() -> void:
+	if standalone and estate.planning(): estate.Turn.visited(estate,"Specialists")
 	if company.competition.active: company.competition.ui.show("Specialists")
 	else: company.ui.show(company.ui.hub)
 
@@ -517,7 +534,7 @@ func _open_map() -> void:
 
 func _show_overview() -> void:
 	if management and exploring:
-		management.enter()
+		management.enter(true)
 
 func _toggle_night() -> void:
 	night = not night
@@ -852,7 +869,9 @@ func morning_path() -> String:
 
 func save_morning() -> void:
 	if not build_grid or not exploring or survivor.dead or company.front.lost: return
-	SaveGame.write(_snapshot(), morning_path())
+	var data = _snapshot()
+	SaveGame.write(data, morning_path())
+	if standalone and estate.recorder: estate.recorder.archive(data)
 
 func load_morning() -> void:
 	if not SaveGame.exists(morning_path()):
@@ -894,6 +913,7 @@ func _snapshot() -> Dictionary:
 	data["company"] = company.save_state()
 	data["story"] = story.save_state()
 	data["chart"] = management.chart.save_state()
+	if standalone and estate.recorder: estate.recorder.stamp(data)
 	return data
 
 var _loaded_save := false
@@ -904,6 +924,7 @@ func load_settlement(quiet := false) -> void:
 		hud.toast("No save found")
 		return
 	if standalone:
+		if estate.recorder: estate.recorder.stop()
 		estate.visits.cleanup()
 		if town_world.town.civic.has("estate"): estate.siege.finish()
 		if campaign.turrets.gun: campaign.turrets.leave()
@@ -947,6 +968,8 @@ func load_settlement(quiet := false) -> void:
 		survivor.global_position = spot
 		survivor.velocity = Vector3.ZERO
 	company.competition.mine.resume()
-	if standalone: estate.restored()
+	if standalone:
+		estate.restored()
+		if estate.recorder: estate.recorder.start(data.get("playtest",{}))
 	if not quiet:
 		hud.toast("Loaded save from %s" % String(data.get("saved_at", "?")).replace("T", " "))

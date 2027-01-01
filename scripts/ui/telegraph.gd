@@ -99,7 +99,8 @@ func _process(delta):
 	# The journal and wire history already hold these reports. Resume the
 	# printed notice at dawn without covering an incoming shell or a fuse.
 	var fighting=news and game and game.get("standalone") and game.town_world.raid.active
-	if fighting and headline.text!="PLAZA OVERRUN":
+	var board=news and game and game.get("standalone") and game.management and game.management.active and not game.management.overhead
+	if board or (fighting and headline.text!="PLAZA OVERRUN"):
 		modulate.a=0.
 		return
 	modulate.a=1.
@@ -121,6 +122,8 @@ func _process(delta):
 	var w=clampf(screen.x*.43, minf(395.,screen.x-132.),560.)
 	var journal=news and game and game.management and game.management.active and game.management.panel.visible
 	if journal: w=maxf(210.,screen.x-game.management.panel.size.x-116.)
+	var pinned=news and game and game.get("standalone") and game.management and game.management.field and game.management.field.pins.visible
+	if pinned: w=minf(w,screen.x-2*(game.management.field.SLIP_WIDTH+28.)-105.)
 	tape.size=Vector2(w,0)
 	var h=maxf(106.,tape.size.y)
 	slot.size=Vector2(w,h)
@@ -130,6 +133,8 @@ func _process(delta):
 	var feed=smoothstep(.23,.97,elapsed)*(1.-exit)
 	position=Vector2(lerpf(-115.,14.,enter*(1.-exit)),maxf(76.,screen.y*.105) if not news else maxf(140.,screen.y*.165))
 	if game and game.get("standalone") and not news: position.y=maxf(166.,screen.y*.2)
+	if pinned:
+		position=Vector2((screen.x-w-105.)*.5,screen.y*.13)
 	if journal: position=Vector2(screen.x-w-108.,screen.y-h-94.)
 	tape.position=Vector2(roundf(w*(feed-1.)),(h-tape.size.y)*.5)
 	if pulse<PULSES.size() and elapsed>=PULSES[pulse]:

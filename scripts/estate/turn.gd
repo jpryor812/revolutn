@@ -7,6 +7,11 @@ extends RefCounted
 static func actions(game):
 	var pending={}
 	if not game.planning(): return pending
+	if game.state.get("intro",false):
+		var goal=game.Opening.step(game)
+		if goal[0]!="Done":
+			pending[goal[0]]=goal[2]
+			return pending
 	var t=game.t
 	var c=t.civic
 	var league=game.league
@@ -24,7 +29,7 @@ static func actions(game):
 		if t.Freight.home_cart(t):
 			pending.Hiring="Assign a farmer to enable cart deliveries"
 		else:
-			pending.Production="Connect the warehouse to the dock"
+			pending.Logistics="Connect the warehouse to the dock"
 	elif t.storage_limit() and t.storage_free()==0 and "Production" not in seen:
 		pending.Production="Review full storage"
 	if t.Freight.needs_road(t): pending.Logistics="Connect your partner village"
@@ -54,17 +59,12 @@ static func actions(game):
 	if c.get("seed_packages",{}).values().has(true) or ("Lab" not in seen and t.facility("research_bench")):
 		pending.Lab="Review research"
 	if community.points()>0: pending.Skills="Spend skill points"
-	if not pending.has("Defense") and not league.won and ("Defense" not in seen or game.m.company.front.state.held):
-		pending.Defense=game.forecast()
 	return pending
 
 static func next(game,pending):
 	var seen=game.state.get("reviewed",[])
 	for page in pending:
 		if page not in seen: return page
-	# Rotate unresolved decisions, even if a menu was opened manually.
-	for page in seen:
-		if page in pending: return page
 	return ""
 
 static func visited(game,page):
@@ -75,14 +75,49 @@ static func visited(game,page):
 
 static func advance(game):
 	if not game.planning() or game.m.management.building: return
+	if game.Opening.guide(game): return
 	var page=next(game,actions(game))
 	if page=="":
-		game.m.campaign.journal_map()
-		game.m.management.message("All caught up. End Day when ready.")
+		prompt(game)
 		return
-	if page=="Skills": visited(game,page)
+	visited(game,page)
+	var office=game.m.management
+	if page=="Build":
+		office.field.open("Storage","warehouse")
+		return
+	if page=="Logistics" and game.t.storage_limit() and not game.t.Freight.home_cart(game.t):
+		office.field.open("Vehicles","small")
+		return
+	if page=="Specialists" and not game.m.campaign.community.arrival():
+		game.m._open_heroes()
+		return
 	game.m.campaign.open_tab(page)
 	game.m.management.desk.refresh()
+
+static func prompt(game):
+	if not game.planning(): return
+	if game.m.build_mode.enabled: game.m.build_mode.set_enabled(false)
+	if game.m.management.active: game.m.management.leave(true)
+	var closing=game.cleared()
+	var label="End Day" if closing else "Start Raid"
+	var outlook=preload("res://scripts/estate/field_brief.gd").build(game)
+	var body=[]
+	if not closing:
+		body.append({"line":"At risk","value":"%d crates in storage"%game.t.storage_used()})
+		body.append({"say":game.Watch.coverage(game)+"   ·   %d guards"%game.t.with_job("guard").size()})
+		if game.t.day>3 and game.state.get("pressure",0): body.append({"say":"Company value has drawn extra troops   +%d"%game.state.pressure})
+		if game.damage.has_damage(): body.append({"say":game.damage.summary(),"color":Color("a63528")})
+	else:
+		body.append({"line":"Est. cash at close","value":preload("res://scripts/ui/paper.gd").dollars(outlook.balances[0])})
+		if outlook.plan: body.append({"say":outlook.plan})
+	body.append({"say":"Tomorrow   ·   "+outlook.lead})
+	body.append({"say":outlook.race})
+	body.append({"text":label,"do":confirm.bind(game)})
+	game.m.story.card.open(func(): return {"title":label,"text":"Settle accounts and begin tomorrow?" if closing else "Defend the flag. You can loot and finish business after combat.","items":body,"close":"Keep planning"})
+
+static func confirm(game):
+	game.m.story.card.close()
+	end(game)
 
 # Step worker paths and cargo together. At 23:59 DayCycle settles the books
 # before midnight, and TownWorld.rollover owns the last minute of that day.
@@ -98,39 +133,45 @@ static func progress(game,target):
 			game.t.tick(passed*clock.REAL_SECONDS_PER_GAME_MINUTE,passed)
 			world._last_minute=clock.minute
 			game.t.minute=clock.minute
+			if game.recorder and floori(before/30.) != floori(clock.minute/30.):
+				game.recorder.sample_work()
 
 static func end(game):
 	var m=game.m
 	if not game.planning() or m.management.building or m.story.card.is_open: return
+	if game.Opening.guide(game): return
 	game.resolving=true
 	if m.management.active: m.management.leave(true)
 	if m.build_mode.enabled: m.build_mode.set_enabled(false)
-	m.updates.close() # Keep yesterday’s report off the live combat HUD.
+	m.updates.close()
 	m.day.stop_waiting()
 	Engine.time_scale=1.
-	var clock=game.clock
-	# The player has already seen the route and strength while planning.
-	clock.hold_at=INF
-	m.day.warned=true
-	progress(game,game.RAID-1)
-	clock.advance(maxf(.01,game.RAID-clock.minute))
-	m.town_world.advance_books()
-	m.town_world.sync()
-	if m.town_world.raid.active:
-		game.resolving=false
-		var heading="MAJOR OFFENSIVE" if game.major(clock.day) else "Night %d"%clock.day
-		var orders=game.siege.summary() if game.siege.pending() else "Protect the plaza flag"
-		m.story.say("%s   •   %d troops\n%s   •   %s"%[heading,game.state.order,game.route(clock.day),orders],5.)
-	else:
-		m.day.warned=false
-		close(game,clock.day)
+	var day=game.clock.day
+	if game.cleared():
+		close(game,day)
+		return
+	if game.recorder: game.recorder.begin_turn()
+	# No time or money advances while defending or collecting loot.
+	var n=6 if game.state.get("intro",false) else game.strength(day)
+	var side="road" if game.state.get("intro",false) else m.day.approach(day)
+	m.day.last_garrison=day
+	m.day.raided=true
+	m.day.warned=false
+	game.muster(n)
+	m.town_world.raid.begin({"port":n},false,false,{},{"road":"garrison","dock":"dock_garrison","forest":"forest_garrison"}[side])
+	game.resolving=false
+	if game.recorder: game.recorder.raid_start()
+	m.story.say("Night %d   •   %d troops   •   Protect the plaza flag"%[day,n],4.)
 
 static func close(game,night):
 	# Loading a different save cancels any queued close. In continuous saves a
 	# live raid could cross midnight, in which case payroll already settled.
 	if not game.resolving or game.m.town_world.raid.active: return
 	var m=game.m
+	if game.recorder: game.recorder.close_turn()
 	if game.clock.day==night and game.state.get("closed",0)<night:
+		game.Milestones.close_shift(game)
+		game.t.daily_harvest()
 		progress(game,1439)
 		game.clock.advance(1440.-game.clock.minute)
 	elif game.clock.day!=night+1:
@@ -144,5 +185,6 @@ static func close(game,night):
 		m.survivor._push_hud()
 	m.town_world.sync()
 	game.resolving=false
+	if game.recorder: game.recorder.morning()
 	if not m.company.front.lost and m.survivor.is_alive() and not m.story.card.is_open:
-		game.open_ledger()
+		game.Review.show_day(game)

@@ -148,7 +148,16 @@ static func _editor(panel,rows:Array,o:Dictionary,draft:Dictionary,result:Dictio
 	var net=value-roundi(value*shares*.01)
 	net-=House.US.toll(t,o.get("inland",""))*int(o.crates)
 	var label="Discount / crate   •   "+price(discount) if ranged else "Your quote   •   "+price(cents)
-	rows.append({"line":label,"value":("Est. " if ranged else "")+"$%d gross   •   $%d after shares & tolls"%[value,net],"color":BLUE})
+	if ranged:
+		var gross_range=[]
+		var net_range=[]
+		for limit in [o.low_cents,o.high_cents]:
+			var total=roundi((limit-discount)*o.crates*.01)
+			gross_range.append("$%d"%total)
+			net_range.append("$%d"%(total-roundi(total*shares*.01)-House.US.toll(t,o.get("inland",""))*int(o.crates)))
+		rows.append({"line":label,"value":"–".join(gross_range)+" gross   •   "+"–".join(net_range)+" after shares & tolls","color":BLUE})
+	else:
+		rows.append({"line":label,"value":("Est. " if ranged else "")+"$%d gross   •   $%d after shares & tolls"%[value,net],"color":BLUE})
 	var edits=[]
 	var floor_cents=Exchange.minimum_bid(o)
 	for delta in [-100,-5,5,100]:

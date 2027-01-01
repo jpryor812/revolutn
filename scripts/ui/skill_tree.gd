@@ -23,6 +23,9 @@ var origin:=Vector2.ZERO
 func skill_state():return community.c
 
 func skill_effect(i):
+	if i==10 and c.has("estate"): return "Builder I. Unlock the Banana Stand at level 2. Save 15% on materials."
+	if i==11 and c.has("estate"): return "Builder II. Cold storage extends freshness from four days to six."
+	if i==14 and c.has("estate"): return "Faster loading cuts round trips by 20% for all freight vehicles."
 	if i==21 and c.has("estate"):
 		return "Staffed radio towers attract settlers 25% faster. Universal Language lets you hire crews before dock strikes."
 	return F.EFFECTS[i]
