@@ -1,14 +1,84 @@
-# Banana Company · Village Defense
+# Banana Company · Five Shores
+
+Five founders have landed on the same island. See who can reach **$1 million in company value and $100,000 cash** first. Standings are checked when you end the day. Four computer opponents build, hire, compete for orders and defend their own ports.
+
+Your $2,500 cash plus the $700 schooner gives you $3,200 in starting company value. The standings include purchased land, ships, carts, buildings in their current condition, and crates in storage or at sea. Unpaid wages reduce company value.
+
+Double-click **Play Banana Company.command** on Mac or run
+
+```sh
+cd ~/Downloads/revolutn && zsh "Play Banana Company.command"
+```
+
+The launcher looks for Godot 4.7.2 in Downloads or Applications. The default scene is `scenes/island.tscn`. Each company starts with $2,500, an empty 16 × 16 terrace, two random employees, a dock and a schooner. Choose two level 2 founder skills and one level 2 specialty per employee. Founders also contribute level 1 to all other jobs. Assign at least one employee to farming to run a cart.
+
+### Your first cargo
+
+1. **T** suggests a next step. **B** opens the third-person builder. Use the arrow keys to switch rows and browse. Aim at the ground, rotate with **Q / E** and click the green preview. Hold Option to use the pointer. Press **B** again to leave.
+2. In **Settlement → Shelter**, place a 2 × 2 timber floor ($30). Turn the doorway with **Q / E** and click to place it. Add three walls and a roof. Each side costs $15 and the roof costs $30. This gives you four beds for $120. Add a well and chicken coop. Leave room for the road at the two gold markers by the dock.
+3. Under **Shipping → Production**, lay twelve dirt plots and plant a tree on each. Healthy trees can produce four crates per day apiece. Each farmer level adds 1% yield and partial bonuses carry over. Build a small warehouse for 80 spaces. Its shelves start empty and fill as crates arrive.
+4. Lay a continuous line of road tiles from the warehouse edge to either gold marker. No diagonals. Buy a $100 donkey cart. It parks at the warehouse. Farmers automatically haul crates and keep their yield bonuses. Crates at the dock occupy storage space until the ship sails.
+5. Press **O** to check the seven-day inventory ledger above the offers. Sign for 12 crates to Havana or 24 to New Orleans. Opening orders sail on Day 1 if ready and pay at Day 3 close. Each voyage needs a free ship. Pass an offer to open bidding. The financial ledger in **L** projects signed orders at midpoint prices. Actual proceeds depend on competing deliveries.
+6. In **J**, click a job cell to reassign a worker or a scout's name to change their search. Build a generator and recruiting beacon to hire. Check **M** for partners and specialists. Build a lab and press **U** to research banana varieties and choose which to grow.
+7. Press **Y** and choose **Start night**. The game runs production and dispatch, then launches a government attack at every port. Six soldiers attack on your first night. Every fifth night brings a larger offensive. Protect your warehouses, roads, defenses and generator.
+8. Collect supplies after the fight and check **L** for repairs. Press **Y** to launch an optional raid or choose **End day** to settle accounts and start tomorrow.
+
+With four road tiles, this opening costs **$809** and leaves **$1,691** before wages and defenses. Hold the mouse button and drag to lay a row of plots, plant a row of seedlings or extend a road. Once the route is ready, **T** can move past an offer without signing or declining it.
+
+### Housing, needs and shops
+
+Hold **Shift** to place adjoining timber floors. Aligned sections share an open passage. Enclose the outside walls, then place a roof or stack an **Upper floor**. Build up to four stories and press **E** in a room with a ladder to change levels. Each finished section provides four beds per story.
+
+Check the top strip for beds, food, water, happiness and the deadline to fix a shortage. After a grace day, each day with unmet needs or unpaid wages sends one employee to the happier of your two immediate neighbors. They take their skills with them.
+
+Under **Settlement → Utilities**, build a banana stand, rum stand, bakery, chips shop, leaf canoe workshop or Banana Repeaters. Local sales use surplus stock after contract reserves. Check **L** for the proceeds.
+
+### Alliances and attacks
+
+During planning, **Y** lets you pay $100 for a pact with one neighbor. Trade spare crates in lots of ten, buying for $60 or selling for $40. Your ally can provide covering fire and lets you raid the next port beyond theirs.
+
+After defending, you can launch one offensive per night. Shoot a warehouse to disable it until repaired. Press **E** by a warehouse to steal crates, at a pier to sink a docked ship, or beside a downed employee to take them home. You can sink one ship and take one employee per raid. Use **Y** to retreat early. Expect retaliation after a future government attack.
+
+### The land between companies
+
+Follow the colored stakes around your lot. In **Settlement → Land**, aim at a neighboring 4 × 4 parcel to see the price and available timber. After you buy, exit Build and press **E** beside a tree for four wood. Loggers clear trees during the daily production pass. Clear the specific tiles you want to build on and keep the rest of the grove if you like. The stakes move with the boundary. A rival can claim disputed land first.
+
+**F2** shows trees waiting for warehouse space. **O** shows competitors on each public lot. Check **M** for the last delivery from each partner. The defense preview marks nominal range and the mortar's inner blind spot. Towers require an active guard. Open **L** after a raid to see outstanding repair costs and jump into repair mode.
+
+### Controls
+
+| Key | Action |
+| --- | --- |
+| WASD, Space, Shift | Move, jump, sprint |
+| Left / right mouse, R, E | Shoot, aim, reload, interact. Use E at your dock for ammunition or near fallen attackers for supplies. |
+| B then R | Aim at a damaged building to see the repair price. Materials cover up to half of the bill. |
+| B, T, Tab | Build, suggested task, island survey |
+| ← / → outside Build | Watch Crown & Cane on the left or Imperial Fruit on the right. Press again to cycle the other rivals. |
+| While watching | Click a crew member to follow them or the ground to reset. Scroll to zoom. Space shows the map, 1–5 select a company and Tab returns to your character. |
+| F1 / F2 / F3 | Toggle cash, production and contract panels |
+| J / L / O / F | Staff and founder skills, ledger, orders, fleet |
+| U / M / N | Research, scout reports, company standings |
+| Y or P | Night orders, alliances, raids and End day |
+| Esc | Leave a panel or open help and save options |
+| F5 / F9 | Save outside combat or reload the latest island save |
+
+Planning is untimed. **T** guides you through building, contracts, staffing, scouts, a final settlement check and night orders. Revisit any decision before starting the night. Rivals visibly spend their daily actions as you plan. Battles run live and the day stays open for loot until you choose **End day**. Use **fn** on Macs where the function row controls media.
+
+Island saves are separate from all earlier campaigns. Run `zsh tools/check_island.zsh` for the island regression suites in an isolated copy. The [five-company playtest](tests/shores_trials/README.md) includes separate controllers and an option for live combat. For a longer test of rival finances and fleet progression, run `ISLAND_RACE_DAYS=140 zsh tools/check_charter.zsh island_race`. That test uses a broken road and an injured farmer to simulate a setback. It omits live battles and player competition.
+
+---
+
+## Earlier game · Village Defense
 
 Run the company from Puerto Platanera. Manage the farm, build the village and defend the plaza every night. Scouts find specialists and partner villages. Click a scout report to visit a village directly. [Future systems and playtest notes](docs/VILLAGE_DEFENSE_ROADMAP.md) are tracked separately.
 
 ## Play on Mac
 
 ```sh
-cd ~/Downloads/revolutn && zsh "Play Banana Company.command"
+cd ~/Downloads/revolutn && zsh "Play Village Defense.command"
 ```
 
-You can also double-click **Play Banana Company.command** in Finder. Both launchers look for Godot 4.7.2 in Downloads or Applications. In the editor, F5 starts Village Defense.
+You can also double-click **Play Village Defense.command** in Finder. Both launchers look for Godot 4.7.2 in Downloads or Applications. In the editor, run scenes/standalone.tscn for Village Defense.
 
 Choose your founder, company and difficulty. **Step Ashore** starts you in third person with $1,000. Walk to Doña Remedios and press **E** to buy the village for $100. Loading an established company keeps its existing progress.
 
